@@ -21,9 +21,6 @@ const config: QuartzConfig = {
       "private",
       "templates",
       ".obsidian",
-      "reports",
-      "proposals/_log.md",
-      "probes/_log.md",
     ],
     defaultDateType: "modified",
     theme: {

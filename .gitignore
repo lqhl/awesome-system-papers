@@ -1,11 +1,10 @@
 inbox/
 .playwright-mcp/
 .obsidian/
-reports/batch_report.log
-.claude/scheduled_tasks.lock
-.claude/settings.local.json
+__pycache__/
+.pytest_cache/
 
-# mineru-api 运行时副产物
+# MinerU 运行时副产物
 output/
 markdowns/**/.mineru-api.log
 markdowns/**/mineru.log

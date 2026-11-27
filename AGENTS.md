@@ -1,1 +1,123 @@
-CLAUDE.md
+# awesome-system-papers
+
+系统领域顶会论文收藏库 + Colab GPU MinerU 解析 + **LLM Wiki** 知识库。
+
+---
+
+## 核心架构（LLM Wiki 三层模型）
+
+```text
+papers/  ──Colab MinerU──▶  markdowns/  ──Agent (.agents/skills)──▶  wiki/  ──Quartz──▶  静态站点
+  PDF (Raw)                 md + 图片 (Raw)                        综合层 (Wiki)
+```
+
+| 层 | 目录 / 文件 | 角色 | 谁维护 | 是否可变 |
+|---|---|---|---|---|
+| **Raw Sources** | `papers/`, `markdowns/` | 论文 PDF 与 MinerU 解析后的 Markdown + 图片 | 下载脚本 / Colab MinerU | **不可变**（Agent 只读） |
+| **The Wiki** | `wiki/` | 跨论文笔记、概念、实体、综述与对比 | Agent（通过 `.agents/skills/`） | **持续演化** |
+| **The Schema** | `AGENTS.md`, `.agents/skills/` | 结构约定、命名规则与工作流 | 人与 Agent 共同演化 | 按需精简更新 |
+
+### 设计原则
+1. **复利式综合，而非批量摘要堆砌**：`papers/` 与 `markdowns/` 作为全量原始语料库随时待命；`wiki/` 按研究兴趣渐进式 ingest。每次读入一篇论文，不只新建论文页，还要同步更新相关的概念页、实体页与全局概览。
+2. **探索结果回写 Wiki**：有价值的问答、跨论文对比和趋势分析，沉淀到 `wiki/syntheses/`，避免知识流失在对话历史中。
+3. **语义与结构并重的 Lint**：定期巡检断链、孤立页、跨论文观点冲突与过时结论。
+4. **不引入外部向量检索/复杂脚本**：依靠 `wiki/index.md` + Obsidian wikilink 图谱 + Agent 直接阅读完成导航与综合。
+
+---
+
+## Wiki 目录与结构
+
+```text
+wiki/
+├── index.md        # 内容目录（按类别分组，每页一行摘要；Query 必先读此文件）
+├── log.md          # 追加式时间线（倒序，最新在上；记录 ingest / query / lint）
+├── overview.md     # 领域全局概览（随 ingest 持续演化）
+├── papers/         # 单篇论文笔记：{Name}-{Conf}{Year}.md（如 vLLM-SOSP23.md）
+├── concepts/       # 跨论文机制/技术：{Concept}.md（如 KV-Cache.md、MoE.md）
+├── entities/       # 系统/框架/Benchmark：{Entity}.md（如 vLLM.md、SGLang.md）
+└── syntheses/      # 对比、会议/专题综述、高价值 Query 沉淀：{Slug}.md
+```
+
+### 命名与链接约定
+- **全局唯一文件名**：Obsidian / Quartz 按文件名解析 wikilink，与子目录无关。使用 PascalCase 或 kebab-case，保持专有名词原大小写（如 `vLLM`），不用空格或中文做文件名。
+- **Paper 命名优先级**：系统名 → 方法名 → `Author-Topic`，后缀为两位年份会议缩写（如 `OSDI25`、`SOSP25`、`MLSys26`、`arXiv25`）。
+- **内部链接一律用 wikilink**：`[[Page]]` 或 `[[Page|显示文字]]`，不写路径、不带 `.md` 后缀；链接 PDF 保留 `.pdf`（如 `[[osdi25-gao.pdf]]`）。
+- **YAML frontmatter 中的 wikilink 必须加双引号**：如 `source_pdf: "[[osdi25-gao.pdf]]"`、`related: ["[[KV-Cache]]"]`。
+- **Markdown 表格中的 wikilink 别名必须转义 `|`** ：写成 `[[Page\|显示]]`。
+- **避免 `~` 表示约数**：成对 `~` 会被渲染成删除线，改用「约 10–20」。
+
+### 极简 Frontmatter
+
+| 类型 | 必填字段 |
+|---|---|
+| `paper` | `type, title, full_title, venue, year, source_pdf, source_md, tags, updated` |
+| `concept` | `type, title, aliases, tags, updated` |
+| `entity` | `type, title, kind, aliases, tags, updated` |
+| `synthesis` | `type, title, kind, tags, updated` |
+
+### 写作风格
+- 正文以中文为主；系统名、模型名、benchmark、指标、API 保留英文。
+- 论文页 H1 用中文译名，下方保留 `> **原题**：{full_title}`。
+- 提炼**核心问题、关键洞察、机制设计、核心证据、隐含假设与局限**，不逐段复读原文；细节定位到 `§3.2`、`图 4`、`表 2`，深查回 `markdowns/` 或原 PDF。
+
+### Log 格式（`wiki/log.md`）
+
+倒序追加，固定标题格式便于检索（`grep "^## \[" wiki/log.md`）：
+
+```markdown
+## [YYYY-MM-DD] ingest | vLLM-SOSP23
+- 新建 [[vLLM-SOSP23]]，更新 [[KV-Cache]]、[[vLLM]] 与 [[overview]]
+```
+
+操作类型仅用三类：`ingest`、`query`、`lint`。
+
+---
+
+## 核心工作流（`.agents/skills/`）
+
+| Skill | 触发方式 | 职责 |
+|---|---|---|
+| `wiki-ingest` | `/wiki-ingest <pdf或md路径>` | 读入论文（缺 md 时先调 Colab MinerU）→ 写论文页 → 联动更新 `concepts/`、`entities/`、`overview.md` → 更新 `index.md` 与 `log.md` |
+| `wiki-query` | `/wiki-query <问题>` | 先读 `index.md` → 沿 wikilink 深读 → 必要时回查 `markdowns/` → 回答并将有价值的对比/分析沉淀到 `syntheses/` |
+| `wiki-lint` | `/wiki-lint` | 检查断链、frontmatter、孤儿页、跨论文矛盾、过时论断及待建概念页，并记录 `log.md` |
+
+---
+
+## Raw Layer 工具链
+
+Python 依赖统一用 `uv` 管理。
+
+### 1. 论文下载（`scripts/download_*.py`）
+
+```bash
+uv run scripts/download_usenix_papers.py osdi 2025 papers/osdi-2025
+uv run scripts/download_mlsys_papers.py 2026
+uv run scripts/download_sosp_papers.py 2025
+```
+
+Topic 目录 PDF 命名格式：`{prefix}{year}-{firstauthor}-{keyword}.pdf`（`prefix` 为会议缩写 / `arxiv` / `techreport`）。会议目录保留脚本原始文件名，不随意重命名。
+
+### 2. Colab GPU MinerU 解析（`scripts/run_mineru_colab.py`）
+
+PDF 不在本地跑 MinerU，统一通过 `colab` CLI 在 Google Colab GPU 上解析，并自动拉回 `markdowns/`、结束后自动销毁远端运行时：
+
+```bash
+# 解析整个目录（自动跳过已有 markdown）
+uv run scripts/run_mineru_colab.py papers/osdi-2024 markdowns/osdi-2024 --gpu L4 -m txt
+
+# 解析单篇新 PDF
+uv run scripts/run_mineru_colab.py papers/ai-infra/arxiv26-xxx.pdf markdowns/ai-infra --gpu T4 -m txt
+```
+
+- LaTeX 矢量 PDF 推荐 `-m txt`（更快更准）；扫描件用 `-m ocr` 或 `-m auto`。
+- 脚本默认使用 `try/finally` 自动执行 `colab stop`，避免闲置消耗 Compute Units。
+
+---
+
+## 公开发布（Quartz v4）
+
+`wiki/` 可通过 `quartz/` 构建为静态站点：
+
+```bash
+cd quartz && npx quartz build --serve -d ../wiki
+```
