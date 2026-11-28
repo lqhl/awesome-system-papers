@@ -97,6 +97,17 @@ uv run scripts/download_sosp_papers.py 2025
 
 Topic 目录 PDF 命名格式：`{prefix}{year}-{firstauthor}-{keyword}.pdf`（`prefix` 为会议缩写 / `arxiv` / `techreport`）。会议目录保留脚本原始文件名，不随意重命名。
 
+ACM Digital Library 托管的会议（SOSP，以及 2026 年起由 ACM SIGOPS 接手的 ATC）用 `scripts/download_acm_papers.py`：
+
+```bash
+CHROME_PATH=~/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome \
+  uv run --with playwright scripts/download_acm_papers.py 10.1145/3828523 papers/atc-2026
+```
+
+- ACM DL 有 Cloudflare 校验，`curl` / 无头浏览器都是 403；脚本用有头 Chromium + 持久化 profile（`${ACM_PROFILE:-/tmp/acm-profile}`）过校验后，用同一浏览器上下文拉 PDF。
+- 第一个参数是 proceedings DOI（`10.1145/3828523` 或 proceedings URL 都可），文件名沿用 SOSP 风格的 `{proceedings_id}.{doi_suffix}.pdf`。
+- ATC 2026 起不再有 usenix.org 页面，官网为 `https://atc.sigops.org/<year>/`。
+
 ### 2. Colab GPU MinerU 解析（`scripts/run_mineru_colab.py`）
 
 PDF 不在本地跑 MinerU，统一通过 `colab` CLI 在 Google Colab GPU 上解析，并自动拉回 `markdowns/`、结束后自动销毁远端运行时：

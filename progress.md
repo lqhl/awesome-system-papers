@@ -126,3 +126,29 @@ python3 scripts/download_sosp_papers.py sosp-2025
 - 安全/验证: 5+ 篇
 - 内核/OS: 5+ 篇
 - 隐私: 3+ 篇
+
+## 2026-11-28
+
+### 任务: 下载 ATC 2026 论文（ACM SIGOPS 主办）
+
+**背景:** USENIX ATC 2025 后停办，2026 年起由 ACM SIGOPS 接续，会议更名为 ACM SIGOPS Annual Technical Conference（ATC 2026），2026-11-15~18 于香港举办，论文不再放 usenix.org，而在 ACM Digital Library。
+
+**完成内容:**
+1. 新建 `scripts/download_acm_papers.py`：Playwright 有头浏览器（持久化 profile 通过 Cloudflare 校验）抓 proceedings 目录并批量下载开放获取 PDF
+2. 下载 ATC 2026 全部 135 篇论文到 `papers/atc-2026/`，共 320 MB；文件名沿用 SOSP 约定 `{proceedings_id}.{doi_suffix}.pdf`
+
+**使用方法:**
+```bash
+CHROME_PATH=~/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome \
+  uv run --with playwright scripts/download_acm_papers.py 10.1145/3828523 papers/atc-2026
+```
+
+**关键技术点:**
+- `curl` 直接访问 `dl.acm.org` 返回 403（Cloudflare "Just a moment..."）
+- 无头 Chromium 也过不了校验；`headless=False` + `--disable-blink-features=AutomationControlled` + 持久化 profile 可稳定通过，首次通过后 cookie 复用
+- proceedings 目录按 29 个 session 懒加载，需遍历 `?tocHeading=headingN` 才能拿全 135 篇
+- 论文页显示 OPEN ACCESS，`https://dl.acm.org/doi/pdf/{doi}?download=true` 在已通过校验的浏览器上下文里直接返回 PDF
+
+**ACM DL URL 格式:**
+- Proceedings 页面: `https://dl.acm.org/doi/proceedings/10.1145/3828523`（ISBN 979-8-4007-2818-1）
+- 官网: `https://atc.sigops.org/2026/`

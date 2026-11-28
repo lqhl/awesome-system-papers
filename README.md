@@ -31,6 +31,9 @@ Python 依赖使用 [uv](https://docs.astral.sh/uv/) 管理。
 uv run scripts/download_usenix_papers.py osdi 2025 papers/osdi-2025
 uv run scripts/download_mlsys_papers.py 2026
 uv run scripts/download_sosp_papers.py 2025
+# ACM DL（SOSP / ATC 2026 及以后的 ATC 由 ACM SIGOPS 主办）：按 proceedings DOI 下载
+CHROME_PATH=~/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome \
+  uv run --with playwright scripts/download_acm_papers.py 10.1145/3828523 papers/atc-2026
 
 # 通过 Google Colab GPU 运行 MinerU 解析 PDF → Markdown（自动跳过已解析文件并自动关机）
 uv run scripts/run_mineru_colab.py papers/osdi-2024 markdowns/osdi-2024 --gpu L4 -m txt
