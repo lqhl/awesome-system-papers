@@ -13,7 +13,7 @@ papers/  ──Colab MinerU──▶  markdowns/  ──Agent (.agents/skills)�
   PDF (Raw)                 md + 图片 (Raw)                        综合层 (Wiki)
 ```
 
-1. **Raw Sources（不可变）**：`papers/` 存放 1,100+ 篇系统领域顶会与专题 PDF，`markdowns/` 存放 MinerU 解析后的 Markdown 与图片，供 Agent 低 token、高精度阅读。
+1. **Raw Sources（不可变）**：`papers/` 存放 1,300+ 篇系统领域顶会与专题 PDF，`markdowns/` 存放 MinerU 解析后的 Markdown 与图片，供 Agent 低 token、高精度阅读。
 2. **The Wiki（LLM 全权维护）**：`wiki/` 是唯一的综合层，包含 `index.md`、`log.md`、`overview.md` 以及 `papers/`、`concepts/`、`entities/`、`syntheses/`。按研究兴趣渐进式 ingest，每次读入新论文都会同步更新概念、实体与全局概览，并将有价值的问答沉淀回 wiki。
 3. **The Schema**：[AGENTS.md](AGENTS.md) 与 [`.agents/skills/`](.agents/skills/) 定义极简的目录约定和三步核心工作流：
    - **`wiki-ingest`**：读入论文并复利更新知识图谱

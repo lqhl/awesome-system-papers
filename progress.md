@@ -152,3 +152,23 @@ CHROME_PATH=~/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome \
 **ACM DL URL 格式:**
 - Proceedings 页面: `https://dl.acm.org/doi/proceedings/10.1145/3828523`（ISBN 979-8-4007-2818-1）
 - 官网: `https://atc.sigops.org/2026/`
+
+### 任务: 用 Colab MinerU 解析 ATC 2026 论文为 Markdown
+
+**完成内容:**
+1. `markdowns/atc-2026/`：135 篇全部解析完成，113 MB（每篇 `{doi}.md` + `images/`）
+2. 参数：L4 + MinerU 3.4.5 pipeline，`-m txt`，公式/表格开启
+
+**使用方法:**
+```bash
+uv run scripts/run_mineru_colab.py papers/atc-2026 markdowns/atc-2026 --gpu L4 -m txt --chunk-size 15
+```
+
+**遇到的问题与解决方案:**
+- 第一轮 135 篇按 25 篇/批，第 4 批（76–100）中途 SSH 断连（`client_loop: send disconnect: Broken pipe` + WebSocket SSL EOF），远端结果全丢；最后一批 10 篇同样失败 → 完成 100/135
+- 解决: 重跑脚本补齐剩余 35 篇（已存在的 `{stem}/{stem}.md` 自动跳过）
+- 另一坑: `colab new` 偶发 `503 Service Unavailable`，重试即可
+
+**经验:**
+- 脚本按 chunk 顺序推进，某批断线后不会自动重试，只打 warning；长目录建议 `--chunk-size 10~15` 缩短损失窗口
+- 均速约 16–19 s/篇（L4，LaTeX PDF），135 篇约 1 小时 GPU，消耗约 1.3 CCU
