@@ -40,7 +40,10 @@ REQ_FIELDS: dict[str, set[str]] = {
     "synthesis": {"type", "title", "kind", "tags", "updated"},
 }
 
-META_PAGES = {"index", "log", "overview"}
+META_PAGES = {"index", "log"}
+STALE_TOPIC_DIR_RE = re.compile(
+    r"\b(?:papers|markdowns)/(?:ai-infra|agent-systems|finance|autoresearch|time-series)/"
+)
 BOLT_ON_RE = re.compile(
     r"^##\s+.*\b(OSDI|ATC|SOSP|NSDI|MLSys|EuroSys|ASPLOS|FAST|SIGCOMM)\s*20\d{2}\b",
     re.M,
@@ -226,25 +229,36 @@ def main() -> int:
             errors.append(f"[index-dangling] {extra} in wiki/index.md does not exist")
 
         if catalog_files:
-            # All catalog/, syntheses/, and proposals/ pages must be reachable from wiki/index.md
+            # All catalog/, syntheses/, surveys/, and proposals/ pages must be reachable from wiki/index.md
             top_targets = {
                 os.path.splitext(os.path.basename(f))[0]
                 for f in (
                     catalog_files
                     + glob.glob("wiki/syntheses/*.md")
+                    + glob.glob("wiki/surveys/*.md")
                     + glob.glob("wiki/proposals/*.md")
                 )
             }
             for missing in sorted(top_targets - index_links):
                 errors.append(f"[index-missing] {missing} not linked from wiki/index.md")
 
-            # All papers/, concepts/, entities/ pages must be listed in wiki/catalog/*.md
+            # All papers/, concepts/, entities/ pages must be listed in wiki/catalog/*.md (and not duplicated)
             catalog_links: set[str] = set()
+            paper_catalog_seen: dict[str, list[str]] = defaultdict(list)
+            paper_stems = {
+                os.path.splitext(os.path.basename(f))[0] for f in glob.glob("wiki/papers/*.md")
+            }
             for cf in catalog_files:
+                cf_rel = os.path.relpath(cf, ".")
                 c_links = set(extract_body_links(open(cf, encoding="utf-8").read()))
                 catalog_links |= c_links
+                for p in sorted(c_links & paper_stems):
+                    paper_catalog_seen[p].append(cf_rel)
                 for extra in sorted(c_links - set(all_stems.keys())):
-                    errors.append(f"[catalog-dangling] {extra} in {os.path.relpath(cf, '.')} does not exist")
+                    errors.append(f"[catalog-dangling] {extra} in {cf_rel} does not exist")
+            for p, cfs in sorted(paper_catalog_seen.items()):
+                if len(cfs) > 1:
+                    errors.append(f"[catalog-duplicate] {p} listed in multiple catalogs: {cfs}")
             detail_targets = {
                 os.path.splitext(os.path.basename(f))[0]
                 for f in (
@@ -255,6 +269,15 @@ def main() -> int:
             }
             for missing in sorted(detail_targets - catalog_links):
                 errors.append(f"[catalog-missing] {missing} not listed in wiki/catalog/*.md")
+
+            # Stale retired raw topic directory paths in syntheses/ & surveys/
+            for sf in glob.glob("wiki/syntheses/*.md") + glob.glob("wiki/surveys/*.md"):
+                s_text = open(sf, encoding="utf-8").read()
+                m_stale = STALE_TOPIC_DIR_RE.search(s_text)
+                if m_stale:
+                    errors.append(
+                        f"[stale-raw-path] {os.path.relpath(sf, '.')}: found retired dir '{m_stale.group(0)}'"
+                    )
         else:
             content_stems = {s for s in all_stems if s not in META_PAGES}
             for missing in sorted(content_stems - index_links):

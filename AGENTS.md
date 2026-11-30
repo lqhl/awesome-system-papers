@@ -34,12 +34,14 @@ wiki/
 ├── catalog/        # 二级全量索引（按会议/类型分文件，避免首页与单文件膨胀）
 │   ├── Concepts-Index.md
 │   ├── Entities-Index.md
+│   ├── Curated-Index.md      # 非会议 curated/ 与 foundation/ 已入库论文索引（首次写入时建页）
 │   └── {Conf}-{Year}-Index.md
 ├── papers/         # 单篇论文笔记：{Name}-{Conf}{Year}.md（如 vLLM-SOSP23.md）
 ├── concepts/       # 跨论文机制/技术：{Concept}.md（如 KV-Cache.md、MoE.md）
 ├── entities/       # 系统/框架/Benchmark：{Entity}.md（如 vLLM.md、SGLang.md）
-├── syntheses/      # 对比、会议/专题综述、高价值 Query 沉淀：{Slug}.md
-└── proposals/      # 个人研究想法与系统设计提案：{Slug}.md
+├── syntheses/      # 会议全景综述与高价值 Query 对比沉淀：{Slug}.md
+├── surveys/        # 跨会议/curated 纵向领域专题综述：{Topic}-Survey.md
+└── proposals/      # 个人/团队研究路线与系统设计提案：{Slug}.md
 ```
 
 ### 命名与链接约定
@@ -71,7 +73,7 @@ wiki/
 
 ```markdown
 ## [YYYY-MM-DD] ingest | vLLM-SOSP23
-- 新建 [[vLLM-SOSP23]]，更新 [[KV-Cache]]、[[vLLM]] 与 [[overview]]
+- 新建 [[vLLM-SOSP23]]，更新 [[KV-Cache]]、[[vLLM]] 与 [[index]]
 ```
 
 操作类型仅用三类：`ingest`、`query`、`lint`。
@@ -83,7 +85,7 @@ wiki/
 | Skill | 触发方式 | 职责 |
 |---|---|---|
 | `wiki-ingest` | `/wiki-ingest <pdf或md路径>` | 读入论文（缺 md 时先调 Colab MinerU）→ 写论文页 → 联动更新 `concepts/`、`entities/` → 更新 `catalog/` 对应索引、按需更新首页 `index.md` 与 `log.md` |
-| `wiki-query` | `/wiki-query <问题>` | 两级路由：先读首页 `index.md` → 按需读 `catalog/` 对应索引 → 沿 wikilink 深读 → 必要时回查 `markdowns/` → 回答并将有价值的对比/分析沉淀到 `syntheses/` |
+| `wiki-query` | `/wiki-query <问题>` | 两级路由：先读首页 `index.md` → 按需读 `catalog/` 对应索引 → 沿 wikilink 深读 → 必要时回查 `markdowns/` → 回答并将有价值的对比/分析沉淀到 `syntheses/`（专题综述横跨 `curated/`、`foundation/` 与各会议论文，不绑定单一物理目录） |
 | `wiki-lint` | `/wiki-lint` | 检查断链、frontmatter、孤儿页、跨论文矛盾、过时论断及待建概念页，并记录 `log.md` |
 
 ---

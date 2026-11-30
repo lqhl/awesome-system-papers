@@ -9,17 +9,20 @@ description: Health-check the LLM Wiki for both structural integrity (broken lin
 
 ## 检查项
 
-### 1. 结构健康（先跑脚本再人工复核）
+### 1. 结构健康（先跑脚本，再做命令复核）
 先执行自动化脚本获取确定性结构报告：
 ```bash
 uv run scripts/lint_wiki.py
 ```
-覆盖以下检查项：
+脚本自动覆盖以下检查项：
 - **断链检查**：所有 `[[Page]]` 目标是否存在（排除 `papers/` 中的 `.pdf` 与 `markdowns/` 中的 raw 链接）；区分新增断链与历史存量。
 - **语法与渲染检查**：frontmatter 里的 wikilink 是否用双引号包裹；Markdown 表格内的别名是否转义为 `\|`；正文是否误用成对 `~` 导致删除线；是否裸写多个 `$` 货币符号导致中文落入 Quartz/KaTeX 数学模式。
-- **原始来源与索引同步**：`source_pdf` / `source_md` 指向的原始文件是否存在；`papers/`、`concepts/`、`entities/` 下所有内容页是否均已收录在 `wiki/catalog/` 对应索引页中，且所有 `catalog/` 与 `syntheses/` 页面均可从首页 `wiki/index.md` 直达。
+- **原始来源与索引同步**：`source_pdf` / `source_md` 指向的原始文件是否存在；`papers/`、`concepts/`、`entities/` 下所有内容页是否均已收录在 `wiki/catalog/` 对应索引页中且无重复收录；所有 `catalog/`、`syntheses/`、`surveys/` 与 `proposals/` 页面均可从首页 `wiki/index.md` 直达；`syntheses/` 与 `surveys/` 无残留已退役的旧专题目录路径。
 - **孤立页**：既无入链也无出链的页面（排除 `index.md`、`log.md` 与 `catalog/`）。
-- **统计闭环**：会议综述页各方向标注篇数与实际引用篇数是否一致、`log.md` 记录的新增/更新数量是否与 git 变更一致。
+
+以下两项由 Agent 通过脚本/命令辅助复核：
+- **Raw 层重复与预印本升级检查**：按标准化标题比对 `markdowns/curated/` 与各 `markdowns/{conf}-{year}/` 目录，检查是否存在已在后续会议中正式发表的 arXiv 预印本或重复 PDF（遵循 Camera-Ready Wins 原则提示清理并升级对应 wiki 页）。
+- **统计闭环**：会议/专题综述页各方向标注篇数与实际引用篇数是否一致、`log.md` 记录的新增/更新数量是否与 git 变更一致。
 
 ### 2. 语义健康（LLM 核心价值）
 - **跨论文矛盾**：不同论文或概念页之间是否存在未说明的结论冲突。

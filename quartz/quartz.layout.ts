@@ -9,6 +9,7 @@ const explorer = Component.Explorer({
   mapFn: (node) => {
     const folderLabels: Record<string, string> = {
       syntheses: "会议综述",
+      surveys: "专题综述",
       proposals: "研究提案",
       catalog: "全量目录",
       concepts: "核心概念",
@@ -22,11 +23,12 @@ const explorer = Component.Explorer({
   sortFn: (a, b) => {
     const folderOrder: Record<string, number> = {
       syntheses: 1,
-      proposals: 2,
-      catalog: 3,
-      concepts: 4,
-      entities: 5,
-      papers: 6,
+      surveys: 2,
+      proposals: 3,
+      catalog: 4,
+      concepts: 5,
+      entities: 6,
+      papers: 7,
     }
     if (a.isFolder && b.isFolder) {
       const oa = folderOrder[a.slugSegment] ?? 99

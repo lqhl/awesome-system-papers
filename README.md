@@ -13,8 +13,8 @@ papers/  ──Colab MinerU──▶  markdowns/  ──Agent (.agents/skills)�
   PDF (Raw)                 md + 图片 (Raw)                        综合层 (Wiki)
 ```
 
-1. **Raw Sources（不可变）**：`papers/` 存放 1,300+ 篇系统领域顶会与专题 PDF，`markdowns/` 存放 MinerU 解析后的 Markdown 与图片，供 Agent 低 token、高精度阅读。
-2. **The Wiki（LLM 全权维护）**：`wiki/` 是唯一的综合层，包含 `index.md`、`log.md`、`overview.md` 以及 `papers/`、`concepts/`、`entities/`、`syntheses/`。按研究兴趣渐进式 ingest，每次读入新论文都会同步更新概念、实体与全局概览，并将有价值的问答沉淀回 wiki。
+1. **Raw Sources（不可变）**：`papers/` 存放系统领域顶会（`{conf}-{year}/`）、经典基座（`foundation/`）与非会议精选（扁平目录 `curated/`）PDF，`markdowns/` 存放 MinerU 解析后的 Markdown 与图片，供 Agent 低 token、高精度阅读。
+2. **The Wiki（LLM 全权维护）**：`wiki/` 是唯一的综合层，包含首页 `index.md`、`log.md`、`catalog/` 分层索引，以及 `papers/`、`concepts/`、`entities/`、`syntheses/`（会议综述）、`surveys/`（专题综述）、`proposals/`（研究提案）。多标签专题分类与跨论文演进完全在 `wiki/` 层承载，不依赖 Raw 目录树。
 3. **The Schema**：[AGENTS.md](AGENTS.md) 与 [`.agents/skills/`](.agents/skills/) 定义极简的目录约定和三步核心工作流：
    - **`wiki-ingest`**：读入论文并复利更新知识图谱
    - **`wiki-query`**：基于 `index.md` 与 wikilink 图谱回答问题并回写高质量综合

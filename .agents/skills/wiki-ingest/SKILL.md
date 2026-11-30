@@ -1,6 +1,6 @@
 ---
 name: wiki-ingest
-description: "Ingest one or more papers into the LLM Wiki: ensure MinerU markdown exists (via Colab GPU if needed), create the paper note, and compound knowledge by updating related concept, entity, overview, index, and log pages. Triggers on /wiki-ingest or requests to ingest/add a paper to the wiki."
+description: "Ingest one or more papers into the LLM Wiki: ensure MinerU markdown exists (via Colab GPU if needed), create the paper note, and compound knowledge by updating related concept, entity, catalog, index, and log pages. Triggers on /wiki-ingest or requests to ingest/add a paper to the wiki."
 ---
 
 # wiki-ingest
@@ -9,8 +9,11 @@ description: "Ingest one or more papers into the LLM Wiki: ensure MinerU markdow
 
 ## 步骤
 
-1. **定位原始 Markdown**
-   - 输入可以是 `papers/<dir>/<stem>.pdf` 或 `markdowns/<dir>/<stem>/<stem>.md`。
+1. **定位与去重原始 Markdown**
+   - 会议论文位于 `papers/{conf}-{year}/`，经典奠基论文位于 `papers/foundation/`，其余非会议精选论文统一扁平存放在 `papers/curated/{prefix}{year}-{firstauthor}-{keyword}.pdf`（禁止裸 arXiv ID）。
+   - **去重与会议版升级（Camera-Ready Wins）**：
+     - 新增单篇至 `curated/` 前，先检查该论文是否已存在于任一 `papers/{conf}-{year}/` 或 `foundation/`；若已存在则直接用会议版。
+     - 批量读入**整届新会议**前，先按标准化标题扫描 `markdowns/curated/` 与新会议目录的交集：对命中的早期预印本或重复副本，保留会议目录正式版并 `git rm` 清理 `papers/curated/` 与 `markdowns/curated/` 旧副本；若该论文此前已有 `wiki/papers/` 笔记，同步升级其 `venue`/`year`/`source_pdf`/`source_md`（若文件名从 `*-arXivYY` 改为 `*-ConfYY`，全局替换所有 wikilink 并从 `Curated-Index.md` 迁移至 `{Conf}-{Year}-Index.md`），合并正式版新增证据；若此前仅在 `wiki/syntheses/` 中以「加粗 + 旧 stem」引用，同步更新 stem 或升级为 `[[Paper-ConfYY]]`。
    - 若对应 `markdowns/<dir>/<stem>/<stem>.md` 不存在，先运行 Colab MinerU 解析：
      ```bash
      uv run scripts/run_mineru_colab.py papers/<dir>/<stem>.pdf markdowns/<dir> --gpu T4 -m txt
@@ -38,7 +41,7 @@ description: "Ingest one or more papers into the LLM Wiki: ensure MinerU markdow
    - 仅当新增整届会议或出现跨领域范式变化时，才更新首页 `wiki/index.md`（**保持一屏极简**：只写已收录会议表、高层主线、开放张力与 `syntheses/`/`catalog/`/`concepts/` 入口，不点名具体单篇论文，不堆实验数字）；若为整届会议批量 ingest，新建/更新 `wiki/syntheses/{Conf}-{Year}.md` 并核对各方向篇数之和与总篇数一致、无遗漏论文。
 
 5. **同步分层索引、日志与门禁校验**
-   - 在 `wiki/catalog/` 对应索引页中添加/更新一行摘要：论文写入 `{Conf}-{Year}-Index.md`，概念写入 `Concepts-Index.md`，实体写入 `Entities-Index.md`。
+   - 在 `wiki/catalog/` 对应索引页中添加/更新一行摘要：会议论文写入 `{Conf}-{Year}-Index.md`，`curated/` 与 `foundation/` 论文写入 `Curated-Index.md`（首次写入时新建并挂入 `wiki/index.md`），概念写入 `Concepts-Index.md`，实体写入 `Entities-Index.md`；若本论文属于已有专题综述（`wiki/syntheses/*-Survey.md`）覆盖范围，同步补充进相关专题综述。
    - 运行结构门禁脚本并确保 **0 error** 后再提交：
      ```bash
      uv run scripts/lint_wiki.py --base HEAD
