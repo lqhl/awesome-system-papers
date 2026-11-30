@@ -70,7 +70,7 @@ updated: 2026-11-30
   - [[TiDAR-MLSys26]]、[[SpecDiff-2-MLSys26]] 与 [[CDLM-MLSys26]] 标志着 [[Diffusion-LLM]] 与块并行解码正在起势（算法侧 3.6–5.9× 加速），但现有服务引擎（[[vLLM]]、[[SGLang]]）完全围绕逐 token 自回归设计，**系统运行时几乎空白**。
 - **可探索的新问题（开放机会）**：
   - **2A（破除大 Batch 投机失效）**：融合 [[SparseSpec-MLSys26]]（复用验证阶段注意力做稀疏草稿）+ [[AI-Infra-Survey]] 中的 **MagicDec**（首次从解析模型证明长上下文大 batch 下带稀疏 KV 的投机解码反而收益更大，最高 2.51×）+ [[DAS-MLSys26]]（滑动窗口 suffix tree 无参数草稿，契合数学/代码重复推导模式）+ [[SkipKV-MLSys26]]（句子级 KV 压缩），专攻「高并发 + 超长 CoT」场景的带宽墙。
-  - **2B（Diffusion / 块并行 LLM 原生 Serving 引擎）**：设计面向块级生成的动态批调度器（处理同 batch 内不同请求去噪步数异步收敛）、块级 KV/状态缓存管理，以及 AR + Diffusion 混合执行图运行时。
+  - **2B（Diffusion / 块并行 LLM 原生 Serving 引擎，详见完整提案 [[Diffusion-LLM-Serving-Runtime]]）**：设计面向块级生成的动态批调度器（处理同 batch 内不同请求去噪步数异步收敛）、块级 KV/状态缓存管理，以及 AR + Diffusion 混合执行图运行时。
 - **硬件打法**：单台 8×H20 或 8×RTX 6000D 即可完整覆盖 8B–32B 推理模型与 Diffusion LLM，实验周期短、迭代极快。
 
 ---
@@ -83,7 +83,7 @@ updated: 2026-11-30
   - 既有 MoE 通信系统默认全 NVLink/IB 互联，而大量中小机构实际部署在 **PCIe 无 NVLink 多卡（如 8×L40S / 8×RTX 6000D）** 上，All-to-All 通信税成为绝对主导瓶颈。
 - **可探索的新问题（开放机会）**：
   - **3A（阶段感知反均衡 + 显存气囊联动）**：放弃全局均衡目标——Prefill 侧采用层组切分均衡计算，Decode 侧主动聚簇同专家请求以利用偏斜压低权重读取税，并将省出的专家副本显存通过 [[Prism-OSDI26]] 式的细粒度显存气囊动态让渡给 [[KV-Cache]]（同步呼应 [[AI-Infra-Survey]] 中 **FluxMoE** / **CrossPool** / **CoX-MoE** 的「权重流式驻留 + KV 池解耦」显存账本重构思路）。
-  - **3B（PCIe 无 NVLink 集群的压缩式 MoE 通信栈）**：结合 [[MoE-Lego-ATC26]]（位平面动态精度）与 [[Shannonic-MLSys26]]（无损熵编码压掉低比特残余冗余，性价比高于继续降位宽），重构 PCIe 互联下的 MoE Dispatch/Combine 数据流，并系统量化 NVLink（H20）与 PCIe（L40S/6000D）的并行策略分水岭。
+  - **3B（PCIe 无 NVLink 集群的压缩式 MoE 通信栈，详见完整提案 [[PCIe-MoE-Compressed-Communication]]）**：结合 [[MoE-Lego-ATC26]]（位平面动态精度）与 [[Shannonic-MLSys26]]（无损熵编码压掉低比特残余冗余，性价比高于继续降位宽），重构 PCIe 互联下的 MoE Dispatch/Combine 数据流，并系统量化 NVLink（H20）与 PCIe（L40S/6000D）的并行策略分水岭。
 - **硬件打法**：2×8×H20 刚好完整承载 200B–671B 级 MoE 真机评测；8×L40S 与 8×6000D 构成最真实的 PCIe 无 NVLink 对照组。
 
 ---
@@ -94,7 +94,7 @@ updated: 2026-11-30
   - [[DriftBench-MLSys26]] 量化了跨硬件/精度/引擎迁移的 23.85% 样本翻转；[[Hawkeye-MLSys26]] 逆向揭示了 Ampere 与 Hopper 的 MMA 累加器硬件结构差异（两级金字塔 vs 单级、24-bit vs 25-bit 尾数）；[[CatWild-MLSys26]] 警告 4 个局部编译优化叠加可造成 **20%** 非线性精度损失；[[OpGuard-OSDI26]] 将 bitwise 对齐做成生产正确性判据。
   - 当前社区停留在「发现漂移（DriftBench）」与「单算子逆向（Hawkeye）」阶段，**低开销的系统级治理机制几乎为空白**。
 - **可探索的新问题（开放机会）**：
-  - **4A（四代 GPU 跨架构漂移实证 + 选择性确定性护栏，详见完整提案 [[Cross-Gen-GPU-Drift-Guardrail]]）**：依托 **A100 + L40S + H20 + 6000D** 四代真机，系统刻画不同 batch size、不同引擎（[[vLLM]] vs [[SGLang]]）与不同精度（BF16/FP8/NVFP4）在长思维链与多轮 Agent 中的误差放大动力学，进而设计**选择性确定性对齐机制**——仅对高敏感层、attention sink 或高熵决策点强制对齐累加序/精度，以极低开销（目标 <5%）消除跨卡行为漂移。
+  - **4A（极简收敛版：跨代低比特异构 RL 漂移诊断与极简对齐，详见完整提案 [[Cross-Gen-GPU-Drift-Guardrail]]）**：砍掉 Serving / 安全审计 / 动态量化回退等弱痛点，依托 **A100 + L40S + H20 + 6000D** 四代真机直打跨代低比特（NVFP4/FP8）Rollout + BF16 Actor 的 Train–Inference Mismatch 训崩痛点，以 <5% 开销恢复同构 BF16 收敛。
   - **4B（动态/近似优化的零解码开销在线回退器）**：呼应 [[Uncertainty-Aware-Fallback-MLSys26]]、[[MorphServe-MLSys26]] 与 [[ApproxMLIR-MLSys26]]，为运行时量化、稀疏注意力与近似调度提供无需额外解码的在线质量监控与安全回退接口。
 - **硬件打法**：不需要大集群，**四代不同架构 GPU 齐备本身就是极难复现的稀缺条件**，非常适合冲击 OSDI / MLSys 的实证 + 机制类论文。
 
@@ -106,7 +106,7 @@ updated: 2026-11-30
   - [[OSWorld-Human-MLSys26]] 证明规划与反思占 Agent 端到端延迟的 **75%–94%**，领先 Agent 比人工最优多花 **1.4–2.7×** 步数；[[AgentMesh-ATC26]] 测得工具调用占端到端时长的 **33.6%–64.8%**。
   - 既有提案 [[Harness-Free-Agent-KV-Lifecycle]] 已切中「无 Harness 侵入的 KV 生命周期管理」。往系统栈更深一层看，[[Agent-Infra-Survey]] 梳理的全栈脉络表明，2026 顶会中的**推理侧 KV 状态管理**（[[MotifAgent-ATC26]]、[[Agentix-NSDI26]]、[[FlashAgents-MLSys26]]）与**工具沙箱/技能运行时管理**（[[DeltaBox-ATC26]]、**SkVM**、**Cordis**）仍处于割裂状态。
 - **可探索的新问题（开放机会）**：
-  - **5A（KV + 沙箱联合推测与回滚运行时，详见完整提案 [[Transactional-Agent-State-Runtime]]）**：呼应 [[OSDI-2026]] 关于 [[Speculative-Execution]] 的核心判据（净收益 = 命中收益 − 回滚代价 − 常驻税），将 [[DeltaBox-ATC26]] 的毫秒级沙箱快照与 [[SGLang]] Radix Tree KV 分支绑定为同一个**语义事务单元**，在工具等待与多分支探索期实现推测预取与低成本联合回滚。
+  - **5A（KV + 沙箱联合推测与回滚运行时，提案 [[Transactional-Agent-State-Runtime]] 已标 `deprecated` 暂缓）**：呼应 [[OSDI-2026]] 关于 [[Speculative-Execution]] 的核心判据（净收益 = 命中收益 − 回滚代价 − 常驻税），将 [[DeltaBox-ATC26]] 的毫秒级沙箱快照与 [[SGLang]] Radix Tree KV 分支绑定为同一个**语义事务单元**，在工具等待与多分支探索期实现推测预取与低成本联合回滚。
   - **5B（树状/多 Agent 搜索的局部性执行序重排）**：将 [[LocalityAware-BeamScheduling-MLSys26]]（重排执行序将搬运量压至 0.9%）与 [[SpanQuery-MLSys26]]（非前缀可交换片段复用）推广到真实多 Agent / MCTS 工作流，在 1–2 台 8×H20 + 大 Host DRAM 上压榨并发 goodput。
 - **硬件打法**：1–2 台 8×H20 承载 32B–70B/MoE 模型 + L40S/CPU 承载沙箱容器，配合 SWE-bench / OSWorld / Tau2-bench 真实多轮轨迹即可产出高说服力真机评测。
 

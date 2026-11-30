@@ -1,12 +1,16 @@
 ---
 type: synthesis
-title: Transactional Agent State (TAS)：KV 状态 × 沙箱状态联合推测与原子回滚运行时
+title: "[Deprecated] Transactional Agent State (TAS)：KV 状态 × 沙箱状态联合推测与原子回滚运行时"
 kind: research-proposal
-tags: [research-proposal, ai-agent-systems, speculative-execution, snapshot-restore, kv-cache, sandbox, os-abstraction]
+status: deprecated
+tags: [research-proposal, deprecated, ai-agent-systems, speculative-execution, snapshot-restore, kv-cache, sandbox, os-abstraction]
 updated: 2026-11-30
 ---
 
-# Transactional Agent State (TAS)：KV 状态 × 沙箱状态联合推测与原子回滚运行时
+# [Deprecated] Transactional Agent State (TAS)：KV 状态 × 沙箱状态联合推测与原子回滚运行时
+
+> [!WARNING]
+> **状态：Deprecated（暂缓 / 归档备忘）**。经复盘评审，本提案存在典型的「Gap-driven 过度设计」问题：① 当前真实 Coding/Computer-Use Agent 仍以单线顺序执行或独立 Best-of-N 为主，高频 MCTS 跨分支回滚的 Motivation 偏弱；② 强行将 GPU KV Cache 与 OS 沙箱耦合为六态跨层事务引擎，工程复杂度极高但真实收益未经 Profiling 证实（大概率端到端瓶颈仍在 LLM Decode 与工具执行本身）。**保留本文档仅作设计空间备忘**，后续若在真实 Agentic RL Rollout 火焰图中亲测到显著的跨层状态冲突再按需极简重启。
 
 > **定位**：冲刺 **OSDI / SOSP** 的 Agent 原生操作系统抽象与运行时研究提案（对应 [[Small-Lab-AI-Infra-Research-2026]] 中的 **方向 5A**）。面向中小规模真机实验台（**1–2 × 8×H20 + L40S/CPU 沙箱节点**），提出将推理侧 [[KV-Cache]] Radix Tree 分支与 OS/沙箱侧执行状态统一为**语义事务单元（Transactional Agent State, TAS）**，在有状态多分支探索与长工具等待窗口中实现**代价驱动的联合推测、原子回滚与二维局部性调度**。
 

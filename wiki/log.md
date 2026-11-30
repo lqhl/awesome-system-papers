@@ -8,6 +8,14 @@ updated: 2026-11-30
 
 按时间倒序记录所有 `ingest`、`query`、`lint` 操作。
 
+## [2026-11-30] query | 5A 标 deprecated，极简重写 4A 并新增 2B / 3B 提案
+- 按「真痛点、极简可验证、反过度设计」原则重构研究提案矩阵并完成一轮逻辑审查与修复：
+  - [[Transactional-Agent-State-Runtime]]（方向 5A）：标注 `status: deprecated`（暂缓归档，待真实 Agentic RL Profiling 证实跨层冲突后再按需重启）
+  - [[Cross-Gen-GPU-Drift-Guardrail]]（方向 4A 极简版）：彻底砍掉 Serving / 审计 / 4B / Conformal 四组件堆砌，聚焦「跨代/低比特异构 RL 的 Train–Inference Mismatch 训崩」，Review 轮消除杠杆 B 与拷问 1 的自相矛盾（绝不用 BF16 重算假装 $\pi_{\text{rollout}}$）
+  - [[Diffusion-LLM-Serving-Runtime]]（方向 2B）：聚焦 Block-Diffusion 与混合 AR-Diffusion（TiDAR），算清四卡 Roofline `T_ridge` 边界，仅用 2 个原语增量改造 [[SGLang]]/[[vLLM]]；Review 轮修复固定块长模型运行时强行缩块导致分布崩塌的逻辑漏洞，并标明 6000D 参数以实机校准为准
+  - [[PCIe-MoE-Compressed-Communication]]（方向 3B）：正面建立 NVLink / PCIe Gen5 / PCIe Gen4 三代互联的 PP vs TP vs EP 分水岭，提出阶段自适应融合压缩 + PCIe 域内局部归约；Review 轮统一 6000D 显存规格并消除域内归约叠加 tANS 导致的二次编解码漏洞
+- 同步更新 [[index]] 与 [[Small-Lab-AI-Infra-Research-2026]]
+
 ## [2026-11-30] query | 新增 5A 与 4A 两篇冲刺 OSDI/SOSP 研究提案
 - 基于 [[Small-Lab-AI-Infra-Research-2026]] 与 2026 四大顶会实证，并行调研并经 OSDI/SOSP 审稿视角 review 修订，新增两篇深度研究提案：
   - [[Transactional-Agent-State-Runtime]]（方向 5A）：提出 **Transactional Agent State (TAS)** 跨层语义事务抽象，统一 GPU KV Radix Branch 与 OS 沙箱状态，定义 `tas_*` 原语、跨机 Coordinator 原子提交点、仅限 KV 侧的 Partial Prefix Commit 边界、闭环联合推测与 `(KV Prefix × Sandbox Layer)` 二维局部性调度
