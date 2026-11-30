@@ -41,10 +41,11 @@ wiki/
 ### 命名与链接约定
 - **全局唯一文件名**：Obsidian / Quartz 按文件名解析 wikilink，与子目录无关。使用 PascalCase 或 kebab-case，保持专有名词原大小写（如 `vLLM`），不用空格或中文做文件名。
 - **Paper 命名优先级**：系统名 → 方法名 → `Author-Topic`，后缀为两位年份会议缩写（如 `OSDI25`、`SOSP25`、`MLSys26`、`arXiv25`）。
-- **内部链接一律用 wikilink**：`[[Page]]` 或 `[[Page|显示文字]]`，不写路径、不带 `.md` 后缀；链接 PDF 保留 `.pdf`（如 `[[osdi25-gao.pdf]]`）。
+- **内部链接一律用 wikilink**：`[[Page]]` 或 `[[Page|显示文字]]`，不写路径、不带 `.md` 后缀；链接 PDF 保留 `.pdf`（如 `[[osdi25-gao.pdf]]`）。**只链接 `wiki/` 中已存在或本次新建的页面**；未建页的外部系统/基线用普通文本或行内代码，不加 `[[]]`。
 - **YAML frontmatter 中的 wikilink 必须加双引号**：如 `source_pdf: "[[osdi25-gao.pdf]]"`、`related: ["[[KV-Cache]]"]`。
 - **Markdown 表格中的 wikilink 别名必须转义 `|`** ：写成 `[[Page\|显示]]`。
 - **避免 `~` 表示约数**：成对 `~` 会被渲染成删除线，改用「约 10–20」。
+- **避免裸写货币符号 `$`**：同一行出现两个 `$` 会被 Quartz/KaTeX 解析为行内数学公式并破坏中文渲染，金额统一改用 `USD`（如 `USD 3/GB`）或「美元」。
 
 ### 极简 Frontmatter
 
