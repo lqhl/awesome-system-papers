@@ -52,19 +52,32 @@ updated: 2026-11-30
 
 > **与早期构想的关键差异**：L1 + L2 完全不依赖模型推理即可覆盖 `tool_wait` 与 `compaction` 两大最高价值事件；L3 仅在离线验证证明其相对 L1+L2 有显著边际收益时才启用，且严格采用 0 额外解码的隐状态探针（而非多 token 文本生成）。
 
-### 2.3 分段优先级与 HBM / Host DRAM 三态驱逐
+### 2.3 以 S3-FIFO 为驱逐骨架：机制与信号融合
 
-在 [[SGLang]] 的 `RadixCache` 与 `HiCache` 之上，将驱逐粒度下沉到 **Radix Tree 节点（前缀段）**而非整条会话：
+[[LAH-OSDI26]] 与 [[Merlin-OSDI26]] 的大规模实证共同指向一条强共识：**不要在在线路径维护复杂的自适应数据结构，而是固定一个抗扫描的简单骨架，只把智能信号用来调节准入、晋升与淘汰动作**；[[OPKV-MLSys26]] 在 LLM KV 页驱逐上进一步验证了 **S3-FIFO > FIFO > LRU**。因此，本方案以 **S3-FIFO**（SOSP '23，*Simple, Scalable caching with 3 FIFO queues*）作为底层驱逐骨架，再将 L1/L2/L3 生命周期信号注入其状态转移中：
 
-1. **节点分段定价**（吸收 [[MotifAgent-ATC26]] 的 `Layered` 思想）：
-   - **高扇出公共前缀**（系统提示词、工具 schema、多分支共享祖先）：赋予高保留权重，防止被长尾独享后缀挤出；
-   - **活跃尾部私有段**：按 L1/L2/L3 推断出的「预期下次访问时间 $t_{\text{next}}$」与「重算 vs 换入代价比」（参考 [[CacheSched-ATC26]] 与 [[Stream2LLM-MLSys26]]）动态计价。
+- **S3-FIFO 原生机制**：将缓存划分为三条 FIFO 队列并附带 2-bit 访问计数 `freq`（上限 3）：
+  1. **Small 队列（`S`，默认占 10%）**：新对象一律先入 `S` 队尾；从 `S` 队头逐出时，若 `freq >= 1` 则晋升至 `Main` 队尾（`freq` 清零），若 `freq == 0`（一次性对象）则直接淘汰，仅将 key 元数据写入 `Ghost` 队列。
+  2. **Main 队列（`M`，默认占 90%）**：存放已证明有复用价值的热对象；从 `M` 队头逐出时，若 `freq > 0` 则 `freq -= 1` 并插回 `M` 队尾（Second-Chance），为 0 才真正淘汰。
+  3. **Ghost 队列（`G`，仅存元数据）**：若新来对象命中 `G`，说明它有跨窗口复用价值，下次跳过 `S` 直接进入 `M`。
+- **为何天然契合 Agent KV 缓存**：单机 Agent Serving 中存在大量一次性子任务与刚被 `compaction` 替换掉的旧历史分支，它们在访问特征上就是典型的 *one-hit wonders*。原生 LRU 会让这些死分支把热前缀全刷一遍；S3-FIFO 则直接在 10% 的 `S` 队列中完成拦截，且命中时**无需移动链表节点**（只需更新计数），并发开销远低于 LRU。
+- **L1 / L2 / L3 信号如何无痛接入 S3-FIFO**：
+  - **高扇出公共前缀**（系统提示词、工具 schema、多分支共享祖先）：优先驻留 `M` 队列并提高计数保护，避免被长尾私有后缀挤出；
+  - **L1（`tool_wait`）**：检测到 `finish_reason == "tool_calls"` 时，对当前叶节点赋予初始保护（例如直接进入 `M` 或将 `freq` 置 1 并附加短可抢占保护窗），防止在工具执行的数秒–数十秒间隙被 `S` 队列误杀；
+  - **L2（`compaction` / 废弃分支）**：检测到较浅祖先分叉且旧深分支废弃时，立即将旧分支节点的 `freq` 清零并标记为 `dead`，在下次驱逐时优先回收且**跳过 `G` 与 HiCache 写回**；
+  - **L3（可选 EOS 探针）**：在请求完成时仅用于调制两个轻决策——「进入 `S` 还是直接入 `M`」以及「从 HBM 逐出时降级至 Host DRAM 还是直接丢弃」。
+
+### 2.4 分段优先级与 HBM / Host DRAM 三态驱逐
+
+在 [[SGLang]] 的 `RadixCache` 与 `HiCache` 之上，将驱逐粒度下沉到 **Radix Tree 节点（前缀段）**而非整条会话，并结合上述 S3-FIFO 骨架形成三态流转：
+
+1. **节点分段定价**（吸收 [[MotifAgent-ATC26]] 的 `Layered` 思想）：将高扇出公共前缀与活跃尾部私有段分开计价，结合 L1/L2/L3 推断的「预期下次访问时间 $t_{\text{next}}$」与「重算 vs 换入代价比」（参考 [[CacheSched-ATC26]] 与 [[Stream2LLM-MLSys26]]）决定优先级。
 2. **三态迁移规则**：
-   - **保留 HBM**：处于 `tool_wait` 短保护窗（有上限且可被更高优先级抢占，避免硬锁死锁）或高扇出公共前缀节点；
-   - **异步降级至 Host DRAM（HiCache）**：工具耗时超过短保护窗、或 L3 预测「可能回归但间隔较长」的深分支节点；
-   - **直接丢弃（跳过写回 Host DRAM）**：L2 检测到 `compaction` / 废弃分支、或 L3 高置信度判定已终结的会话尾段——不仅省 HBM，还直接节省 HiCache 的 PCIe 写回带宽与主机内存占用。
+   - **保留 HBM（驻留 `M` / 受保护 `S`）**：处于 `tool_wait` 短保护窗（有上限且可被更高优先级抢占，避免硬锁死锁）或高扇出公共前缀节点；
+   - **异步降级至 Host DRAM（HiCache）**：工具耗时超过短保护窗、或 L3 预测「可能回归但间隔较长」的深分支节点（同时保留 `G` 元数据以便回归时快速晋升）；
+   - **直接丢弃（跳过写回 Host DRAM 与 `G`）**：L2 检测到 `compaction` / 废弃分支、或 L3 高置信度判定已终结的会话尾段——不仅省 HBM，还直接节省 HiCache 的 PCIe 写回带宽与主机内存占用。
 
-### 2.4 与现有工作的定位对比
+### 2.5 与现有工作的定位对比
 
 | 维度 | `Evolving Infra` | [[MotifAgent-ATC26]] / [[Agentix-NSDI26]] | [[Strata-OSDI26]] / [[CacheSched-ATC26]] | 本方案 |
 |---|---|---|---|---|
@@ -114,3 +127,20 @@ updated: 2026-11-30
 - **对比矩阵**：`LRU`、`S3-FIFO`、`S3-FIFO + HiCache`、`Soft 会话硬锁`（复现 [[MotifAgent-ATC26]] 反例）、`本方案（L1+L2 / L1+L2+L3）`、`Oracle`。
 - **核心指标**：端到端任务完成时间（P50/P95）、TTFT 与 TBT SLO 达成率（goodput）、额外 prefill token 数、Host DRAM 写回流量节省、额外 CPU/GPU 开销占比。
 - **敏感性与边界分析**：扫描显存紧张度（并发度）、工具平均暂停时长、`compaction` 频率与模型规模（如 8B/32B/70B），明确给出本方案的生效区与失效边界。
+
+---
+
+## 4. 目标投稿定位与核心叙事策略
+
+对照 2026 四大顶会（[[ATC-2026]]、[[OSDI-2026]]、[[MLSys-2026]]、[[NSDI-2026]]）的录用风格，本提案的目标会议与叙事锚点如下：
+
+| 目标会议 | 匹配度 | 核心策略 |
+|---|---|---|
+| **ACM SIGOPS ATC / EuroSys** | **首选（最稳、最对口）** | 契合「真实单机/小集群痛点 + 主流引擎（[[SGLang]]）轻量落地 + 扎实消融」范式（对标 [[MotifAgent-ATC26]]、[[Feather-ATC26]]、[[CacheSched-ATC26]]） |
+| **MLSys** | **强备选（视 L3 收益而定）** | 若 Phase 1 证明 **L3 EOS 隐状态探针**相对纯 L1+L2 确定性规则有显著且跨模型可泛化的净收益，ML×Systems 跨层叙事非常契合 MLSys；若纯 L1+L2 已足够，则优先投 ATC / EuroSys |
+| **SoCC** | **保底 / 快速发表** | 对中小规模多租户推理部署友好 |
+
+**拉高论文上限的三个关键杠杆**：
+1. **Headline 做成「零侵入逼近有侵入上限」**：不仅击败 `LRU` 与 `S3-FIFO + HiCache`，更要在同一真实 agent trace 上复现 `Evolving Infra` 式的显式 harness 上报作为 Oracle 上界，证明零侵入方案可吃回 **80%+ 的 Oracle 收益**，从而在立意上质疑「强耦合改造 harness」的必要性。
+2. **补足跨 Harness 一手实证刻画**：收集 Claude Code、OpenHands、SWE-agent、Deep Research 等真实轨迹，量化 Serving 层视角下「幽灵 KV（`compaction` 废弃分支 + 长暂停工具分支）」对 HBM 容量与 HiCache 写回带宽的真实浪费占比。
+3. **坚持可上游化的极简插件形态**：严格保持 [[SGLang]] `EvictionStrategy` 低侵入接口与可复现评测脚本（参考 [[Strata-OSDI26]] 与 [[Semantic-Job-Search-Serving-MLSys26]] 的上游化路线）。
