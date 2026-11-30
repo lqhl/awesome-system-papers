@@ -2,7 +2,7 @@
 type: concept
 title: 稀疏注意力与高效注意力
 aliases: ["Sparse Attention", "Block-Sparse Attention", "Linear Attention"]
-tags: [sparse-attention, linear-attention, hybrid-attention, long-context, kv-cache, llm-serving]
+tags: [sparse-attention, linear-attention, hybrid-attention, long-context, kv-cache, llm-serving, native-sparse-attention, prefetching]
 updated: 2026-11-30
 ---
 
@@ -20,7 +20,9 @@ updated: 2026-11-30
    - **检索粒度与存储/传输粒度冲突**：token 级精确检索会放大离散 PCIe DMA 开销与单盘 SSD 读放大；而简单合并为固定块（block）粒度管理或近似打分虽提升有效带宽，却夹带无关 token 损害精度（如 FreeKV 块大小增至 128 token 时 RepoBench-P 精度由 39.56 骤降至 17.16，[[DittoCache-ATC26]] §3.4）或迫使检索头随块大小对数级增加预算（[[Mosaic-ATC26]] §3.2）。
    - **I/O 链路失配**：单块 NVMe SSD 仅通过 PCIe×4 连接，若稀疏读取缺乏并发条带化与负载均衡，SSD 带宽将直接卡在解码关键路径上（[[Octopus-ATC26]] §2.2、§3.2）。
 
-围绕上述矛盾，ATC 2026 的五篇系统研究分别从**硬件稀疏指令映射**、**GPU 中心双粒度缓存**、**CPU–GPU 协同预算调度**、**多 SSD 共激活并行卸载**与**混合线性注意力代数状态组合**五个正交切面给出了系统级解法。
+围绕上述矛盾，ATC 2026 的五篇系统研究分别从**硬件稀疏指令映射**、**GPU 中心双粒度缓存**、**CPU–GPU 协同预算调度**、**多 SSD 共激活并行卸载**与**混合线性注意力代数状态组合**五个正交切面给出了系统级解法。这五篇共享一个共同前提：**模型是稠密全注意力，稀疏性由系统在运行时"外部选择"**——因此代价表现为精度预算、元数据开销与检索/传输粒度失配。
+
+OSDI 2026 引入第三种范式：**原生稀疏注意力（Native Sparse Attention）**。DeepSeek-V3.2 的 DSA 在训练阶段就嵌入稀疏模式（轻量 indexer，$H_{index}=64$、$d_{index}=128$，$q^I/k^I$ 用 FP8，每 query token 选 top-$k$、$k=2048$ 做稀疏 MLA），把注意力从 $O(L^2)$ 降到 $O(Lk)$ 且**不损失精度**。[[ECHO-OSDI26]] 是第一个把它当作**服务系统**问题完整处理的论文，随之而来的结论相当反直觉：稀疏性消除了 ATC 五篇工作的精度顾虑，却**没有消除 KV 容量压力，甚至抬高了它**（详见 §6 与"共识与张力"第 4 条）。
 
 ---
 
@@ -68,6 +70,15 @@ updated: 2026-11-30
 
 ---
 
+### 6. 原生稀疏注意力的服务系统化：[[ECHO-OSDI26]]
+
+当稀疏性由训练固化（DSA）而不是运行时选择时，系统的优化对象从"选得准不准"变成"**算得动不算得动、装得下装不下**"。[[ECHO-OSDI26]] 的两个观察都指向容量与执行形态：
+
+- **稀疏降低计算但抬高容量门槛（§2.4，图 1–2）**：MoE 参数吃掉 60% 以上 HBM，MLA 的 KV 又**无法按 TP 切分、必须用 DP**，于是单 DP worker 只剩 511K/655K token；再扣掉 CUDA graph 元数据等开销，8×H20 上 SGLang（TP8+DP8）实测每 worker 仅 **380K token**——对 100K 请求只有 **3–4 个并发**。更关键的是**kernel 效率**：dense FlashMLA 在 batch=8 就能跑满 64K 上下文，稀疏 kernel 因访存不连续需要大得多的 batch，511K token 只够 8 个 64K 请求、利用率仅 **53%**。稀疏因此不是"更省资源"，而是"**需要更大的 batch 才能不浪费资源**"。
+- **控制面与预取（§4–§5）**：indexer 的 K cache 必须常驻 GPU（每步全量扫描），MLA KV 在 host/GPU 双写、GPU 池只缓存被选中的 token（host 池 **1.8M token ≈ 1000 GB**）。元数据全部改成 GPU 上的**定长整型 tensor**（`GPUTokenFree` 位图、优先级、双向映射，约 $4N_H+13N_G$ 字节，$N_H$=2M/$N_G$=200K 时 **10 MB/层、全模型 610 MB**），使 allocate/free/recall 三者都能在 **graph 内并行执行**——`free` 会先把被 indexer 选中的槽位提优先级，且淘汰时无需回写（生成时已备份到 host）。预取侧把 top-$k$ 改写为 top-$p$（阈值由历史 index score 的 EMA 预测，$\alpha=0.5$），分数一越过阈值就预取；prefill 侧用单轮 8-bit radix 直方图做**近似 top-$k$**（保证选出量 $>k-S_{255-j}$），与该 chunk 的 TMA/GEMM 三级流水（warp specialization）重叠。
+
+结果：最大吞吐相对 SGLang **2.15×**、相对 vLLM **4.1×**（GPU 池压到 200K/110K token 时 **3.10×/4.12×**）；卸载专属开销仅 **1.15 ms = 全层解码延迟的 0.28%**；代价是 ITL 增加 **2.7%–27.8%**（轻载最差）。但预取本身在命中率 0.97–0.99 时只贡献 **4%** 端到端——真正兑现收益的是 graph 化的控制面。
+
 ## 跨论文横向对比与演进张力
 
 | 系统 | 阶段与存储层级 | 核心瓶颈 | 稀疏/高效范式与粒度 | 核心机制 | 关键量化收益 | 主要前提与适用边界 |
@@ -76,6 +87,7 @@ updated: 2026-11-30
 | [[DittoCache-ATC26\|DittoCache]] | Decode；GPU HBM ↔ CPU DRAM | CPU 编排导致的管理开销、Launch Bubble 与块近似失真 | 动态 top-$k$ 稀疏；CPU token 检索 + GPU KV-head 复用 | QSAC 查询余弦复用 + 头重要性角度阈值 + GDRCopy 并发写 + 单步 CUDA Graph | 相对最优 offloading 快 **2.77×–2.87×**（Hopper）；非计算延迟降 **78.8%–87.3%**；独家跑通 1M 解码 | 强依赖相邻解码步查询缓变；需离线画像与 GDRCopy/UVA；下界仍受制于搭配的 top-$k$ 算法耗时 |
 | [[Mosaic-ATC26\|Mosaic]] | Decode；GPU HBM ↔ CPU DRAM | 分数选头误判、动态预算失衡与异构调度 GPU 高空闲 | 块稀疏（Quest 风格）；GQA 组共享 $blk^*$ + 头级 $bgt_h$ | 输出贡献归一化 + 跳过 streaming head + $bgt_h$ 对数线性预测 + 跨设备优先级队列 | 相对 Quest(16, 0.05) TPOT 加速 **1.9×–3.7×**；单层 GPU 空闲缩减最高超 70%；保持 **99.6%** FULL 精度 | 离线标签生成需约 8 小时；不直接适用自带原生 token 索引器模型；128K 高压仍触及内存/PCIe 带宽上限 |
 | [[Octopus-ATC26\|Octopus]] | Decode（CAG 长前缀）；DRAM ↔ 多 NVMe SSD | 单盘 PCIe×4 I/O 带宽受限与共激活重叠引起的读放大 | 共激活聚类稀疏（10% 稀疏）；簇内跨盘条带 + DRAM medoid 索引 | 共激活图聚类与选择性复制 + 跨盘轮询 + 副本均衡 `io_uring` 批量读 + 跨层流水线 | 8 盘聚合读带宽达 **37.67 GB/s**；1M 选择延迟降 **6.9×–12.2×**；吞吐超 RAID0 **1.22×** | 强依赖高复用前缀摊销平均 **12.15 分钟** 离线构图；面向高吞吐 CAG，128K P99 TPOT 达 **942.45 ms** |
+| [[ECHO-OSDI26\|ECHO]] | Decode（长上下文服务）；GPU HBM ↔ host DRAM | 稀疏降低计算但不降 KV 体积；稀疏 kernel 低效需大 batch；每层 evict/recall 切断 graph | **原生稀疏（DSA）**：indexer top-$k$ + 稀疏 MLA | 定长整型元数据 + in-graph alloc/free/recall；top-$k$→top-$p$ 阈值预取；TMA/GEMM/prefetch 三级流水 | 吞吐相对 SGLang **2.15×**（池更小时 **4.12×**）；卸载开销仅 **0.28%** 解码延迟 | 仅 DSA/indexer 语义；prefill 建议关闭卸载；命中率高时预取收益仅 **4%**；610 MB 元数据占 HBM |
 | [[HYPIC-ATC26\|HYPIC]] | Prefill（PIC 复用与冷启动）；GPU/RDMA 集群 | 混合架构线性层不可拼接且朴素状态相加引入结构误差 | 架构级线性注意力（75%+ 层）+ 少数全注意力层；片段级转移算子 | $(T_C, S_{C\|0})$ 常数时间组合律 + $w=8$ 接缝窗口 + LPT/NIXL 片段并行 | 相比 Prefix Cache p50 TTFT 降 **2.77×–4.05×**，1s SLO QPS 增 **1.49×–1.85×**；冷启动 8 卡降 **5.7×** | 标量线性层内 RoPE 可交换性不适用非标量转移算子；MoE 路由翻转致 Ring 模型掉分 3.29–3.44；依赖显式段边界 |
 
 ### 共识、分化与系统张力
@@ -101,12 +113,24 @@ updated: 2026-11-30
 
 ---
 
+6. **【OSDI 2026 反转】「稀疏节省算力、故释放容量」在原生稀疏上不成立**
+
+   ATC 五篇工作的共同叙事是"先把注意力的有效工作量降下来，系统就能服务更长上下文"。[[ECHO-OSDI26]] 给出反例：DSA 把 $O(L^2)$ 降到 $O(Lk)$，**KV 体积不变**，还要额外持久保存 indexer 的 K cache；同时稀疏 kernel 访存不连续，使 dense 上"batch=8 即饱和"的经验在稀疏上失效（511K token 只够 8 个 64K 请求、利用率 **53%**）。于是稀疏注意力把系统推向"**容量受限的小 batch**"，而这恰是 [[JetFire-ATC26]]、[[DittoCache-ATC26]]、[[Mosaic-ATC26]] 想缓解的同一状态。这一反转也解释了 [[CacheSched-ATC26]] §6 的预测——"稀疏与线性注意力压低 prefill 访存计算比后，用计算窗口掩盖加载的收益会收窄"——[[ECHO-OSDI26]] 用实测兑现了它：命中率 0.97–0.99 时无损预取的端到端收益只剩 **4%**（MoE 另占解码时间约 70%）。
+
+7. **【OSDI 2026 冲突/限定】「外部选择 + 稠密 KV」与「训练内嵌稀疏」是两套不可互换的系统假设**
+
+   ATC 的选择器类工作（[[Mosaic-ATC26]] 的输出贡献预算、[[DittoCache-ATC26]] 的 QSAC 近似缓存、[[Octopus-ATC26]] 的共激活聚类）都以"系统可以在运行时重排/近似 KV 访问"为前提；原生稀疏把选择权收回模型后，这些机制失去了作用点：[[ECHO-OSDI26]] 明确说预取框架依赖 DSA indexer 的两个性质（跨步可预测的选择边界、prefill 暴露的 query 块序列），block-wise 稀疏（NSA、MoBA、InfiniLLM-v2）或 GQA 需改元数据粒度与 kernel，**框架本身不可直接迁移**；反向的印证同样存在——[[Mosaic-ATC26]] §10 早已自承其输出感知预算不适用于自带原生 token 索引器的模型。两条路线的系统工作量因此分布在不同层：前者在**选择器精度与元数据成本**，后者在**图执行、kernel 流水与批效率**。
+
+8. **【跨向并列】"两阶段资源共享"是稀疏/投机类系统的通用结构**
+
+   [[ECHO-OSDI26]] 的 indexer（$O(L^2)$，吃 GPU 算力）与 recall（$O(Lk)$，吃 PCIe）资源正交，故可重叠；[[Sereno-OSDI26]] 的 draft（B=1、访存密集）与 verify（计算密集）同样正交，故可"让路"。两者的差别在**利用方式**：ECHO 用重叠把预取藏进计算，Sereno 用抢占把 draft 阶段变成可让路的调度原语（draft 中间结果可丢弃，故让路只损失试探性工作）。共同前提是**阶段边界足够细且可中断**——这条原则与 ATC 的 [[SptcAttn-ATC26]]（块级粒度失配）和 [[Mosaic-ATC26]]（CPU/GPU 双端共享队列）讨论的是同一件事，只是粒度从"块"下探到"阶段"。
+
 ## 开放挑战与未解问题
 
 1. **高昂的离线画像/构图门槛与在线分布漂移**：[[DittoCache-ATC26]] 需离线标定头重要性与阈值，[[Mosaic-ATC26]] 为每款新模型生成输出偏差标签需约 8 小时，[[Octopus-ATC26]] 构建 128K 前缀共激活图的平均离线耗时达 12.15 分钟。在高频更新模型、单次长文档请求或连续批处理多任务混合负载下，如何消除离线预热门槛并在运行期在线自适应调整阈值与聚类结构，仍有待突破。
 2. **跨层近似与结构假设的失效边界**：[[DittoCache-ATC26]] 的 QSAC 与跨层预取依赖自回归解码查询方向平滑演化；[[Octopus-ATC26]] 依赖相邻层嵌入相似性预测激活簇但尚未量化误预测代价；[[HYPIC-ATC26]] 的固定 $w=8$ 接缝窗口假设偏差集中在片段开头，在全线性层累计约 8.7%–8.9% 隐状态漂移后仍导致对路由敏感的 Ring MoE 模型质量下降 3.29–3.44 分，且其标量 RoPE 重旋转公式尚无法直接覆盖带线性层内部 RoPE 的对角/稠密转移算子（[[HYPIC-ATC26]] §4.2、§6.2–§6.3）。
 3. **底层硬件微架构耦合与物理链路触顶**：[[SptcAttn-ATC26]] 仅加速了 $PV$ 与 softmax（$QK^T$ 仍稠密），且强绑定 Ampere/Ada `mma.sp` 寄存器布局，迁移 Hopper `wgmma.sp` 或非 NVIDIA 加速器需重写布局映射；[[DittoCache-ATC26]] 依赖 GDRCopy PCIe BAR MMIO 与 UVA；[[Mosaic-ATC26]] 在 128K 长度下即便完成最优协同调度，GPU 空闲占比仍因 CPU/PCIe 物理带宽饱和回升至 73.14%–75.45%；[[Octopus-ATC26]] 面向吞吐优化的 SSD 路径在 128K 下 P99 TPOT 仍达 942.45 ms，与交互式低尾延迟 SLO 之间存在物理介质鸿沟。
-4. **原生稀疏、混合注意力与多级分层引擎的统一抽象**：随着 MLA、DeepSeek 原生稀疏索引器以及 Qwen3.5 等混合线性注意力架构成为主流，如何将**Prefill 位置无关转移算子缓存**、**GPU–DRAM–NVMe SSD 多级稀疏卸载**与**Decode 阶段实时调度**整合进生产推理引擎（如 [[vLLM]]、[[SGLang]]）的统一执行图与内存管理器中，并处理多租户并发下的资源竞争（如 [[HYPIC-ATC26]] 集群实验中尚未验证的长生成阶段网络与显存争抢），是下一代高效注意力系统亟需回答的架构命题。
+4. **原生稀疏、混合注意力与多级分层引擎的统一抽象**：随着 MLA、DeepSeek 原生稀疏索引器以及 Qwen3.5 等混合线性注意力架构成为主流，如何将**Prefill 位置无关转移算子缓存**、**GPU–DRAM–NVMe SSD 多级稀疏卸载**与**Decode 阶段实时调度**整合进生产推理引擎（如 [[vLLM]]、[[SGLang]]）的统一执行图与内存管理器中（[[ECHO-OSDI26]] 已证明这条路可行但要付出 610 MB 元数据与每层独立池的代价，且 prefill 期只能关闭卸载），并处理多租户并发下的资源竞争（如 [[HYPIC-ATC26]] 集群实验中尚未验证的长生成阶段网络与显存争抢），是下一代高效注意力系统亟需回答的架构命题。
 
 ---
 
@@ -117,4 +141,5 @@ updated: 2026-11-30
 - [[Mosaic-ATC26]] — 基于输出贡献与线性对数粒度耦合模型，结合 GQA 联合选优与 CPU–GPU 优先级动态协同调度
 - [[Octopus-ATC26]] — 面向持久化长前缀，利用历史共激活图聚类与可控复制解锁多 NVMe SSD 并发稀疏检索带宽
 - [[HYPIC-ATC26]] — 面向混合注意力模型，提出缓存段转移算子 $T_C$ 的常数时间组合律、接缝窗口修复与片段并行冷启动
-- [[KV-Cache]] / [[Long-Context-Inference]] / [[KV-Cache-Offloading]]
+- [[ECHO-OSDI26]] — 原生稀疏注意力（DSA）的服务系统化：定长整型元数据进图、top-$k$→top-$p$ 无损预取、TMA/GEMM/prefetch 三级流水
+- [[KV-Cache]] / [[Long-Context-Inference]] / [[Prefix-Caching]]

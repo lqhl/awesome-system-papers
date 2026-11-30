@@ -2,13 +2,15 @@
 type: concept
 title: 内存安全与隔离
 aliases: ["Memory Safety", "Rust Memory Safety", "Memory Sanitizer"]
-tags: [memory-safety, sanitizer, unsafe-rust, intra-process-isolation, pku-mpk, tagged-pointer]
+tags: [memory-safety, sanitizer, unsafe-rust, intra-process-isolation, pku-mpk, tagged-pointer, model-checking, sandboxing]
 updated: 2026-11-30
 ---
 
 # 内存安全与隔离 (Memory-Safety)
 
 **内存安全与隔离**关注系统软件在面临空间越界（buffer overflow）、时间错误（Use-After-Free / Double-Free）、未初始化读取以及跨语言/跨信任域逃逸（如 FFI 与直接系统调用绕过）时，如何以可接受的运行时性能、内存占用与部署兼容性实现高覆盖度的漏洞检测与运行时权限隔离。从 USENIX ATC 2026 集中呈现的 6 项代表性工作来看，该领域正沿着**底层 Sanitizer 元数据重编码、编译期精确裁剪、内存安全语言（Rust）的 `unsafe` 动态实证与原生检查、以及基于硬件内存保护键（Intel MPK / PKU）的进程内沙箱**四条主线协同演进。
+
+OSDI 2026 的 7 项工作把「代价由谁承担」这个问题重新打开：[[jwmalloc-OSDI26]] 直接用**有界模型检验**替换运行时插桩、并明确放弃内存安全；[[Ichnaea-OSDI26]] 与 [[Osprey-OSDI26]] 把 MPK 从「隔离」转用为**观测与故障触发**；[[Mohabi-OSDI26]] 用 SFI 关住**运行期生成**的 JIT 代码；[[Lamprou-Semisolates-OSDI26]] 把边界从「空间」扩到**可撤销的时间**；[[TimelockDrive-OSDI26]] 用物理层**不可覆盖性**取代一个正确的版本系统；[[USEC-OSDI26]] 把强隔离从「全面 mediate」换成**显式声明的策略边界**。它们共同的隐含主张是 ATC 2026 没有明说的那一句：**内存安全不一定要靠「跑得更慢的检测器」，也可以靠「让错误在结构上不发生」**。
 
 ---
 
@@ -26,6 +28,11 @@ updated: 2026-11-30
    - 在混合栈与微服务中，安全边界往往在“边界外”失守：SROS2 仅在 publish/subscribe API 层校验身份与 topic 策略，被劫持依赖库（如 OpenCV、zlib）可通过直接发起 `socket`/`fopen` 系统调用绕过策略（[[ESROS2-ATC26]]）；高密度 Serverless 平台虽用 LBI 共置托管函数，但 9 个 SeBS 负载中有 6 个耗费 51.79%–99.04% 时间在非托管 C/C++ 原生库中，缺乏纵向数据隔离（VDI）与横向数据隔离（HDI）会触发假共享、单实例阻塞与跨租户内存破坏（[[Faastion-ATC26]]）。
    - 然而，传统防绕过手段各有硬伤：基于 DWARF 栈回溯的上下文系统调用沙箱在 C++ 异步多线程应用中带来 100%–150% 运行时开销与约 325 MB 内存代价（[[ESROS2-ATC26]]）；而静态独占硬件 PKU 域的进程内方案受限于单进程约 15 个可用硬件域（Intel/AMD MPK 为 16 个、ARM POE 为 8 个），无法支撑高密度并发（[[Faastion-ATC26]]）。
 
+4. **安全证据的来源被重新定价：检测、验证、还是构造上不可能发生**：
+   - **分配器层面安全性的经济性已被翻转**：[[jwmalloc-OSDI26]] 给出另一套算式——jemalloc 的指令占 Android 全部指令的 **8.2%**、HarmonyOS 的 **12.4%**，而 Bionic 测试中 jemalloc 比硬化分配器 Scudo 快达 **4×**；因此它把内存安全明确划出范围，理由是生态已转向 Rust（Android Rust 代码漏洞密度低 **1000×**）与 ARM MTE（约 **2%** 开销）。反观 ATC 2026，[[SubSan-ATC26]]、[[DeSan-ATC26]]、[[RunaSan-ATC26]] 全部押在「把检测器降到可接受开销」上（SPEC CPU2017 53.3%/55.3%、消除 51.48% 检查、相对 ASan 3.25×）——两条路线的分歧不在技术，而在「谁应该为安全付钱」。
+   - **「语言类型安全」被证明覆盖不到真正的漏洞源**：[[Mohabi-OSDI26]] 指出 JS 引擎的漏洞往往不在解释器源码，而在**运行期生成的 JIT 代码**（区间分析判错就会生成省略边界检查的代码），所以 Rust 式类型系统无效；浏览器厂商的实际妥协是关掉 JIT，代价是 SpiderMonkey 上 **3.5×–7×** 的加速。这直接给 ATC 2026 的 MIR 层分析路线上了一道边界：[[RunaSan-ATC26]] 能分析 `unsafe` 源码，但看不见 JIT 实时发射的机器码。
+   - **可观测性本身成为安全基础设施**：[[Ichnaea-OSDI26]] 把「谁在何时读写哪个对象」当作一等需求，相对 Intel Pin 快 **12–60×**；同一份访问记录同时服务于漏洞调试、并发诊断与取证——这说明「检测器」与「观测器」的边界正在模糊。
+
 ---
 
 ## 2. 技术路线与核心机制分类
@@ -41,6 +48,18 @@ updated: 2026-11-30
 | [[ESROS2-ATC26]] | 被攻破或恶意的 SROS2 应用直接系统调用绕过 | **ESROS2-invariant**（系统调用必须经 `ESROS2-TCB` 栈帧或 `ESROS2-SCgate`） | Intel MPK 双域（A-Dom/S-Dom）维护每线程 `InTCB` + GOT/PLT 重定向 + eBPF `kfunc` 哈希与拦截 + CET | 3 个真实机器人案例延迟/帧率开销 4.16%–6.78%；LMBench 平均开销仅 **3.98%** |
 | [[Faastion-ATC26]] | 高密度 Serverless 同进程共置下的原生库 VDI/HDI 破坏 | **LBI + 动态时分复用 PKU 域** + 跨 FFI 安全调用门 | `Javassist` 重写 `native` 方法 + 专用工作线程与 `dlmopen` 命名空间 + `seccomp` + 等候超阈 CoW 子进程回退 | 相对静态 PKU 平均吞吐提升 **27.1%**；Azure trace P99 延迟比 OpenWhisk 降 6.9×、内存省 47% |
 
+OSDI 2026 的 7 项则把「边界」本身换了客体：从「进程内的内存域」扩到「验证过的实现」「可撤销的副作用」「不可覆盖的物理块」与「显式声明的策略集合」。
+
+| 论文 | 保护对象与威胁模型 | 核心抽象 / 验证对象 | 关键机制 | 量化收益 |
+|---|---|---|---|---|
+| [[jwmalloc-OSDI26]] | 移动端分配器的性能/尾延迟/内存足迹；**不**涵盖内存安全 | 统一 4 KB slab + closed sibling tree（R=3）+ 每 4 KB 仅 12 B 元数据 | size-class-exact 后端 + MULTI-STEP-SPLIT + 生命周期感知回收 + 非阻塞接口；VSync 弱内存模型 BMC | 分配器指令比 jemalloc 少约 **82%**；稳态内存 **29 vs 376 MB**；P99.99 **1.5 µs**；1200 万台设备 |
+| [[Ichnaea-OSDI26]] | C/C++ 对象级访问的精确/无损追踪（调试、取证、并发诊断） | 每对象一个 pkey + 每线程 PKRU 权限 | `pkey_mprotect` + 缺页后指令模拟 + syscall 包裹 + 堆对象页隔离；<2000 行、无内核改动 | 比 Intel Pin 快 **12–60×**；比 `mprotect` tracer 快 1.3–7×；fuzz 25 min 达成 Pin 12 h 未完成的覆盖 |
+| [[Osprey-OSDI26]] | 安全计算的页错误驱动推测；防跨线程故障吞并导致的失步 | 每线程 MPK ID ⇒ **页错误按线程触发** | `pkey_mprotect` 标「只对某线程 fault」+ 124 LoC `/dev/aliased` 单 VMA 别名 | 相对 OS 换页最好 **12×**；4 线程时差 **16×**；应用 0 行改动 |
+| [[Mohabi-OSDI26]] | 浏览器 JIT 引擎的内存安全；防 JIT 发射的不安全代码写穿沙箱 | MH-LFI：32 B bundle + 256 GiB 沙箱 + 保留寄存器 r14/r15 | 汇编层改写器 + 强制 bundling + dual mapping 增量验证；编译器补丁仅约 600 行 | 关 JIT 的代价为 **3.5×–7×**；验证器捕获 **3** 个真 bug（`0x00` 填充、漏掩码、恢复 r14） |
+| [[Lamprou-Semisolates-OSDI26]] | 不透明组件的文件系统副作用（非对抗性） | semisolate：创建/执行/结论三阶段 + 效果内省、选择性应用、堆叠 | OverlayFS per-topdir + user/PID/mount/ns + seccomp 限定的 strace + whiteout/负依赖 | 相对 vanilla 1.0–8.3× 慢（dry-run 4.9–82.6×），相对 Docker 快 1.1–225.7×；驱动 `hS`/`Incr` 获 9.3×/373.3× |
+| [[TimelockDrive-OSDI26]] | 存储的完整性与可恢复性；防完全被攻破的 VS 与 root | **transient immutability**（物理块级定时锁） | append-only TD-log + delegate-but-verify（BLAKE3 HMAC + 新鲜度计数器）+ time-of-lock；约 400 行 Dafny | 执行时间 **0.4%**、SSD 吞吐 **0.5%**；18 个勒索样本全恢复；checker 元数据 2 MB/TB |
+| [[USEC-OSDI26]] | 内核资源的强制访问控制；防配置复杂/开销/兼容性导致 MAC 被禁用 | 资源中心策略（identity bitmap）+ 声明的 capability 集合 $C$ | 编译期 capability→hook 展开 + 运行期 hook 位图常数时间过滤 + 与 SELinux 可栈叠 | 策略文件 949 KB vs SELinux 2.1 MB；UnixBench 开销 −2.96% vs −7.80%；800 万端点 |
+
 ### 2.1 检测原语与元数据重构（[[SubSan-ATC26]]）
 针对 HWASan 无法表达对象范围、只能逐粒度检查的瓶颈，[[SubSan-ATC26]] 为每个 16 字节粒度复制存储包含内存标签 $T_m$ 与对象末有效字节地址 $UB - 1$ 的 64 位元数据字，并通过**减法校验** $\text{Metadata} - (\text{Pointer} + \text{size} - 1)$ 将身份校验与上界校验融合为单次无符号减法与单次零值测试。为防 $T_m = T_p + 1$ 且越界下溢导致的借位抵消角例，校验掩码额外纳入紧邻标签域下方的一个恒零地址位（Test Field）。这不仅省去 short granule 特殊分支，还使 LLVM 优化器能够把跨多个字节或循环迭代的校验合并为单次 `sub_check`（RCE、LCH、CM）。
 
@@ -53,6 +72,21 @@ updated: 2026-11-30
 两项研究均面向“托管/中间件安全层已被绕过或失效”的场景，通过硬件 **Intel MPK（`PKRU` 寄存器）+ 内核门禁（eBPF / `seccomp`）+ 加载期二进制 `wrpkru`/`xrstor` 指令扫描** 构筑防绕过的进程内隔离：
 - **状态门控替代栈回溯（[[ESROS2-ATC26]]）**：把 ROS2 栈与 `libc` 等划入 S-Dom，应用代码放在 A-Dom；仅在出入可信接口、5 类 ROS2 回调、POSIX 信号及 C++ 异常时通过 `mpk_entry_gate`/`mpk_exit_gate` 切换 `PKRU` 与每线程 `InTCB` 标志，内核 eBPF 在 `syscall` 入口仅需 O(1) 读取 `InTCB` 即可完成上下文校验；应用必需的高危 `libc` 调用则通过 GOT/PLT 重定向至 `ESROS2-SCgate` 进行基于稳定 `fd` 的策略核验。
 - **按需跨 FFI 域多路复用（[[Faastion-ATC26]]）**：利用函数在托管阶段已受 GraalVM LBI 保护的事实，仅在字节码插桩识别的 FFI 边界按本地性优先策略动态申请 PKU 域，将参数序列化至共享 arena 并由绑定独立栈和 TLS 的专用工作线程进入 `dlmopen` 独立原生库命名空间执行；当原生并发争抢耗尽单进程 14 个可用用户域且等待超阈时，平滑派生 CoW 子进程扩容。
+
+### 2.4 用验证替代插桩（[[jwmalloc-OSDI26]]、[[TimelockDrive-OSDI26]]）
+ATC 2026 的四篇 Sanitizer/沙箱工作都在回答「**同一份代码怎么跑得更快而又受检**」；[[jwmalloc-OSDI26]] 换了个问题：「**能不能把安全需求缩小到一份可以被穷尽检验的代码**」。三层组件以标准 `malloc`/`free` 解耦、下层验证时当普通 C 库，于是可以在 VSync 下逐层做弱内存模型的有界模型检验（每 client **10 分钟**内完成）；验证不是形式主义，它直接拓到了真 bug：closed sibling tree 的元数据移位设计里，根节点无兄弟却被某路径当作有兄弟访问，越界读只在数据区含特定值时崩，缩小配置后的模型检验器约 **10 秒**内复现（§5）。[[TimelockDrive-OSDI26]] 把同一思路推到底：把整个版本系统踢出 TCB、只留约 **400 行** Dafny 验证过的 checker，并用 refinement 证明字节级实现精确实现图 2b 的状态机（故「frozen 直接跳 free」这类攻击不可能），可执行代码由 Dafny 转 Rust。两篇的代价都很清楚：jwmalloc 的验证对象是**配置缩小后**的系统（后端 bitmap 从 64 项减到 2 项），与应用商店里那份二进制不是同一个对象；TimelockDrive 只证了元数据状态机，端到端的「不可信 VS 仍能恢复到入侵前」仍是纸面论证 + 18 个勒索样本的经验证据。
+
+### 2.5 MPK 的第二次转用：从「锁门」到「观门」（[[Ichnaea-OSDI26]]、[[Osprey-OSDI26]]）
+ATC 2026 把 MPK 当成**隔离手段**（[[ESROS2-ATC26]] 的双域门控、[[Faastion-ATC26]] 的动态域复用），并因此撞上「单进程约 15 个硬件域」的天花板。OSDI 2026 两篇工作证明 MPK 更稀缺的那个能力不是「限制」，而是「**权限是每线程的、切换只要写一个本地寄存器（约 50 ns）且不触发 TLB shootdown**」：
+- **MPK 做无损观测（[[Ichnaea-OSDI26]]）**：`mprotect` 的两个致命属性——慢（一次受限访问约 2.2 µs，还要两次 `mprotect`）与全局（权限对所有线程生效）——直接造成五类丢失源：syscall 窗口（单次 syscall 可漏数百次访存）、伪共享（解锁 A 的页连带解锁 B）、原子对象、以及伪共享开销。换成 MPK 后权限天然按线程，丢失源一次消失，相对 `mprotect` tracer 快 **1.3–7×** 且**差距随线程数增大**（§5.3.2）。代价是空间：每对象独占一页，1 万次请求下 RSS 从 4.2 MiB 涨到约 **80 MiB**（每对象约 8 KiB），每次分配慢 **7.6×**。
+- **MPK 做每线程故障注入（[[Osprey-OSDI26]]）**：页错误是进程级的，一个线程触发后其他线程不再触发，key page 策略因此永久失步（矩阵向量乘里共享的向量就是具体例子）。把触发源从 PTE 存在位换到 MPK 位后，即使其他线程已把页映射进来，目标线程仍会 fault；这个方案连单线程情形也用（§7）。
+两篇合起来把一个「域数有限的访问控制机制」变成了「可扩展的线程级事件源」——它不再受 15 个域约束，因为**同一时刻只需一个 key**。
+
+### 2.6 边界的客体前移：时间、生成代码、物理块、策略集合（[[Lamprou-Semisolates-OSDI26]]、[[Mohabi-OSDI26]]、[[TimelockDrive-OSDI26]]、[[USEC-OSDI26]]）
+- **空间 → 时间（[[Lamprou-Semisolates-OSDI26]]）**：容器给出了强空间边界，代价是组件看不到它需要的当前环境（当前目录、已装依赖、工作树）。semisolate 反过来——组件在**同一个真实环境**里跑，只把副作用收进私有 overlay 视图，调用者再决定应用/回滚/堆叠。这本质上把「不得越界」换成了「越界可撤销」，因此代价从 Docker 的全套 setup/teardown 降为 **1.0–8.3×** vanilla（dry-run 场景 4.9–82.6×，因为原生 `--dry-run` 根本不执行计算）。代价也很清楚：它明确**不防主动恶意**组件（§2.2），效果的对象是「路径 + 类型 + 成败」而不是语义。
+- **源码 → 运行期发射的代码（[[Mohabi-OSDI26]]）**：SFI 不去证明 JIT 的正确性，而是保证**即使 JIT 错了也写不出沙箱**：32 B bundle 强制间接跳转不可落在指令中间、256 GiB 连续沙箱 + 掩码、dual mapping 把安全代码更新的页权限变更从 3 次降到 2 次。最漂亮的一点是验证器自身拓到了真 bug（§6.3）（`0x00` 填充解码成 `addb`、两处间接跳转漏掩码、trap 恢复允许恢复 r14），说明「运行期验证器」可以作为 JIT 的常规检查而非学术玩具。
+- **软件正确性 → 物理属性（[[TimelockDrive-OSDI26]]）**：把一个块的可修改性交给硬件定时锁，于是「版本系统是否可靠」不再取决于 VS 的正确性；代价是所有元数据都不能覆盖（append-only TD-log + `delegate-but-verify`），以及恢复时必须全量扫日志。
+- **全面 mediate → 显式声明（[[USEC-OSDI26]]）**：SELinux 的三重障碍（策略 320 个模块/2.1 MB、仅开 hook 就让 `open()` 延迟上升最多 87%、兼容性一 enforcing 就挂）被简化成「只在声明的 capability 集合上做强保护」：capability 编译期展开成 hook 并集、运行期用位图做常数时间成员测试。收益是策略文件 949 KB、UnixBench 开销 −2.96%（SELinux −7.80%，§6.2）与 800 万端点部署；风险是**未声明的资源零 MAC**——一个静默的漏洞，而不是 SELinux 那种可见的故障。
 
 ---
 
@@ -78,9 +112,28 @@ updated: 2026-11-30
 
 ---
 
-## 4. 开放挑战与未解问题
+### 3.5 三条「谁来承担安全成本」的路线
 
+| 路线 | 代表 | 成本位置 | 覆盖面与代价 |
+|---|---|---|---|
+| **检测侧付费** | [[SubSan-ATC26]] / [[DeSan-ATC26]] / [[RunaSan-ATC26]] / [[ESROS2-ATC26]] | 每次执行（CPU2017 53.3%/55.3%，或 LMBench 3.98%） | 覆盖面最广；与工具链强耦合（rustc 1.74.1 / 1.80.0） |
+| **验证侧一次付费** | [[jwmalloc-OSDI26]] / [[TimelockDrive-OSDI26]] | 开发期（每 client 10 分钟 BMC；约 400 行 Dafny） | 必须将验证对象缩到可穷尽规模（bitmap 64→2；仅元数据状态机） |
+| **结构侧零付费** | [[Mohabi-OSDI26]]（SFI）/ [[Lamprou-Semisolates-OSDI26]]（可撤销）/ [[TimelockDrive-OSDI26]]（物理不可覆盖）/ [[USEC-OSDI26]]（声明边界） | 几乎不付（依赖硬件 bundle/定时锁/overlay） | 每条只守一条极窄不变量：写不出沙箱 / 改不了块 / 可回滚 / 只 mediate 集合 $C$ |
+
+三者的共同点是**把 TCB 内的逻辑复杂度压到极低**：这一点与 ATC 2026 的「语义留在前端、检查留给后端」（[[RunaSan-ATC26]] 的 MIR 分析 + 第 63 位快路径、[[DeSan-ATC26]] 的纯 IR 切片）是同一逻辑，只把「前端」换成了开发者或硬件。
+
+### 3.6 反转与冲突
+1. **「内存安全必须靠常态化运行时检测」被直接否定**。[[jwmalloc-OSDI26]] 的算式是工程经济而非技术优劣：jemalloc 比 Scudo 快达 **4×**，而 Android Rust 漏洞密度低 **1000×**、ARM MTE 仅约 **2%** 开销，所以分配器可以「不安全」。而 [[URBench-ATC26]] 的实测又反过来可用：`unsafe` 仅 1.5% SLOC 却吃 5.9% CPU（含 `std` 内联后 23.5%）——同一组数据既可支持「不用插桩」（热点集中、可局部处理），也可支持「必须插桩」（热点正在关键路径上）。本页认为分歧的真实变量是**部署形态**（移动端长尾续航 vs 服务器端可牺牲 2×），而不是安全需求本身。
+2. **源码/IR 为对象的分析路线被判边界**。[[RunaSan-ATC26]]、[[SubSan-ATC26]] 分析的是源码与 LLVM IR；[[Mohabi-OSDI26]] 证明真正的漏洞源可以是**运行期生成**的机器码（区间分析判错就发射无边界检查的代码），而关掉 JIT 也不彻底（Chrome 2025 年 12 个 JS 引擎 exploit 中有 **5 个**关 JIT 仍成立；另一项研究在解释器里找到 **23 个** RCE）。因此「内存安全」至少需要一条不依赖语言类型的、对生成代码生效的边界。
+3. **MPK 的「域数天花板」被语义转用绕过**。ATC 2026 的结论是「约 15 个硬件域不足以支撑高密度共置」（[[Faastion-ATC26]]），而 [[Ichnaea-OSDI26]] 与 [[Osprey-OSDI26]] 只用一个 key 就拿到了更大收益——因为它们的目的是**观测与触发**而非隔离。同一硬件特性的稀缺资源从「域数」变成了「事件源归属粒度」。
+4. **「非对抗性边界」极易被误读为安全边界**。[[Lamprou-Semisolates-OSDI26]] 明确只处理「日常错误与事故」，但它的真实用例（agentic workflow、学生作业、训练 checkpoint 筛选）很容易被部署方当成沙箱；而它的 root 幻觉、whiteout 语义、`mergerfs` 压平路径都可成为绕过点。与之对比，[[Mohabi-OSDI26]] 的 SFI 与 [[USEC-OSDI26]] 的强制策略是**对抗性边界**，代价是不能要求被约束方配合。两类别混用是本届最容易被工程采纳带偏的一处。
+
+---
+
+## 4. 开放挑战与未解问题
 1. **跨线程并发与异步语义下的健全性缺失**：[[DeSan-ATC26]] 的前向必经冗余消除建立在单线程、过程内 CFG 假设上，若两处读检查之间另一线程释放了共享对象，消除第二处 `READ` 检查将导致并发 UAF 漏报；[[ESROS2-ATC26]] 虽然妥善处理了 C++ 异常与 POSIX 信号，但尚未覆盖 `setjmp`/`longjmp` 及 `rclpy`/`rcljava` 等带解释器/JIT 运行时的跨语言异步生态，且基于审计观测生成的 `ESROS2-SCgate` 策略在生产冷门异常分支下存在误杀实时机器人进程的风险。
 2. **标准库与外部依赖信任边界的“盲区传导”**：[[URBench-ATC26]] 证明包含 `std` 内联后 `unsafe` 周期占比跃升近 4 倍，且依赖 C 转译库（如 `unsafe-libyaml`）可令外部不安全指令占比飙升至 63.9%；[[RunaSan-ATC26]] 出于可扩展性将安全 `std` API 契约视为可信摘要，[[ESROS2-ATC26]] 将 `libc`/`libstdc++` 及整个 DDS/ROS2 栈纳入 TCB，[[Faastion-ATC26]] 同样信任 JVM/GraalVM 运行时。如何以较低分析成本验证或隔离“可信基础库内部缺陷”以及跨 FFI 紧耦合宏扩展（如 Python C 扩展），仍是未解难题。
 3. **大地址空间与极端资源形态下的硬件约束冲突**：[[SubSan-ATC26]] 要求虚拟地址高位至少预留 1 个恒零位作为 Test Field，在启用 52/57 位扩展虚拟地址（如 ARMv8.2 LVA）时会挤压标签宽度或失效；同时其 8 倍 Shadow 膨胀与大块高频分配时的逐粒度写瓶颈需要与压缩元数据或对象级延迟清零进一步折中。另一方面，[[Faastion-ATC26]] 仍受限于硬件域数（尤其是仅 8 域的 ARM POE）及无硬件原语隔离下的微架构侧信道问题。
 4. **跨工具链可持续性与“性能—安全”联合基准体系空白**：Rust 工具链快速迭代使基于旧版 `rustc`/LLVM 定制的学术 Sanitizer 原型难以持续复用（[[URBench-ATC26]]、[[RunaSan-ATC26]]）；此外，[[URBench-ATC26]] 专注度量开销而不评估漏洞检出率，而 [[RunaSan-ATC26]]、[[DeSan-ATC26]] 与 [[SubSan-ATC26]] 各自使用不同的历史 CVE、Juliet 或 MSET 语料，缺少能够同时在真实高负载（高 `unsafe` 密度、高并发多租户）下同步验证检出完备性与尾部延迟的标准化基准。
+5. **被验证的对象不是被部署的对象**：[[jwmalloc-OSDI26]] 只验证缩小配置后的系统（后端 bitmap 从 64 项减到 2 项）、[[TimelockDrive-OSDI26]] 只证元数据状态机而 ATA 命令转发函数明确未验证；两者都把「有界」当作可接受的工程代价，但无一套语言能表达「已验证部分与未验证部分的组合仍安全」。
+6. **观测与中介本身的开销与盲区**：[[Ichnaea-OSDI26]] 的收益全在 User time，Sys time 反而高于 Intel Pin（**11.2 s vs 10.4 s**），因为每次对象访问都要进内核；syscall 包裹也漏掉内联 syscall 与 VDSO 捷径。[[USEC-OSDI26]] 的 retained-hook 剪枝则把安全边界压在一张**人工维护**的 capability→hook 字典上（版本不匹配拒绝编译只能缓解内核漂移，不能缓解字典漏项）。把「不插桩/少插桩」当作默认后，这类隐性完备性假设会变成主要风险。

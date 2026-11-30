@@ -2,8 +2,8 @@
 type: concept
 title: 分块预填充（Chunked Prefill）
 aliases: ["Chunked Prefill"]
-tags: [llm-inference, prefill, scheduling, streaming-pipeline, kv-cache]
-updated: 2026-11-29
+tags: [llm-inference, prefill, scheduling, streaming-pipeline, kv-cache, pipeline-parallelism]
+updated: 2026-11-30
 ---
 
 # 分块预填充（Chunked Prefill） (Chunked-Prefill)
@@ -12,15 +12,18 @@ updated: 2026-11-29
 
 在 ATC 2026 的最新系统研究中，Chunked Prefill 的角色正从**引擎内部的批处理计算原语**，进一步演化为打通**上游检索/重排、多智能体数据流与异构多模态调度**的关键执行与控制边界（[[AgentMesh-ATC26]]、[[TwinCache-ATC26]]、[[RPS-Serve-ATC26]]）。
 
+OSDI 2026 又把它推到两个新位置：一是**并行流水线的气泡控制器**——[[Hwang-PipelineServing-OSDI26]] 证明 chunk 直接决定 P-P / P-D / D-D 三类阶段不平衡，且「消除 P-P 不平衡」比「用大 chunk 提高利用率」更关键；二是**全局路由的指标底座**——[[Zhang-SimpleScheduler-OSDI26]] 的 P-token 正是「prompt 长度 − KV 命中 + 已排队 prefill token」，chunk 队列成为跨实例调度输入。[[Strata-OSDI26]] 与 [[Prism-OSDI26]] 则把分块边界扩展为 I/O 组批与仲裁的时间基准。
+
 ---
 
 ## 问题空间与范式演进
 
 传统单体式推理将每次请求的 Prefill 视为不可分割的原子阶段：只有当全部上下文构造完成且上一请求释放计算资源后，引擎才一次性计算整个上下文的 KV Cache。在现代 LLM 应用管线中，这种粗粒度执行暴露出三类新的系统瓶颈：
 
-1. **跨组件「停—等（Stop-and-Go）」数据流屏障**：在多智能体系统（MAS）中，外部工具返回（如 WAN 网页抓取占端到端耗时的 33.6%–64.8%）与上游 Agent 解码输出天然具有流式增量特征，但传统运行时强制等待最后一个字节到达才启动下游 LLM Prefill，将生产、传输与 Prefill 延迟完全串行暴露在关键路径上；而直接采用固定块大小的静态流式流水线，又会在工具与推理速率剧烈波动（变异系数 CV 0.13–0.75）时陷入饥饿气泡与积压振荡（[[AgentMesh-ATC26]] §3.3–§3.4）。
-2. **RAG 生成前重排长尾阻塞 Prefill**：在检索增强生成中，神经网络重排器（cross-encoder reranker）需对大量 query–chunk 对联合打分，传统管线必须等全部候选重排完毕才能开始 LLM Prefill；实际上仅完成前几个高优先级层级即可锁定头部核心证据，后续低优先级重排几乎不改变头部排序，却阻塞了整个 Prefill 启动（[[TwinCache-ATC26]] §3.3）。
+1. **跨组件「停—等（Stop-and-Go）」数据流屏障**：多智能体系统（MAS）中，外部工具返回（如 WAN 网页抓取占端到端耗时 **33.6%–64.8%**）与上游 Agent 解码输出天然是流式增量，但传统运行时强制等最后一个字节到达才启动下游 Prefill；而固定块大小的静态流式流水线，又会在工具与推理速率波动（CV 0.13–0.75）时陷入饥饿气泡与积压振荡（[[AgentMesh-ATC26]] §3.3–§3.4）。
+2. **RAG 生成前重排长尾阻塞 Prefill**：cross-encoder 重排器需对大量 query–chunk 对联合打分，传统管线必须等全部候选重排完毕才能启动 LLM Prefill；实际上前几个高优先级层级已可锁定头部证据，后续低优先级重排几乎不改变头部排序（[[TwinCache-ATC26]] §3.3）。
 3. **多模态请求的极端异构与资源效率两难**：多模态大语言模型（MLLM）混合了短文本（约 10–$10^4$ tokens，TTFT 0.01–0.1 秒）、图像（$10^3$–$10^4$ tokens，通常低于 1 秒）与视频/超长文本（$10^4$–$10^5$ tokens 及以上，1–10 秒）。在中等规模共享 GPU 池（如 4× H100）中，FCFS 调度让重型请求垄断算力与显存导致严重队头阻塞；而物理拆分视觉编码与 LLM 节点的分离式部署又导致 60%–70% 甚至高达 60%–80% 的聚合 GPU 算力闲置（[[RPS-Serve-ATC26]] §2.2–§2.3, §4.2）。
+4. **并行维度与全局指标带来的新约束**：实例被 PP 切开后，chunk 调整要等一个 microbatch 走完全部 stage（$D_p$ 轮）才生效，反馈被流水深度延迟并被他 stage 污染（[[Hwang-PipelineServing-OSDI26]] §4.1.2）；而全局路由器若把「已排队 prefill token」当作负载信号（[[Zhang-SimpleScheduler-OSDI26]] §5.1），chunk 越大、暴露的 P-token 越多，请求越可能被推向别处——实例内分块与跨实例路由首次出现显式耦合。
 
 ---
 
@@ -53,6 +56,12 @@ updated: 2026-11-29
 - **老化优先级与块边界穿插**：Scheduler 每次迭代按跨队列动态优先级（静态层级权重 + 有界指数老化项，防止 Rocks 饥饿）计算调度分值，借助 vLLM Chunked Prefill 边界让刚到达的轻量 `Sand` 请求直接穿插进长 `Rock` 请求各 chunk 之间执行；若显存受限则复用 vLLM 基于重计算的抢占机制（§3.5, §4.1）。
 - **实测效果**：在 4× H100 单节点上相比全卡 TP vLLM 将归一化延迟降低 **5%–30%** 同时维持 **1%–15%** 低空闲率；相比分离式基线 [[ModServe]]，跨模型平均提升 GPU 利用率 **65%**、平均 TTFT 最高降低 **9.3×**（LLaVA-72B 从 28 秒降至 3 秒）（§4.2）。
 
+### 4. 并行流水线中的 chunk 控制与全局指标耦合（OSDI 2026）
+**对 ATC 的定位：演进 + 印证。** ATC 已把 chunk 边界当作调度介入点（RPS 的抢占边界、AgentMesh 的流控变量）；OSDI 2026 证明它在 PP 流水线与全局路由中同样是第一类控制变量。
+- **PP 感知的动态 chunk（[[Hwang-PipelineServing-OSDI26]]）**：在 4×A100 PCIe 4.0 上把固定 chunk 变成反馈环：每 $D_p$ 个迭代读 TTFT/TPOT slack 与 `KV_free`，TPOT 将违约或 TTFT 松弛则减 $\delta$、TTFT 紧张则加 $\delta$；预测版把迭代延迟拆成离线线性项与在线 attention 项，用 RLS 校准。32B 上 TPOT/E2E 相对 PP_static 降 **19%/18%**（greedy）与 **35%/31%**（pred），P99 迭代延迟从 **51.68 降到 21.53 ms**；SLO 从 1.0 收到 0.4 时相对 PP 的提升从 **2.7× 升到 5.4×**（§5.2）。两条可迁移结论：**decode-only microbatch 取 128 的整数倍**（128→160 跳 **31%**）；**消除 P-P 不平衡比用大 chunk 提高利用率更关键**。
+- **I/O 感知组批（[[Strata-OSDI26]]）**：以聚合 load/compute 比作 `loading_bound`（默认 **100**），超限请求移入降级列表，并优先补入有 bundle hit 的请求；仍为 loading-bound 时先发 decode 批与加载并发（§4.3）——chunk 边界从算力单位变成 PCIe/HBM 带宽配平单位。
+- **仲裁与路由的时间基准（[[Prism-OSDI26]] / [[Zhang-SimpleScheduler-OSDI26]]）**：Prism 的 Moore-Hodgson 仲裁以「每步都有 prefill 在跑」为前提，才能用 $e_r=p_r/c_r$ 估时；LMETRIC 的 P-token 要求引擎上报队列实时 token 数。**反例是 [[OpenTela-OSDI26]]：其放置模拟器未建模 chunked prefill，而生产推理前缀复用率 >90%，成本被系统性高估。**
+
 ---
 
 ## 横向对比：共识、分化与系统张力
@@ -65,22 +74,28 @@ updated: 2026-11-29
 | **投机性与回滚语义** | 消费已产出确定增量，无 Prefill 回滚 | **有投机**：尾部变化直接替换，头部推翻触发 `InvalidateErrorKVCache()` | **无内容投机**：请求 token 确定，显存紧张时触发重计算抢占 |
 | **主要收益指标** | 端到端耗时降 **40.6%–62.4%**（MAS Deep Research） | 吞吐最高 **2.44×**，重排对数降 **32.5%–52.6%** | 相比 vLLM 延迟降 **5%–30%**，相比分离基线 TTFT 最高降 **9.3×** |
 | **主要代价 / 风险** | 敏感度估计依赖局部线性假设与边界裁剪 | 论文未量化实际回滚率与高 QPS 下重算开销 | 被穿插/抢占的 `Rocks` 在均值与尾部承受更高 TPOT |
+| **OSDI 2026 对照** | [[Hwang-PipelineServing-OSDI26]]：PP 内动态/预测式 chunk + microbatch 再平衡，TP 达成率 1.9% vs PP_static 92.5% | [[Strata-OSDI26]]：`loading_bound` 组批 + delay hit + decode 气泡填充 | [[Zhang-SimpleScheduler-OSDI26]]：P-token 把排队 prefill token 暴露为全局指标 |
 
 ### 共识与演进脉络
 1. **从「保 Decode」走向「消屏障与压 TTFT」**：[[Sarathi-Serve]] 最初用 Chunked Prefill 解决长 Prefill 拖垮同批 Decode 延迟（TPOT）；而在 ATC 2026 这批系统中，Chunked Prefill 的首要价值扩展为**打破跨阶段等待屏障**（[[AgentMesh-ATC26]]、[[TwinCache-ATC26]]）与**在共享集群中为高优先级轻量请求切出低 TTFT 缝隙**（[[RPS-Serve-ATC26]]）。
 2. **与非顺序语义/分支重构正交**：Chunked Prefill 本质上仍沿着因果前缀（causal prefix）按顺序增量推进计算；而当上下文由多个独立子任务组成时，[[AgentMesh-ATC26]] 进一步指出纯线性分块不足以消除掉队分支等待，需与 **Branch-Parallel Prefill（BPP）** 结合——先对各分支独立流式预填充，再在解码前通过不到 1 ms 的 RoPE 原地旋转完成位置重对齐（§4.3）。
+3. **从「实例内私有参数」到「跨层控制变量」（OSDI 2026 演进）**：Hwang 让 chunk 受流水深度约束（调一次等 $D_p$ 轮），Strata 让它受 I/O 比值约束，LMETRIC 把它暴露为全局路由指标；Hwang 在可行域内取最小 chunk，也与 AgentMesh 的边际敏感度调块、TwinCache 的优先级层触发同向——**块大小应由下游约束反解**。
 
 ### 设计分化与潜在张力
-1. **单请求闭环流控 vs. 跨请求抢占干扰**：[[AgentMesh-ATC26]] 的 DES 假设消费端敏感度 $\hat{S}_{con,i}$ 主要由当前块大小 $\theta$ 决定，从而将 $\delta_i \to 0$；但在 [[RPS-Serve-ATC26]] 的多租户共享池中，高优先级 `Sand` 请求会在 chunk 边界随时插入甚至抢占重型流式请求，使下游 LLM 的有效消费速率产生外部阶跃抖动。如何区分「自身块大小不当」与「被其他租户抢占」，是两者叠加时尚未解决的控制律张力。
+1. **单请求闭环流控 vs. 跨请求抢占干扰**：[[AgentMesh-ATC26]] 的 DES 假设消费端敏感度主要由当前块大小决定，从而将 $\delta_i \to 0$；但在 [[RPS-Serve-ATC26]] 的多租户共享池中，高优先级 `Sand` 会在 chunk 边界随时插入甚至抢占重型流式请求，使下游有效消费速率产生外部阶跃抖动。如何区分「自身块大小不当」与「被其他租户抢占」，是两者叠加时尚未解决的控制律张力。
 2. **投机重叠的浪费边界**：[[TwinCache-ATC26]] 依赖绝大多数查询在前 3 层即收敛头部证据，从而掩盖重排延迟；但一旦低优先级层出现高分文档推翻已预填充前缀，不仅产生 `InvalidateErrorKVCache()` 的重算损失，在饱和负载下还可能放大队列排队抖动（[[TwinCache-ATC26]] §7 批判分析指出实际回滚率尚待实测量化）。相比之下，[[RPS-Serve-ATC26]] 仅在显存不足时被动触发重计算抢占，但在其评估中也同样观察到重计算对 `Rocks` 尾 TPOT 的负面影响（§4.2 图 11）。
+3. **固定 / 动态 / 无 chunk 三条路线（冲突）**：[[BatchGen-OSDI26]] 绕过 chunked prefill，用序列协程在模块边界 yield——不是「更好的 chunk」，而是取消「一次前向原子性」。若协程运行时成熟，chunk 这一维可能整体消失；但在线服务仍需要它提供的确定性批大小与 KV 生命周期。
+4. **全局可见性 vs 局部最优**：LMETRIC 需要 P-token 全局可比，Hwang 的 chunk 却按本实例局部调优；实例为消气泡缩小 chunk 会抬高自身 P-token 而被路由抛弃——ATC 阶段尚未出现的「指标博弈」。
 
 ---
 
 ## 开放挑战
 
-1. **多租户并发下的端到端联合调度**：[[AgentMesh-ATC26]] 聚焦单请求内部各边的速率平衡，[[RPS-Serve-ATC26]] 聚焦跨请求多队列优先调度；当集群同时承载并发 Agentic DAG、投机 RAG 与多模态请求时，如何在「单流自适应分块（DES）」与「跨流优先级抢占（RPS）」之间建立联合稳态控制，避免控制震荡与重算雪崩，仍待系统级建模。
+1. **多租户并发下的端到端联合调度**：[[AgentMesh-ATC26]] 聚焦单请求内部各边的速率平衡，[[RPS-Serve-ATC26]] 聚焦跨请求多队列优先调度；当集群同时承载 Agentic DAG、投机 RAG 与多模态请求时，如何在「单流自适应分块」与「跨流优先级抢占」之间建立联合稳态控制，仍待系统级建模。
 2. **非 LLM 阶段对分块边界的「硬阻断」**：[[RPS-Serve-ATC26]] 揭示对于视觉编码占主导的 MLLM（如 Gemma-31B、InternVL-38B），视觉编码阶段本身无法直接套用 LLM token 级 Chunked Prefill，仍会形成粗粒度占用块（§2.2, §4.5）。如何在视觉编码、跨网络检索与 LLM Prefill 之间构建统一的细粒度可抢占/可流式抽象，是全栈服务系统的难点。
 3. **投机/抢占重计算的显存卸载与成本感知**：无论 [[TwinCache-ATC26]] 的局部失效重算还是 [[RPS-Serve-ATC26]] 的 vLLM 重计算抢占，都在高算力压力下以额外 GPU FLOPs 换取 TTFT。结合选择性 KV 卸载（offloading）、部分前缀保留（prefix/position-independent attention）或动态关闭投机重叠（高负载降级策略）是极具价值的改进方向。
+4. **跨实例的 chunk 协同**：在路由器可见的 P-token 与实例内最小 chunk 之间建立稳定不动点，避免「缩 chunk → P-token 升高 → 被迁走 → 队列变空 → chunk 放大」的振荡。
+5. **非 token 阶段的分块化**：[[RPS-Serve-ATC26]] 指出视觉编码不可直接分块，[[Strata-OSDI26]] 指出 I/O kernel 与 prefill 争 SM，[[Wang-Hybrid-MoE-Serving-OSDI26]] 的长 prefill 直接切 DSLP——如何为视觉编码、KV 加载与 MoE all-to-all 建立统一的可分块/可让路抽象。
 
 ---
 
@@ -89,4 +104,6 @@ updated: 2026-11-29
 - [[AgentMesh-ATC26]] — 提出 DES 动态平衡流式分块预填充，打通工具与 Agent 间速率波动管道
 - [[TwinCache-ATC26]] — 提出优先级分层重排与投机式分块预填充重叠及局部 KV 失效机制
 - [[RPS-Serve-ATC26]] — 复用 vLLM Chunked Prefill 边界实现多模态请求的模态感知抢占与穿插调度
+- [[Hwang-PipelineServing-OSDI26]] — 在 PP 流水线内把固定 chunk 变成预测式控制环
+- [[Strata-OSDI26]] — 以 loading_bound 把分块边界变为 I/O 配平单位
 - [[vLLM]] / [[Sarathi-Serve]] / [[KV-Cache]] / [[Head-of-Line-Blocking]]

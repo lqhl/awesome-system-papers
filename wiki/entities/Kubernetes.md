@@ -3,7 +3,7 @@ type: entity
 title: Kubernetes
 kind: system
 aliases: ["Kubernetes", "K8s"]
-tags: [container-orchestration, cluster-scheduling, autoscaling, serverless, resource-management]
+tags: [container-orchestration, cluster-scheduling, autoscaling, serverless, resource-management, scheduling-granularity]
 updated: 2026-11-30
 ---
 
@@ -17,14 +17,13 @@ updated: 2026-11-30
 
 结合 Wiki 相关论文与概念页（[[Cluster-Scheduling]]、[[Autoscaling]]、[[Resource-Oversubscription]]、[[Serverless-Cold-Start]]），Kubernetes 在云原生系统研究中的主要切入点包括：
 
-1. **声明式控制面与调度器扩展**：借助自定义资源（CRD）控制器与 Scheduler Plugin 机制，可在不改动核心控制面与 CNI 网络栈的前提下引入跨层资源池管理、超卖感知装箱与自定义 Pod 生命周期状态机。
-2. **节点级生命周期与 `cgroup` 资源隔离**：Kubelet 负责 Pod / container 两级 `cgroup` v2 树创建与动态配额下发，其节点侧执行路径直接影响并发冷启动延迟及预置容器的资源隔离精度。
-3. **单层弹性基线（HPA）与多租户边界**：Horizontal Pod Autoscaler（HPA）常作为标准单层自动扩缩容对比基线；Pod 抽象、Sidecar 模式与命名空间（Namespace）则构成云上弹性服务运行与隔离的基本假设。
+1. **声明式控制面与调度器扩展**：借助自定义资源（CRD）控制器与 Scheduler Plugin 机制，可在不改动核心控制面与 CNI 网络栈的前提下引入跨层资源池管理、超卖感知装箱与自定义 Pod 生命周期状态机。但 OSDI 2026 [[vBOIDs-OSDI26]] 表明，这套扩展点**只能改「把 Pod 放哪个节点」，改不了「Pod 内多少个线程上多少核」**——后者需直接改内核调度器，说明调度器扩展点的层次比通常假设的浅。
+2. **节点级生命周期与 `cgroup` 资源隔离**：Kubelet 负责 Pod / container 两级 `cgroup` v2 树创建与动态配额下发，其节点侧执行路径直接影响并发冷启动延迟及预置容器的资源隔离精度。但 [[vBOIDs-OSDI26]] 同时指出 `cfs_quota_us` 只有时间维度、没有空间维度（quota=2.0 可在 100 核上跑 20 ms），[[vBPF-OSDI26]] 则选择绕开 cgroup 另建正交命名空间，说明 **cgroup 作为唯一多租户边界的前提正在被放弃**。
+3. **单层弹性基线（HPA）与多租户边界**：Horizontal Pod Autoscaler（HPA）常作为标准单层自动扩缩容对比基线；Pod 抽象、Sidecar 模式与命名空间（Namespace）则构成云上弹性服务运行与隔离的基本假设。OSDI 2026 多篇工作（[[SPADE-OSDI26]]、[[PIMS-OSDI26]]、[[RobustRL-OSDI26]]、[[LibDSE-OSDI26]]）进一步把 **replica 数、drain/PDB、容器启动**分别确认为供给、维护与恢复三个维度上的粒度天花板。
 
 ---
 
 ## ATC 2026 论文中的使用、扩展与批判
-
 ### 核心实现与基准对比：[[Unipool-ATC26]]
 
 [[Unipool-ATC26]] 直接基于 **Kubernetes** 与 [[Kata-Containers]]（Azure Linux 3 VM、containerd 2.1.6、Kata 3.19.1、Cilium 1.16.5）实现跨层统一预置资源（PPR）管理系统，并在仿真评估中将 Kubernetes HPA 作为代表性单层对比基线：
@@ -36,7 +35,6 @@ updated: 2026-11-30
 - **单层 HPA 局限与量化对比（§2.3–§2.4、§5.3）**：论文回放生产轨迹指出，Kubernetes HPA 等单层方案无法感知上下层间的空闲预置状态，难以跳出“部署延迟 vs. 资源浪费”的权衡困局；在 24 小时 FaaS + CaaS 混合轨迹大规模仿真中，Unipool 相比 Kubernetes HPA 将 FaaS 平均部署延迟降低 **20.9%**、冷启动次数减少 **24.4%**，将 CaaS 平均部署延迟降低 **71.4%**、冷启动次数减少 **72.4%**。
 
 ### 其他 ATC 2026 论文中的相关语境
-
 | 论文 | 关联方式 | 核心内容 |
 | :--- | :--- | :--- |
 | [[XCG-ATC26\|XCG]] | **Pod 两级拓扑支持与 Kubelet 适配** | 将 XCG domain 深度设为 2 以支持 Kubernetes **Pod / container** 两级 `cgroup` v2 组织（域根对应 Pod 边界、子目录对应容器）；同时指出由于 XCG 改用目录 `ioctl` 配置且不生成传统属性文件，Kubelet 需适配新接口或回退原生路径 |
@@ -47,8 +45,42 @@ updated: 2026-11-30
 
 ---
 
+## 在 OSDI 2026 论文中的角色总览
+
+OSDI 2026 里 Kubernetes 的出现频率高于 ATC 2026，但**角色发生了降级**：它几乎不再是被改造的智能主体，而主要作为**部署外壳（deployment substrate）**、**调度性能上限的替身**或**被绕开的抽象**。这一转向本身构成本届会议对 K8s 最明确的判断——**K8s 提供的三个核心抽象（Pod、`cfs_quota_us` 配额、node drain）在 2026 年的规模与粒度下都已不够用**。
+
+| OSDI 2026 论文 | 关系 | 涉及组件/形态 | 核心发现与量化结果 |
+|---|---|---|---|
+| **[[vBOIDs-OSDI26]]** | 抽象粒度批判 + 端到端验证平台 | Google Online Boutique，Docker 容器 vs Firecracker，Linux 6.15 | 标准部署暴露 **359 个**宿主机可见调度单元，vBOIDs 降到 **31 个 BOID**（2 BOID/pod）；未绑核时 **p95 超过 4,000 ms**，vBOIDs 与手工绑核都保持 **p95 < 500 ms**；并指出 `cfs_quota_us` 只做时间隔离，quota=2.0 的容器可在 100 核上跑 20 ms |
+| **[[Chai-Serverless-Batch-OSDI26]]** | 调度基线 / 被绕过的编排层 | Spark-on-K8s **3.2.0**，30 节点 Xeon Platinum 8163（96 核） | 把 task 粒度细化的直接障碍是「会把集群调度器（K8s）打爆」，因此用 Slots Ring 把调度关键路径从 $O(M\cdot N)$ 降为 $O(1)$ 并**用环大小充当全局并行度旋钮**；生产回收蚂蚁集群 **26.8%** CPU |
+| **[[Li-Heterogeneity-Hyperscale-OSDI26]]** | 被替代的驱逐机制 | 阿里 ASI 生产 AI 集群调度器 | 自研 IPC 已稳定运行数年、决策 <2 分钟，两月回放使未满载节点数降 **20.2%**，**替换了会随机扩散被驱逐任务的 K8s 原生 eviction** |
+| **[[PIMS-OSDI26]]** | 维护域粒度批判 | K8s `drain` + PodDisruptionBudget | K8s 的 drain/PDB 是**单集群视角**下的同一问题；PIMS 把它抬到车队与故障域粒度并引入跨团队契约，将维护容量缓冲压到 **3%** |
+| **[[SPADE-OSDI26]]** | 「供给」语义错配的典型案例 | Kubernetes **v1.31** + Spark 3.5.3，51 台 `m1.xlarge`（50 worker × 2 executor = 100 executor） | 在 Spark-on-K8s 中「供给」不是改机器数而是**改 stage 并行度上限**；并记录 K8s 上 **Spark dynamic allocation 有挂起 bug**，所以每作业硬限 25 executor——编排层的缺陷直接变成调度器的结构性约束 |
+| **[[OpenTela-OSDI26]]** | 被判定不可用的联邦方案 | 生产对比：Slurm（Bristen/Clariden）vs Kubernetes（Breithorn，GH200） | 「换成 Kubernetes 不现实」：既有作业依赖拓扑感知调度与原生 MPI 启动；另开 K8s 分区能避开干扰，但会把稀缺 GPU **刚性二分**，一边闲置一边排队。三子集群行政独立、同属一个 OpenTela 网络（集群内延迟 <1 ms） |
+| **[[RobustRL-OSDI26]]** | 恢复延迟的归因对象 | K8s 调度 + 容器启动 + 依赖安装 | 重启分解显示 **restart instance（容器启动、依赖安装、K8s 调度）**是主要成本，RobustRL 直接省掉这一段，整体重启效率为 ByteRobust 的 **1.5–1.7×** |
+| **[[LibDSE-OSDI26]]** | 故障恢复的瓶颈位置 | AWS/自建 K8s，kill 一个事件节点 | 真实故障下推测与非推测恢复都约 **10 s**，**瓶颈是容器编排而非协议**；模拟故障（不重启容器）下延迟尖峰仅数百毫秒，2PC 中止率仅提高 **0.3%** |
+| **[[LogDrive-OSDI26]] / [[WriteGuards-OSDI26]]** 等 | 纯部署外壳 | AWS EC2 m6g.xlarge + K8s + EBS；TiKV 集群滚动升级 | LogDrive 的跨 AZ/跨区域实验（us-east-1 约 60 ms、eu-east-1 约 120 ms）与 WriteGuards 的滚动升级均以 K8s 为默认载体，**K8s 的调度语义未参与任何设计决策** |
+
+此外，[[vBPF-OSDI26]] 明确选择**不复用 cgroup** 而另建与 cgroup 正交的层级命名空间（遵守 `clone`/`unshare`/`setns` 惯例并与 runc、K8s 集成），理由正是「安全控制与资源管理解耦后才能表达 sidecar 与应用各用不同 tracing 规则」——这是对「K8s 的 cgroup 层级是唯一的多租户边界」这一假设的直接否定。[[MwaitSched-OSDI26]] 从更底层解释了超卖为何做不上去：K8s 对 CPU 的声明是 vCPU 粒度的名义量，而超卖的真实约束是 `mwait` 空闲在宿主不可见所造成的干扰，与利用率解耦。[[kSTEP-OSDI26]] 则给出了一个反向提醒：以 K8s 为底座的实验结论会被调度器策略 bug 污染（CoreOS 报告 50% Web 应用性能损失、某生产 Hadoop 集群每周 30% 节点挂起，§1），其 `tick_until` + 确定性 trace 可用于验证「CPU 配额与亲和性语义是否真被调度器尊重」。[[Janus-OSDI26]] 与 [[Mimesys-OSDI26]] 分别在安全容器部署形态与 VM 共置轨迹合成中把 K8s 当作不言自明的前提。
+
+### OSDI 2026 揭示的四个结构性缺口
+
+1. **Pod 是「部署单元」却不是「调度单元」**：Pod 内并发线程数由应用决定，宿主机看到的是 500+ 个可调度线程（[[vBOIDs-OSDI26]]），而 K8s 只能通过 `cfs_quota_us` 与 CPU manager 静态绑核两个粗糙旋钮干预——前者缺空间隔离，后者在数千短命线程下不可运维。
+2. **「供给」语义只有「机器数/副本数」一种**：[[SPADE-OSDI26]] 需要的「stage 并行度」与 [[Chai-Serverless-Batch-OSDI26]] 需要的「task 槽位旋钮」都必须自建在 K8s 之上，说明 K8s 的 replica 抽象无法表达**非单调的并行度供给**。
+3. **驱逐/维护语义的粒度错位**：[[Li-Heterogeneity-Hyperscale-OSDI26]] 发现 K8s eviction 会把被驱逐任务随机扩散，反而加剧碎片；[[PIMS-OSDI26]] 指出 drain/PDB 是单集群视角，无法表达车队级维护契约。
+4. **编排层自身成为延迟与可组合性的上限**：[[RobustRL-OSDI26]] 的 restart instance、[[LibDSE-OSDI26]] 的 10 s 恢复、[[OpenTela-OSDI26]] 的 GPU 刚性二分，三处都把 K8s 列为**性能或架构天花板的成因**而非解法。
+
+### 与 ATC 2026 的印证、演进与冲突
+
+- **演进（改造深度）**：ATC 2026 [[Unipool-ATC26]] 的核心论证是**非侵入式**——「无需修改 CNI、容器运行时内核、镜像格式」，只做 PPR Controller + Kubelet 补丁 + Scheduler Plugin 三处扩展。OSDI 2026 [[vBOIDs-OSDI26]] 则直接进入内核 `fair.c`/`pelt.c`/`cgroup.c` 修改调度实体，说明 **Kubelet 级别的配额下发已被判定不足以修复粒度问题**：ATC 的「不改运行时」主张在容器抽象层成立，在调度抽象层失效。
+- **印证（HPA 的单层局限）**：ATC 2026 [[Unipool-ATC26]] 用生产轨迹回放指出 HPA 无法感知上下层空闲预置（相对 HPA 将 FaaS 平均部署延迟降 **20.9%**、冷启动 −**24.4%**，CaaS 部署延迟 −**71.4%**、冷启动 −**72.4%**）；OSDI 2026 [[SPADE-OSDI26]] 与 [[PIMS-OSDI26]] 从时变信号与维护域两个方向复现了同一判断——**K8s 的自动扩缩容是单层、单集群、单信号的**。
+- **冲突（「K8s 即云原生默认」的普适性）**：ATC 2026 把 K8s 当作云原生系统的通用底座（[[Scalpel-ATC26]] 甚至以其基准套件耗时 4–24 小时为回归难点的证据）；OSDI 2026 [[OpenTela-OSDI26]] 给出反例——HPC 环境里「换成 Kubernetes 不现实」，生产系统最终是 **Slurm + K8s + 自研联邦层**的混合体，K8s 只承担长期专用服务那一个分区。
+
+---
+
 ## 关联页面
 
 - 核心论文：[[Unipool-ATC26]]
 - 相关论文：[[XCG-ATC26]]、[[HybridFaaS-ATC26]]、[[SwiftBaton-ATC26]]、[[CacheFS-ATC26]]、[[Scalpel-ATC26]]
-- 相关系统与概念：[[Kata-Containers]]、[[Knative]]、[[Borg]]、[[Linux-Cgroup]]、[[Cluster-Scheduling]]、[[Autoscaling]]、[[Resource-Oversubscription]]、[[Serverless-Cold-Start]]
+- OSDI 2026 相关论文：[[vBOIDs-OSDI26]]、[[Chai-Serverless-Batch-OSDI26]]、[[SPADE-OSDI26]]、[[PIMS-OSDI26]]、[[Li-Heterogeneity-Hyperscale-OSDI26]]、[[OpenTela-OSDI26]]、[[RobustRL-OSDI26]]、[[LibDSE-OSDI26]]、[[vBPF-OSDI26]]、[[MwaitSched-OSDI26]]
+- 相关系统与概念：[[Kata-Containers]]、[[Firecracker]]、[[Knative]]、[[Borg]]、[[Linux-Cgroup]]、[[Cluster-Scheduling]]、[[Autoscaling]]、[[Resource-Oversubscription]]、[[Serverless-Cold-Start]]

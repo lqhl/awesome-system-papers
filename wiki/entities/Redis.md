@@ -11,7 +11,7 @@ updated: 2026-11-30
 
 **Redis**（及其开源社区分支 **Valkey**）是系统领域最具代表性的高性能内存键值（KV）与数据结构存储系统。其以单线程事件循环（或局部 I/O 多线程）、基于拉链法（chaining）哈希表的核心索引、`robj` 对象封装与 `rax` 基数树等紧凑数据结构为基础，广泛用于低延迟缓存、有状态微服务以及跨实例会话/状态协调。
 
-在 USENIX ATC 2026 收录的论文谱系中，Redis / Valkey 既是有状态容器与虚拟机实时迁移、CXL 内存分级索引及堆内存布局微架构调优等工作的核心评估载体与对比基线，也在内核压缩、系统调用拦截、编译器消毒器优化与回归测试等领域作为标准宏基准反复出现。
+在 USENIX ATC 2026 收录的论文谱系中，Redis / Valkey 既是有状态容器与虚拟机实时迁移、CXL 内存分级索引及堆内存布局微架构调优等工作的**核心评估载体与对比基线**，也在内核压缩、系统调用拦截、编译器消毒器优化与回归测试等领域作为标准宏基准反复出现。OSDI 2026 则出现一次角色转变：**几乎没有人再重写 Redis 的索引**，它被当作**标准压力源、干扰受害者与控制通道**——同时，它的尾延迟成为两届最被反复独立测量的量。
 
 ---
 
@@ -73,8 +73,34 @@ updated: 2026-11-30
 
 ---
 
+## 在 OSDI 2026 论文中的角色总览
+
+| 论文 | Redis 的角色 | 配置 / 测试床 | 关键量化 |
+|---|---|---|---|
+| [[FORGE-OSDI26\|FORGE]] | **分离式内存缓存的动机负载**（Redis/Memcached 类） | 3 CN + 3 MN，每台 2× Xeon Gold 6230R、256 GB、100 Gbps CX-5；YCSB + 真实 trace | 单机内务任务在 DM 上从“顺手做”变成主角：LRU 下 **hotness 57.4% + eviction 29.2%**，真正 Get/Set 只 **13.4%**（变长对象下 GC 另占 18.3%–38.2%）；FORGE 吞吐高 **2.0–8.7×**、P99 低 **3.9–13.3×** |
+| [[Zeng-CompactionFree-Defrag-OSDI26\|INFINIDEFRAG]] | 大页碎片化基准（YCSB-Redis） | — | 反碎片化（LLFREE、CBMM）与反碎片化+压缩（THP 默认/激进/同步）都只能达到无碎片基线 NoFrag 的 **49%–72%** 吞吐、延迟高 **30%–102%**，部分场景甚至不如完全不用大页的 4 KB |
+| [[PeeR-OSDI26\|PeeR]] | 用户态 eBPF 数据面载体（Redis-KFlex） | 99.5%/0.5% 点查/扫描；峰值 **3.6 Mrps = 9 Mpps / 12 Gbps** | 无 PeeR 时 Redis-KFlex 在 50% 配额下占用 **90% CPU**；p99 比“假设 5 µs 抢占”的理想系统差 **7.4×**；PeeR 使 GET p99 降 **19.8×**、吞吐比用户态 KeyDB 高 **3.77×** |
+| [[M3U-OSDI26\|M3U]] | post-copy 迁移的 guest 负载 | 1 线程、**24 GB** 工作集、随机 SET；50 Gbps | VM 已恢复后仍出现 **>15 秒**网络中断，PCT 达 **24 秒**，而传统剩余 24 GB 理论上只需 **3.84 秒**（图 3） |
+| [[RamRyder-OSDI26\|RamRyder]] | 带宽敏感的延迟型 VM 负载（与 Memcached 并列；YCSB，6000 万 KV） | 双路 96 核 | Redis 在 YCSB-D 下吞吐 **+9%**（Ideal 为 16.2%）；最坏情形（YCSB-A）延迟 +5%，而共享方案高达 **+42.7%** |
+| [[MwaitSched-OSDI26\|mwait-sched]] | 同步密集负载 | 20–50 µs 短切片 | Redis get/set 从 0 到 20 µs 切片改善约 **4–5×**；P99 降 **30%–50%** |
+| [[Janus-OSDI26\|Janus]] | 机密容器内的 in-memory KV 基准 | 0–8 个恶意共置 guest 压测新 hypercall | Redis 吞吐相对 Kata-PVM **+9.7%**、相对 Kata-KVM **+45.1%**（Memcached 为 +4.4% / +48.2%） |
+| [[Mimesys-OSDI26\|Mimesys]] | **尾延迟复现的反例** | CloudLab c220g2（20 核），最多 6 个共置 VM | 吞吐退化只差 **5.3 pp**，但 **p99 退化可相差 9×**——聚合压力器无法复现尾延迟放大 |
+| [[Xkernel-OSDI26\|Xkernel]] | 内核常量探针的开销基准（Redis 8.4 + YCSB/ETC） | — | 挂 **32 个** SIE kprobe 吞吐降 ≤**4%**；**128 个**时降 **7–14%**、IPC 降约 6% |
+
+更轻级的引用则分三类：**提出被超越的旧路线**（[[DPA-Store-OSDI26]] 把 Redis/Memcached 的内核路线归为“被网络栈与 NIC–主机 PCIe 边界限制”）、**直接搭配的组件**（[[WriteGuards-OSDI26]] 的 CRINK-L 把值与版本分层，Redis 作为可直接搭配的值层；[[Prism-OSDI26]] 的前端队列；[[Weave-OSDI26]] 的控制通道）、**项目基线**（[[Aletheia-OSDI26]] 的 7 个微服务应用后端；[[vBPF-OSDI26]] 中原生 `scx_central` 使 Redis 退化 **18%**，vBPF 后回到接近 vanilla；[[TypeCraft-OSDI26]] 的 Redis 8.4 实测对象）。
+
+### 印证、降温与一次读数陷阱
+
+- **“索引元数据比数据更贵”被从单机推到分布式（印证）**：ATC 2026 [[CBC-ATC26]] 从单机侧量到 Redis GET 最高 **10 次 LLC miss/op**（CBC 为 4.5）；OSDI 2026 [[FORGE-OSDI26]] 把同一批判升到分布式：内务（hotness + eviction）吃掉 **86.6%** 的 RDMA 流量。两边同一根源：Redis 类系统把 key 存在索引里（Twitter **50% 的 key ≥38 B**），而 FORGE 的 OFM 用**每对象 1 字节**，一个 **1 GB** 表就能追踪 **10 亿**对象。跨届结论是：Redis 的元数据开销不是常数项，而是随容量线性放大的项。
+- **角色降温：从“被重写”到“被当作尺子”（演进）**：ATC 2026 三篇核心工作都在改 Redis 本体（CBC 换索引、[[HeapLENS-ATC26]] 改 `robj`/`rax` 布局、[[SwiftBaton-ATC26]] 迁容器）；OSDI 2026 **没有一篇重写 Redis 索引**，连 [[PeeR-OSDI26]] 改的也是 eBPF 运行时而非 Redis。这意味着“向上重写一个成熟 KV”的边际叙事已经谈完，研究重心转到了它**周边**的栈（eBPF、VM 迁移、切片、大页、NUMA 通道）。
+- **尾延迟成了两届唯一可继承的“共同标尺”（共识）**：四个不同机制测出四个不同数字——[[Zeng-CompactionFree-Defrag-OSDI26]] 的 **49%–72%** 吞吐、[[PeeR-OSDI26]] 的 **7.4×** p99、[[Mimesys-OSDI26]] 的 **9×** p99 偏差、[[MwaitSched-OSDI26]] 的 **4–5×** 改善。它们互不可比，但方向完全一致：**Redis 的 p99/p50 比值是系统栈的放大器**而非 Redis 自身的常数。
+- **一个读数陷阱（冲突）**：[[Janus-OSDI26]] 说机密容器下 Redis 只慢 **+9.7%**，[[M3U-OSDI26]] 却说 Redis 在 post-copy 中出现 **>15 秒**断流。两者不矛盾——前者量的是**稳态 CPU/路径开销**，后者量的是**状态传输路径的失效模式**——但常被合起来误读为“虚拟化对 Redis 影响不大”。另有 ATC 2026 已指出的张力在 OSDI 2026 **未被修正**：中心化 Redis 作会话存储会放大 p99（[[MCPGateway-ATC26]] 实测 **8 倍**），而 [[Prism-OSDI26]]、[[Weave-OSDI26]] 仍然用它做队列与控制通道——**运维便利性仍然压过性能**。
+
+---
+
 ## 关联页面
 
 - **核心相关论文**：[[SwiftBaton-ATC26]]、[[CBC-ATC26]]、[[HeapLENS-ATC26]]
+- **OSDI 2026 相关论文**：[[FORGE-OSDI26]]、[[PeeR-OSDI26]]、[[M3U-OSDI26]]、[[RamRyder-OSDI26]]、[[Zeng-CompactionFree-Defrag-OSDI26]]、[[Janus-OSDI26]]、[[MwaitSched-OSDI26]]、[[Mimesys-OSDI26]]、[[Xkernel-OSDI26]]、[[DPA-Store-OSDI26]]、[[WriteGuards-OSDI26]]
 - **其他关联论文**：[[FM2-ATC26]]、[[Scalpel-ATC26]]、[[ZswapBoost-ATC26]]、[[Courier-ATC26]]、[[IBTpoline-ATC26]]、[[SubSan-ATC26]]、[[Paznikov-TSanOpt-ATC26]]、[[FaaSRep-ATC26]]、[[HybridFaaS-ATC26]]、[[MCPGateway-ATC26]]、[[CacheFS-ATC26]]
 - **相关概念与机制**：[[Container-Live-Migration]]、[[Memory-Tiering]]、[[CXL]]、[[Huge-Pages]]、[[Memory-Layout]]、[[Cache-Locality]]、[[RDMA]]

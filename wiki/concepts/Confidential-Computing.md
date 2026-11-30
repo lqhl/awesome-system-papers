@@ -2,13 +2,15 @@
 type: concept
 title: 机密计算与可信执行环境 (TEE)
 aliases: ["TEE", "Trusted Execution Environment", "Confidential AI"]
-tags: [confidential-computing, tee, confidential-ai, remote-attestation, side-channel, mpc, homomorphic-encryption]
+tags: [confidential-computing, tee, confidential-ai, remote-attestation, side-channel, mpc, homomorphic-encryption, accountability, differential-privacy, nested-virtualization]
 updated: 2026-11-30
 ---
 
 # 机密计算与可信执行环境 (TEE) (Confidential-Computing)
 
 **机密计算与可信执行环境（Confidential Computing / TEE）**致力于通过硬件隔离、远程证明或受限信任根的密码学协同，使敏感数据、专有 AI 模型权重与计算逻辑在不可信的云基础设施（Hypervisor、宿主 OS、物理总线）或被攻破的端侧操作系统内核上保持机密性与完整性。随着 Confidential AI 与多组件云流水线的普及，USENIX ATC 2026 的 7 项相关研究（[[Mica-ATC26]]、[[FLASH-ATC26]]、[[Janus-ATC26]]、[[Flitter-ATC26]]、[[RS-Infer-ATC26]]、[[STRIDE-ATC26]]、[[SwiftMPC-ATC26]]）集中揭示了该领域从「单机静态 CPU Enclave」迈向「**分布式多 TEE 编排、异构加速器协同、微架构物理攻防与混合密码学替代路线**」的系统性挑战与架构演进。
+
+OSDI 2026 的 7 项新证据把同一条战线又推进了一层：[[Osprey-OSDI26]]（安全计算的透明虚拟内存）、[[Huang-CryptoFree-DB-OSDI26]]（机密数据库的无加密映射）、[[Acumen-OSDI26]]（加密且可问责的协同编辑）、[[Cocoon-OSDI26]]（相关噪声差分隐私训练）、[[NestedSEV-OSDI26]] 与 [[Janus-OSDI26]]（机密嵌套虚拟化）、[[muUSB-OSDI26]]（TrustZone 的 USB 驱动复用）。其共同转向是：**机密性已经变成基线，「第二属性」才是设计张力的所在**——可问责性与快照一致性（Acumen）、DP 还能剩下多少效用（Cocoon）、DBA 还能不能运维（ZENO）、被保护程序还能用多少内存（Osprey）、嵌套时 L0/L1/L2 各该看见什么（NestedSEV vs. Janus）、以及复杂驱动要不要进 TCB（μUSB）。ATC 2026 问「在既有 TEE 里把单点性能与攻击面做对」，OSDI 2026 开始问「买这条保护还附赠/牺牲了哪些别的属性」。
 
 ---
 
@@ -32,6 +34,12 @@ updated: 2026-11-30
    - **混合 HE–MPC 与 FHE 的算子间瓶颈（[[STRIDE-ATC26]]）**：按算子类型启发式划分的混合方案因频繁 H2M/M2H 切换承受巨额通信与加解密开销；而全 FHE 方案因相邻算子布局不兼容、自回归解码每头维度低导致 SIMD 槽位利用率不足 1%，布局变换耗时甚至超过模型计算本身。
    - **秘密共享 MPC 的双向 RTT 同步墙（[[SwiftMPC-ATC26]]）**：基于 Beaver 三元组的标准协议在每次乘法/比较时均需双方交互掩码差值，在 65 ms 跨数据中心 RTT 下使 CrypTen 运行一次 ResNet-18 耗时 63.31 s，绝大部分时间空耗在网络往返同步上。
 
+5. **「机密性之外的第二属性」既没有被定价、也没有统一的威胁模型**：
+   - **可维护性 vs. 机密性（[[Huang-CryptoFree-DB-OSDI26]]）**：机密数据库不把整个 DBMS 放进 TEE，正是为了让 DBA 还能备份、调参、排障（split architecture），代价是跨域逐值加解密——分析查询相对明文慢至 **79.5×**（自测 HEDB 5.3×，其中加解密占 10.5–62.6%、密文膨胀占 13.9–25.5%）。「可运维」从未被量化，却决定了整个架构形态。
+   - **可问责性 vs. 历史隐私（[[Acumen-OSDI26]]）**：快照一致性要求「每个快照足以重建其他用户的状态」，edit-history privacy 要求「快照不携带已删除内容」——两条都是机密性之外的属性，却构成循环依赖，迫使 Acumen 引入二阶异步 GC（`GCVV` 水位）打破「只有所有人都删了才能删」的死锁。
+   - **DP 的效用 vs. 敌人强度（[[Cocoon-OSDI26]]）**：Cocoon 的嵌入表优化（延迟合并加噪、hot/cold 跳算）**必须**把 DP 的默认敌人（可看全部中间梯度）降级为「只能看最终模型」，否则 2.3× 内存收益失去合法性。
+   - **透明性（[[Osprey-OSDI26]]）**：SC 生态碎片化（CKKS 单密文数十 KB、GC 下 1 bit 明文占 16 B，即 128× 膨胀）使「重写应用与库」的 MAGE 路线难以推广；「应用 0 行改动、每库 <200 LoC」本身就是要买的属性，代价是 CO 正确性责任被推给库作者。
+
 ---
 
 ## 2. 技术谱系与核心机制分类
@@ -47,6 +55,18 @@ updated: 2026-11-30
 | [[Flitter-ATC26]] | 跨核隐蔽通信与侧信道；仅需同 Socket 无特权用户态与 `rdtsc` | AVX2 诱发 PDN 瞬态电压毛刺→跨核时序方差编码 + 绝对时隙栅格 + $k$-rank 抗噪解码 | 无需特权接口或共享内存；12 款 x86 CPU（含 Intel SGX 与 AMD SEV-SNP） | 本地峰值 **125–142.9 bps**；穿透 KVM（**10–20 bps**）、SGX（**10 bps**）与 SEV-SNP（**20 bps**） |
 | [[STRIDE-ATC26]] | 云端半诚实安全 Transformer 解码；保护输入与模型权重 | $O(n)$ 跨算子 DP 协议分配 + 跨头交错布局对齐 + 多 GPU 对角张量并行与 Estrin 森林 DAG | 无硬件 TEE 信任要求；半诚实假设 + GPU HE（Phantom）+ OT MPC（SecretFlow-SPU） | 单卡 A100 加速最高 **3.83×**（4 卡峰值 **10.62×**）；通信降 **1318–2221×**（每 Block 仅 0.029 MB） |
 | [[SwiftMPC-ATC26]] | 半诚实 2PC 隐私 ML 训练与推理；消除外部 TTP 与全明文 TEE | 单方固定功能安全芯片 + TLS 1.3 ChaCha20 种子同步 + 输入绑定单向 Beaver 三元组 + 矩阵三元组 | 仅信任单方 FPGA 芯片供应链与比特流；无明文重构，无片外 DRAM 访问 | ResNet-18 在 65/200 ms RTT 耗时 **2.22/2.25 s**（快 CrypTen **29×/86×**）；TFM-S 加速 **125×–366×**；快 SGX 版 **11×–20×** |
+
+OSDI 2026 的 7 项工作则向「第二属性」与「界面机制」两端扩散，且半数已不再以硬件 TEE 为中心：
+
+| 论文 | 保护对象与威胁假设 | 核心机制与抽象（含 TCB 边界） | 代表性量化结果 |
+|---|---|---|---|
+| [[Osprey-OSDI26]] | SMPC/HE 程序的**内存可扩展性**；防不可信宿主观察访问模式 | content-obliviousness（CO）→ 所有 CO 页别名到同一 4 KiB 物理页 + `OSPREY_TOUCH` 跳过密码学；124 LoC `/dev/aliased` + eBPF 页错误转发 + MPK 每线程 fault，**无硬件 TEE** | 对 OS 换页 8/8 负载更优（最好 **12×**）；对 MAGE 7/8 不差（<10%）；每库 <200 LoC、应用 0 行 |
+| [[Huang-CryptoFree-DB-OSDI26]] | 机密数据库 split 架构（TDX / S-EL2）；防 DBA 读值 | **FID 数组下标映射**：拆开「间接寻址」与「保护」，加密只护静态数据（`dm-crypt` + `dm-integrity`）；6.1K 行 C/C++ | TPC-H 相对 HEDB 平均 **4.4×**（ARM）/ **5.3×**（TDX），单查询最高 **94.7×**；元数据 28 B → **8 B** |
+| [[Acumen-OSDI26]] | 恶意 relay + 最多 n−1 个客户端被攻陷 | 双层 Merkle accumulator（`acc`/`tacc`）+ 签名状态描述符 + 二阶异步 GC；纯密码学，无硬件依赖 | 快照加载快约 **1 个数量级**（90% 删除时接近 **2**、尺寸 **3** 个数量级）；25 用户 × 60 WPM |
+| [[Cocoon-OSDI26]] | 相关噪声 DP-SGD 训练的**系统代价**（非攻击面） | 噪声历史按参数维剖分到 GPU/CPU/CXL-NMP + 嵌入表预计算/合并/冷热分离；威胁模型**放宽**为「只见最终模型」 | DLRM **2.46–4.87×**；内存足迹 4.3–31.6× 模型且与 $\hat b$ 无关 |
+| [[NestedSEV-OSDI26]] | SEV 云主机里的 L1 + 多个 L2 机密虚机 | emulation-less multiplexing（敏感状态只在物理 AMD-SP/RMP）+ SEV context decoupling（脱离 VMPL）；L0 只做参数翻译 | 平均代价 **0.9%–30%**；passthrough 快 **0.5%–28%**；单层 iperf 掉 51%–53% |
+| [[Janus-OSDI26]] | 安全容器（Kata）嵌套的**性能**；防恶意 L2 逃逸 | CPU 切换留 L1（VMFUNC 换 EPTP）、内存翻译交 L0；强绑 Intel **VMFUNC/#VE/PML** | 世界切换 2,700 vs **16,002** cycles；多进程负载 **+339.7%**（vs PVM）；生产额外开销 **<5%** |
+| [[muUSB-OSDI26]] | TrustZone secure I/O 缺 USB 支持；防 normal world 内核 | `record → lift → replay` 复用**交互事件**而非驱动代码；TEE 内 **15–400 KB** 取代 245K SLoC 驱动 + 560K SLoC 依赖 | 录制开销 **2.3%**；存储写 11.01 vs native 6.68 MiB/s；1080P 帧延迟快 3% |
 
 ### 2.1 云端多 TEE 编排、群体证明与弹性接入
 - **固件层通道约束与群体证明（[[Mica-ATC26]]）**：借鉴 Lampson 的隔离问题（Confinement Problem），Mica 在 Arm CCA 的 RMM 中通过 `Shared Granule Table (SGT)` 将物理页映射与策略激活解耦。各 Realm 启动后通过 `RSI_UPLOAD_POLICY` 锁定不可变策略，经图遍历校验两端在 `MemChannels`、`TransChannels`（`ALLOW`/`SCRUB`/`BLOCK`）以及 `is_gateway`/`strict` 属性上严格匹配后方激活通道，并通过 `RSI_ATTEST_TOKEN_*_GROUP` 向外部验证者证明整条流水线拓扑与通道激活状态。即使中游 Agent 或闭源推理节点被攻破，也无法将敏感数据写入未经授权的宿主路径。
@@ -65,10 +85,28 @@ updated: 2026-11-30
 
 ---
 
+### 2.5 把密码学性质变成系统资源（[[Osprey-OSDI26]]、[[Acumen-OSDI26]]、[[Huang-CryptoFree-DB-OSDI26]]）
+三篇互不相关的系统各自找到了一个「密码学构造里从未被系统层利用的性质」，方法论是同一招——**不优化密码学运算，而是找一个让密码学运算从热路径消失的数据结构**：
+- **内容无关性当内存管理原语（[[Osprey-OSDI26]]）**：密文可被任意字节覆写而不改访问模式，于是所有「纯 CO 页」从一开始就别名到同一物理页，**构造上不可能出现幻影访问**（§11.1 精确区分了允许的「漏访问」与不允许的「幻影访问」）；`OSPREY_TOUCH` 再让推测遍只记地址、跳过整个密码学调用（SEAL mat-vec 的推测成本为 programmed pass 每线程 CPU 的 42%，EMP-Toolkit 路径 <10%）。MPK 在此被再次转用（继 ERIM/Hodor 的隔离、ATC 2026 的进程内沙箱之后）：不是隔离，而是让页错误**按线程**触发，否则进程级页错误会让内存编程器永久失步。
+- **删除后哈希不变（[[Acumen-OSDI26]]）**：`H(op) = H(op.metadata, PRF(op.rand, op.data))` 让 tombstone/placeholder 复用 `op.hdata`，快照验证遂从「重放全部历史」退化为「相等至 placeholder」+ 一次累加器比对。
+- **引用不必是密文（[[Huang-CryptoFree-DB-OSDI26]]）**：密文在 split 架构里同时承担「间接寻址」与「保护」，拆开后 FID 只是数组下标（`Get` 113.8 / `Put` 316.0 cycle，对比 hash 表 334.9 / 2649.4 cycle），加密退回静态数据。
+
+三者的共同前提也一样：**必须由库/算子作者显式声明**（`OSPREY_TOUCH`、placeholder 构造、ZENO 的五个 API）。这是该方法的结构性成本——它买不到零成本，只能买到「只在少数标注点付成本」。
+
+### 2.6 隐私训练的资源侧：把隐私预算翻译成内存与带宽预算（[[Cocoon-OSDI26]]）
+[[Cocoon-OSDI26]] 是本节唯一不设攻击者的工作，却给出机密计算最易忽视的结论：**隐私机制本身有系统代价，且在小规模部署下成为主导项**。相关噪声要求第 $t$ 步保留前 $\hat b-1$ 步噪声（§3.1）（历史矩阵 $(\hat b-1)\times m$），在 256 GB DRAM + 8×A5000 的「经济型」机器上常**超过参数量一个数量级**；DLRM 因嵌入表巨大而对 $m$ 次线性，噪声开销对 $m$ 近似线性，实测较优的朴素 baseline 仍慢 **2.03–8.62×（$\hat b{=}8$）/ 6.28–14.49×（$\hat b{=}16$）**。三段式回答（§4.1 按参数维剖分到 GPU/CPU/CXL-NMP；§4.2 嵌入表噪声预计算 + 合并 + 冷热分离）实质是把**隐私预算换算成内存、带宽与设备利用率预算**，并用「与 $\hat b$ 无关的 4.3–31.6× 模型大小」消掉 $O(\hat b m)$ 增长。它与本节其余工作是张力而非协同：**TEE 保护中间状态，而 Cocoon 的性能恰建立在「没人能看中间梯度」上**；TEE 内做 DP 训练会同时撞上内存加密带宽惩罚与 TB 级噪声历史，这一组合至今无人评估。
+
+### 2.7 嵌套与驱动的信任重划（[[NestedSEV-OSDI26]]、[[Janus-OSDI26]]、[[muUSB-OSDI26]]）
+- **同一问题、相反取舍（[[NestedSEV-OSDI26]] vs. [[Janus-OSDI26]]）**：NestedSEV 追求机密性（L0 绝不能看见 L2 的密钥与状态，代价是大量参数翻译与不可用的优化），Janus 追求性能（L0 托管 `EPT_0→2`，代价是 L0 看得见 L2 的物理布局）。并排看，「**信息可见性**」就是嵌套虚拟化的基本货币；手法上还有一处巧合——Janus 为 PML 脏页跟踪做 GPA 分离，NestedSEV 为通过 RMP check 强制「每个 L2 的 GPA 恒等于其 L1 GPA」，同一技巧服务于相反目的。
+- **不用 VMPL 的机密嵌套**：Hecate/OpenHCL 借 VMPL 做嵌套，代价是 VMPL 不支持 MMU 虚拟化（只能一个 L2）且 L2 与 L1 共用 SEV context（L1 可读 L2）。`SEV context decoupling`（§5）把 context 从「VM」对象上剥离，于是 L1 与其所有 L2 共用一个 context 而无需 VMPL；副产品是 passthrough 连 AMD-SP 都不必感知 L2，从而天然支持半虚拟化 L2（Xen PV domain U）。
+- **不搬代码进 TCB（[[muUSB-OSDI26]]）**：ATC 2026 的 [[RS-Infer-ATC26]] 把厂商 NPU 驱动关进 `S2PT` 沙箱，[[Mica-ATC26]] 把中游容器移出应用 TCB；μUSB 走第三条路——**只复用交互轨迹、彻底丢弃驱动代码**（§2.3 的 duck typing 论证）（单个 Linux USB audio 驱动 245K SLoC，依赖额外 560K SLoC，而整个 OP-TEE-OS 才 300K SLoC）。三者的共同点是把 TCB 定义为「**责任面**」而非「代码量」：RS-Infer 信任 ABI 与硬件复位，μUSB 信任被录制的 gold driver（正确性上限等于原驱动质量），Mica 信任策略与网关。
+
+---
+
 ## 3. 跨论文对比、协同与核心张力
 
 ### 3.1 TCB 极小化与信任锚点定位的四种工程哲学
-7 项工作在「信任什么、把什么移出 TCB」上呈现出鲜明的光谱分化：
+ATC 2026 的 7 项工作在「信任什么、把什么移出 TCB」上呈现出鲜明的光谱分化（OSDI 2026 的三条新路径见 2.7 与 3.6）：
 - **从应用逻辑剥离走向通信约束（[[Mica-ATC26]]、[[Janus-ATC26]]）**：两者均保留完整硬件 TEE，但坚决将复杂业务逻辑与动态代码移出核心信任锚。[[Mica-ATC26]] 以增加 7% RMM 固件（3,723 LoC）为代价将中游不可信容器移出应用 TCB，仅把极简网关（如 `RNet`）留在信任圈；[[Janus-ATC26]] 则把应用代码留在弹性后端池，前端 TEE 仅保留零业务逻辑的准入与证书签名逻辑。
 - **硬件接口扩展带来的 TCB 权衡（[[FLASH-ATC26]]、[[RS-Infer-ATC26]]）**：为获取加速器近原生性能，[[FLASH-ATC26]] 在 CVM 内引入约 2,876 行驱动改动与特权检查点代理，明确扩大了机密虚拟机内部 TCB；[[RS-Infer-ATC26]] 虽通过 EL2/EL3 `RS-Monitor`（4.5K LoC）将庞大的 Linux 内核（超 4,000 万行）完全排除出 TCB，但仍需通过 `S2PT` 沙箱与硬件复位假设来约束厂商闭源 NPU 驱动的隐藏状态与 DMA 行为。
 - **去全明文 TEE 化与纯密码学极点（[[SwiftMPC-ATC26]] vs. [[STRIDE-ATC26]]）**：[[SwiftMPC-ATC26]] 直接批评全明文 TEE 与类似 [[PPMLAC]] 的片内重构模式信任面过宽，改用固定功能、无片外 DRAM、无明文可见性的 FPGA 安全芯片充当窄信任锚点（且实测比运行于全软件 TEE 的 `SwiftMPC-SGX` 在 ML 负载快 11×、ResNet-18 快 20×）；[[STRIDE-ATC26]] 则站在零硬件机密信任的一端，仅依靠数学困难假设与半诚实参与方保障安全。
@@ -93,6 +131,29 @@ updated: 2026-11-30
 
 ---
 
+### 3.5 没有人买下全部 obliviousness：泄漏函数从「免责声明」升格为设计产物
+四篇工作分别在 obliviousness 的不同维度做减法，并且**都把自己没买的维度写进了显式边界**：[[Osprey-OSDI26]] 买「访问模式与输入无关」但 CO 假设无运行时检查、违反即静默退化（`binfclayer` 因标注粒度太细被排除）；[[Acumen-OSDI26]] 买内容与路径形状（定长路径消除 Treedoc 路径长度侧信道），明言不隐操作数量、时序与 tombstone 分布，且 DoS/时序攻击为 non-goal；[[Huang-CryptoFree-DB-OSDI26]] 只买「值本身」，明写泄访问模式、搜索模式、时序、结果规模与比较结果，而且 FID 含分区号且**单调分配**；[[Cocoon-OSDI26]] 只买「对最终模型」的 DP，中间梯度一可见即失效，`noise coalescing` 还额外要求确定性采样。
+
+这与 ATC 2026 一脉相承但更进了一步：[[Mica-ATC26]] 把缓存与带宽争用排除在威胁模型外、[[FLASH-ATC26]] 承认检查点暴露粗粒度脏工作集、[[RS-Infer-ATC26]] 把 DoS 划出边界——但那时的排除条款多半是脚注。OSDI 2026 里 ZENO 的泄漏函数与 Acumen 的 non-goals 已成为与性能数字并列的设计产物，读者可据此判断「这套机制能不能用在我的威胁模型里」。**这是本届最实质的方法论进步**：把不可比的「我们保护隐私」换成可比的「我们泄漏这五样」（ZENO §8 的泄漏函数清单是最完整的范例）。
+
+### 3.6 与 ATC 2026 的三条演进与两处反转
+**演进一：TCB 极小化的目标从「代码量」变成「责任面」。** [[Mica-ATC26]] 用 7% RMM 固件换应用 TCB 缩减 2–3×、[[RS-Infer-ATC26]] 用 4.5K LoC `RS-Monitor` 把 4,000 万行内核排除出 TCB，两者仍在「TEE 内部还留多少代码」上做文章；OSDI 2026 直接**拿走责任**：ZENO 删掉「离开 TEE 必须加密」，μUSB 删掉 245K SLoC 驱动，Osprey 把「推测必须精确」换成一条密码学假设（CO），TimelockDrive 把整个版本系统推给不可信侧、只留约 400 行 Dafny（见 [[Formal-Verification]]）。责任面比代码量更接近真实攻击面。
+
+**演进二：开销的归因一致地指向「界面机制」而非密码学本体。** [[FLASH-ATC26]] 的 5.5× PCIe 落差中，主机侧加解密与拷贝合计占 80.2%；OSDI 侧的故事同构——[[Osprey-OSDI26]] 指出 MAGE 在 CKKS tiled matmul 上约 40% 时间耗在每次操作的 SEAL 密文序列化/反序列化，[[Huang-CryptoFree-DB-OSDI26]] 的因素分解中「减少字节数」占 **53.0%** 而单纯去掉密码学运算（用 28 B 补齐 FID 对齐足迹的 `+O(1) FID lookup`）平均降 25.7%，不到「减少字节数」的一半，批处理 `+Batching` 更只有 5.8%，[[Janus-OSDI26]] 的 16,002 → 2,700 cycles 全是世界切换的代价。三届证据合起来支持一个判断：**机密系统里密码学原语很少是瓶颈，跨信任界面的拷贝、切换、序列化与同步才是**——这解释了为什么 ZENO 敢把加解密移出热路径，也解释了为什么 Osprey 的收益与「是否真的加密」无关。
+
+**演进三：可问责性成为一等公民。** ATC 2026 的 [[Janus-ATC26]] 只解决「客户端如何验证后端是它声称的那个 TEE」（一次性证明 + DC 投影）、[[Mica-ATC26]] 只证明「流水线通道拓扑正确」；Acumen 要求**每个快照都能被新加入者在没有历史的情况下验证**（强快照一致性 `S_snapshot = exec(∅_s, E)`，要求精确相等而非 Snapdoc 的子集检查），把验证从「启动期一次性」推向「成员变更期持续性」，并因此必须让 GC（删历史）与累加器（删后仍可验证）同时成立。
+
+**反转一：「任何离开 TEE 的数据都必须加密」被降级为「只需保护静态数据」。** 它在 ATC 2026 被当公理使用——[[Mica-ATC26]] 的 `TransChannels` 以加密/擦除共享通道为前提，[[FLASH-ATC26]] 的整个优化是「复用 GPU 已加密好的 $K_{D2H}$ 密文」。ZENO 指其混淆了「间接寻址」与「保护」，用 capability/文件描述符的传统论证拆开：引用可以是普通整数，安全性来自地址空间隔离 + 全盘完整性。代价写得很清楚——FID 泄漏分区号与分配顺序，且明文长期驻留 TEE（见 3.7）。
+
+**反转二：用 VMPL 做嵌套（Hecate/OpenHCL 路线）被判为「能力不足」而非「性能不够」。** VMPL 不支持 MMU 虚拟化（只能一个 L2）、L2 与 L1 共密钥、且被嵌套占用后无法再做 vTPM——「不用 VMPL」不是优化选择，而是恢复表达力的前提。
+
+### 3.7 尚未闭合的冲突
+1. **明文驻留 vs. 访问模式机密性**：ZENO 的辩护是「现代 CDB 本来就把密钥长期放在 TEE 内存里」，但类比不对称——密钥泄漏需一次精确提取，长期明文驻留却让**任何**访问模式或 cache 时序侧信道直读数据；论文承认「可能增大数字侧信道的攻击窗口」却不做量化。同时 [[Acumen-OSDI26]] 把访问模式当必须隐藏的机密、[[Osprey-OSDI26]] 把「访问模式与输入无关」当系统基石、[[Flitter-ATC26]] 证明零共享也能穿透 TEE。四篇对「访问模式在威胁模型里的权重」给出从「核心机密」到「明示放弃」的完整光谱，而该光谱至今没有任何定量标定。
+2. **DP 与 TEE 的威胁模型错位**：[[Cocoon-OSDI26]] 为 2.3× 内存收益把敌人降级为「只见最终模型」，而 TEE 的全部意义是让敌人连中间状态都看不到。二者不矛盾也不互补——它们对「中间状态可见」给出相反假设，组合部署（TEE 内做 DP 训练）的资源模型完全空白。
+3. **嵌套机密计算的侧信道面被显式排除**：[[NestedSEV-OSDI26]] 的 passthrough 让同一 L1 下多个 L2 共享一把密钥，因此出现新的 L2 间侧信道面，而论文只声明「L1 可信」、未讨论 L2 间隔离；[[Janus-OSDI26]] 让 L0 看见 L2 物理布局，其正确性又压在「覆盖 switcher 的 PGD 项永不被改」这条软件 V-bit 不变式上——而安全容器的价值恰恰是不信任容器内的一切（含其内核）。
+
+---
+
 ## 4. 开放挑战与演进方向
 
 1. **硬件平台代际演进（Trusted I/O）与跨架构可移植性**：
@@ -107,4 +168,8 @@ updated: 2026-11-30
    - **半诚实与静态模型边界**：[[STRIDE-ATC26]] 依赖线性算子序列静态剖析、标准 MHA 解码以及 LayerNorm 切换点免费刷新密文噪声，尚未覆盖 GQA/MQA、Prefill 或带复杂分支的动态控制流；[[SwiftMPC-ATC26]] 目前局限于半诚实两方（2PC）且 FPGA BRAM 占用已达 86%，向恶意安全（MAC 验证）、多方（$n \ge 3$）及大模型权重三元组缓存扩展仍面临硬件容量与协议拓扑挑战。
 
 4. **端—边—云协同的全栈机密 AI 基础设施整合**：
-   - 7 项工作实际上拼合了机密 AI 的不同切面：端侧高效推理（[[RS-Infer-ATC26]]）、云端高并发接入与负载均衡（[[Janus-ATC26]]）、多方不可信组件与护栏编排（[[Mica-ATC26]]）、机密 GPU 长周期容错（[[FLASH-ATC26]]）以及无硬件信任的隐私计算加速（[[STRIDE-ATC26]]、[[SwiftMPC-ATC26]]）。如何在统一的多方远程证明、防回滚状态连续性以及跨层侧信道审计框架下将这些局部机制整合为可组合、可形式化验证的生产级底座，仍是系统安全与分布式系统的核心开放命题。
+   - 7 项 ATC 2026 工作实际上拼合了机密 AI 的不同切面：端侧高效推理（[[RS-Infer-ATC26]]）、云端高并发接入与负载均衡（[[Janus-ATC26]]）、多方不可信组件与护栏编排（[[Mica-ATC26]]）、机密 GPU 长周期容错（[[FLASH-ATC26]]）以及无硬件信任的隐私计算加速（[[STRIDE-ATC26]]、[[SwiftMPC-ATC26]]）。如何在统一的多方远程证明、防回滚状态连续性以及跨层侧信道审计框架下将这些局部机制整合为可组合、可形式化验证的生产级底座，仍是系统安全与分布式系统的核心开放命题。
+
+5. **「第二属性」需要统一代价模型**：ZENO 的泄漏函数、Acumen 的 non-goals、Cocoon 的威胁模型放宽、Osprey 的 CO 假设，目前都只能各自陈述。若不能把「买了哪个属性、付了什么、泄漏了什么」放进同一张表，机密系统的选型只能靠个案评测——这也是本页不得不用两张互不可比的表（ATC 2026 / OSDI 2026）呈现证据的根本原因。
+
+6. **性能前提押在未验证的硬件行为上**：[[NestedSEV-OSDI26]] 必须**逆向**出 EPYC 对每个 VMSA 计算三个 CRC-32C、再找三个空闲 32 位字段吸收调节量（backward CRC）才能让 `VMRUN` 通过，AMD 一旦改变算法或字段语义，机制就以「启动直接失败」塌掉；[[Janus-OSDI26]] 押注 VMFUNC/#VE/PML 三个只能来自 Intel 的特性（AMD/Arm 无一一对应物）；[[Cocoon-OSDI26]] 的 NMP 收益依赖 FPGA 原型 5–7 GB/s 的 memcpy 提升到同厂 CXL 实测的 22 GB/s。三者都是「用硬件细节换一个数量级」，却都没有跨代际/跨型号的兼容性证据。

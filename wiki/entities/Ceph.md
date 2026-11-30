@@ -11,7 +11,7 @@ updated: 2026-11-30
 
 **Ceph** 是面向文件（CephFS）、块（RBD）与对象（RGW）统一存储服务的开源分布式存储系统，依托 CRUSH 算法将对象标识（`POOL ID + PG ID + object name`）映射到放置组（Placement Group，PG）与对象存储守护进程（OSD），为多类接口提供强一致性、事务化持久化与故障恢复能力。
 
-在 USENIX ATC 2026 收录论文中，Ceph 既是面向高速 NVMe SSD 与多核 CPU 进行后端存储引擎全面重构的**核心改造对象**（[[SeaStore-ATC26]]），也是面向特定云负载设计专用只读文件系统时的**通用分布式存储参照系**（[[CacheFS-ATC26]]）。
+在 USENIX ATC 2026 收录论文中，Ceph 既是面向高速 NVMe SSD 与多核 CPU 进行后端存储引擎全面重构的**核心改造对象**（[[SeaStore-ATC26]]），也是面向特定云负载设计专用只读文件系统时的**通用分布式存储参照系**（[[CacheFS-ATC26]]）。到了 OSDI 2026，它的角色发生明显降温：**不再有论文改它的数据路径**，而是把它当作“承载别人插件的成熟平台”与“append-only 存储的谱系坐标”。
 
 ---
 
@@ -55,8 +55,27 @@ Ceph 要求每个对象写请求封装为包含对象数据、对象元数据、
 
 ---
 
+## 在 OSDI 2026 论文中的角色总览
+
+| 论文 | Ceph 的角色 | 具体形态 | 关键量化 / 定位 |
+|---|---|---|---|
+| [[WiseCode-OSDI26\|WiseCode]] | **纠删码插件宿主**（唯一真正跑在 Ceph 上的 OSDI 2026 工作） | 包成 Ceph 纠删码插件，仅 **400 行** C++ 胶水接入 Ceph **v17.2.5**；161 台 `ecs.hfg6.large`（其中 120 个存储节点各 100 GB ESSD、约 170 MB/s、**1 Gbps** 网、512 个 PG、YCSB 预塢 1.46 TB） | 正常写与降级读差异在 **5%** 以内；块大小向上取整到 $\alpha\times$4 KB 引发 Ceph 补零，仅两组配置多出 **6%–7%** 延迟；$4^2\le\alpha\le4^7$ 区间修复流量比 RS-ET / HashTag+ 低 **19.3%–25.3%**（图 6） |
+| [[DeclarativeIO-OSDI26\|DeclarativeIO]] | 同类 **append-only 对象/块存储路线**的坐标 | 仅概念对照（真正原型在 HDFS） | 与 HDFS 并列作为“sealed block 不可变”前提的适用面 |
+| [[Umap-OSDI26\|Umap]] | DFS 后端族之一 | POSIX-only 运行时，原型跑 GPFS | 未直接测量；但 umap 明确**放弃了** DFS 的块级语义提示 |
+| [[DiTing-OSDI26\|DiTing]] | 对象存储备份层的下层 DFS 背景 | 内部 DFS 上的对象存储备份层 | 与 HDFS 式直写形成成本对比 |
+| [[Chen-Pretrain-DataPipeline-OSDI26\|Chen-Pretrain]] | 通用分布式存储路线的对照 | — | 作者以数据引力与生态兼容拒绝 3FS/AIStore，而非 Ceph |
+
+### 印证、降温与一次“平台反向绑架研究设计”
+
+- **两条正交的可扩展性路线（印证）**：ATC 2026 [[SeaStore-ATC26]] 走的是“**单机数据路径**”——删掉 [[BlueStore]]/[[RocksDB]]、按 PG ID 每核分片，代价是要换整个 OSD 栈；OSDI 2026 [[WiseCode-OSDI26]] 走的是“**集群冗余布局**”——只改编码数学，**400 行插件**就接入主线。两者共同承认 Ceph 的可扩展性瓶颈不在“编码不够快”而在“数据路径太重”，但工程代价完全不在一个量级（一个 **400 行**插件 vs 整条 OSD 栈）。有趣的是 WiseCode 依旧跑在原生 OSD 路径上，说明 SeaStore 的 CPU 效率批判**至今未被 Ceph 主线默认吸收**。
+- **平台假设反向绑架了研究设计（新证据）**：WiseCode 自己报告：UCLRC 在 Ceph 上**只能用 4 MB 块**，因为 Ceph 按整条带粒度做客户端 I/O，宽条带下 8 MB 块会触发 **OSD OOM**；而调度实验里 UCLRC 用 64 MB。这与 ATC 2026 SeaStore 指出的“通用 TCP/IP 栈无法感知 Ceph PG 映射”**同构**：Ceph 的既有抽象把可探索的配置空间压成了硬约束，而不是参数。
+- **“替代 Ceph”这条路线在本届停止（降温）**：ATC 2026 [[CacheFS-ATC26]] 用“只读突发分发场景下通用强一致 DFS 不划算”来论证绕开 Ceph；OSDI 2026 没有一篇继续这个方向，反而 [[DeclarativeIO-OSDI26]] 把 Ceph 与 HDFS 并列为“已成熟的 append-only 接口对象”。也就是说 Ceph 在 OSDI 2026 从“被重构的瓶颈”降为“被集成的底座”——**评价标准从“引擎快不快”转成了“接口能不能被上层改”**。
+
+---
+
 ## 关联页面
 
 - **核心论文**：[[SeaStore-ATC26]]、[[CacheFS-ATC26]]
+- **OSDI 2026 相关论文**：[[WiseCode-OSDI26]]、[[DeclarativeIO-OSDI26]]、[[Umap-OSDI26]]、[[DiTing-OSDI26]]、[[Chen-Pretrain-DataPipeline-OSDI26]]
 - **关联系统与组件**：[[RocksDB]]、[[BlueStore]]、[[Crimson]]、[[Seastar]]、[[JuiceFS]]、[[3FS]]
 - **核心概念与硬件**：[[NVMe-FDP]]、[[Consistent-Hashing]]

@@ -40,6 +40,32 @@ updated: 2026-11-30
 
 ---
 
+## 在 OSDI 2026 论文中的角色总览
+
+OSDI 2026 里 RocksDB 的重心发生了一次**外移**：ATC 2026 主要把它当作「被改造的引擎」（FDP 映射、Arena 布局、嵌入式后端），OSDI 2026 则更多把它当作**负载发生器**、**系统成分**与**引擎外部瓶颈的暴露面**（过载控制、内核页回收、文件系统脏页路径）。同一引擎被切成了两套不同的问题。
+
+| 论文 | RocksDB 的角色 | 配置 / 测试床 | 关键量化 | 揭示的张力 |
+|---|---|---|---|---|
+| [[Svalinn-OSDI26\|Svalinn]] | 过载控制应用（$R_{\text{mem}}$ 饱和型负载） | Shenango，45 逻辑核、约 180 GB/s；应用侧改造 1668 LoC | 80/20 混载下 $R_{\text{cpu}}$ goodput **7.62×**（SETUPA）/ **2.65×**（SETUPB）；p99 改善 2.95× / 1.47× | 饱和并发只有 **13–14 个**（合成负载仅 6 个）——管住个位数并发就能回收几十个核 |
+| [[MAC-OSDI26\|MAC]] | CXL 大内存下的尾延迟主负载 | 2.5 TiB 只读、2.0 TiB 50/50 读写；DDR:CXL = 1:2–1:8 | 只读 p99.99 降 **97% / 98%**；50/50 读写 p99.99 降 **52%**；1.8 TiB 库 + 24 GiB DDR + 96 GiB CXL 下元数据达 **5.7 GiB** | 瓶颈不在引擎内部而在 Linux **page descriptor 与 Xarray 遍历**；compaction 期脏页写回本身不受益 |
+| [[Arctic-OSDI26\|Arctic]] | 被替换内部索引的真实系统 | 替换默认无锁并发 skiplist memtable，1 亿 20 B key + 400 B value，关 WAL | 吞吐最高 **1.40×**（Turso 对照仅 1.12×） | 高线程数下收益被其它瓶颈稀释；并发扫描 + 写入的可见性异常未测 |
+| [[DeLFS-OSDI26\|DeLFS]] | 真实应用载荷（写入放大与 LFS 的 WAF 直接耦合） | 1000 万记录 × 4 KB，128 核 | Workload A **1.78×**、F **1.98×**、update-only **2.24–2.54×** | 文件系统脏页路径的锁争用会**外溢到读**，反吃掉引擎侧优化空间 |
+| [[LogDrive-OSDI26\|LogDrive]] | 生产本地库（Conflux 每服务器一个单机库） | 每区域 3 类 Conflux 服务、每分片 3–5 服务器 | — | 定序上移为共享日志后，RocksDB 退化成纯本地物化层 |
+| [[DeclarativeIO-OSDI26\|DeclarativeIO]] | LSM compaction 作为「写新删旧」型维护任务的**原型** | HDFS 原型 10 节点 / 3 TB HDD / 2 GB per TB 缓存比 | 每逻辑字节只读 **0.74 字节**（降 **26%**）；其中 **26% 的 scrub 读是不必要的** | compaction 与 scrub 的 IO 跨团队、跨层，更好的调度器不可协调 |
+| [[Xkernel-OSDI26\|Xkernel]] | 内核常量在线调优的应用 | Toshiba XG3 NVMe + DBbench multiread-random（32 GB、2048 B value、io_uring MultiGet） | `BLK_MAX_REQUEST_COUNT` 32→1：I/O 等待 CPU **−12%**、吞吐 **1.2×**、P50/P75 改善 **1.37× / 1.41×** | 同一常量在 7200-RPM SAS HDD 上要 32→128（读 **7×**、写 **54×**）——「魔法数字」注定一半次优 |
+| [[SBB-OSDI26\|SBB]] | 用户态网络运行时的真实应用负载 | **关闭日志、全内存态** | 同 SLO 下吞吐高 **20%–80%** | 该配置恰好抹掉了 compaction 与 write stall——用 RocksDB 做尾延迟评测时「是否关日志」并未形成共识 |
+
+除上表外，RocksDB 还以更轻的方式出现：[[Ambulance-OSDI26]] 在 Sei 生产 BFT 部署中用它存 payload（§6）；[[DPA-Store-OSDI26]] 只借用 YCSB 的 Zipf 偏斜作为假设来源；[[Espresso-OSDI26]] 拿它做 NUMA 交叉验证（db_bench 下比 `Shrunk` 高 **24.8%**，图 19）；[[BALBOA-OSDI26]]、[[FARLock-OSDI26]]、[[WriteGuards-OSDI26]]、[[ValScope-OSDI26]] 则把它当作「解耦 KV / 引擎侧改动载体 / 另一条测试谱系」的坐标。
+
+### 印证、演进与一次口径反转
+
+- **印证「引擎外部瓶颈」（演进）**：ATC 2026 的 [[SeaStore-ATC26]] 用「彻底移除嵌入式 LSM」解决多核 CPU 瓶颈；OSDI 2026 的 [[DeLFS-OSDI26]] 与 [[MAC-OSDI26]] 证明同一件事的两种外因——**文件系统锁**（1.78×）与**内核元数据遍历**（p99.99 −97%/−98%）可以在完全不碰引擎的前提下再造同量级瓶颈。三者合起来把「RocksDB 慢」重新定义为「RocksDB 所在路径慢」。
+- **从「单机数据结构」到「资源竞争主体」（演进）**：[[Svalinn-OSDI26]] 把 RocksDB 变成显式的 $R_{\text{mem}}$ 消费者：13–14 个并发就吃满 180 GB/s，同时把 CPU 周期浪费在 stall 上，使 CPU 利用率成为**假瓶颈**。这与 ATC 2026 [[HeapLENS-ATC26]] 的 Arena/缓存行工作恰成上下游：HeapLENS 让每次访存更值钱，Svalinn 让每次访存更少浪费。
+- **「RocksDB 负载」的口径分裂（冲突）**：[[SBB-OSDI26]] 自认关日志 + 全内存恰好消掉了 compaction 与 write stall；[[Ambulance-OSDI26]] 只把它当 payload 存储；[[DPA-Store-OSDI26]] 只用它的 YCSB 偏斜。OSDI 2026 里至少存在**四种互不可比的「RocksDB 负载」**。与 [[Scalpel-ATC26]] 的提交粒度回归合看，结论是：RocksDB 作为基准必须携带**版本 + 配置指纹**。
+- **FDP 线索中断（空白）**：本届无一篇 FDP/ZNS 论文——[[Espresso-OSDI26]] 只把 OCSSD/ZNS 当可扩展性反例（16 核 DPU 挂到 **4 块**即饱和），[[DeLFS-OSDI26]] 明言未在 ZNS 上验证。因此 [[FDP-Rocks-ATC26]] 的「按层静态映射 vs 寿命跨度重叠」问题在 OSDI 2026 **既未被复现也未被推翻**。
+
+---
+
 ## 综合洞察与局限归纳
 
 结合 ATC 2026 各研究对 RocksDB 的剖析与改造，可以提炼出当前嵌入式 LSM-Tree 引擎在现代硬件与系统栈中的三类典型张力：
@@ -47,10 +73,12 @@ updated: 2026-11-30
 - **写放大耦合与硬件语义错配**：RocksDB 的通用层级策略围绕空间放大与 ALWA 设计，直接对接 [[NVMe-FDP]] 等物理隔离硬件时会出现严重的寿命错配；只有将 compaction 选靶与物理设备回收单元解耦协同，才能同时压低总写放大（[[FDP-Rocks-ATC26]]）。
 - **共享同步路径与多线程内存局部性瓶颈**：无论作为分布式后端的嵌入式引擎（[[BlueStore]] 中的 WAL 同步与 compaction 抢占，[[SeaStore-ATC26]]）还是单机高并发数据结构（Arena 内部嵌套节点的缓存行对齐与 padding 浪费，[[HeapLENS-ATC26]]），共享状态与细粒度内存布局都会在高速 NVMe 与多核 CPU 上被急剧放大。
 - **性能回归隐蔽且依赖特定负载触发**：RocksDB 代码库演进频繁且配置/工作负载路径复杂，通用基准常遗漏特定输入路径触发的慢化，亟需提交粒度的路径敏感回归检测机制辅助持续集成（[[Scalpel-ATC26]]）。
+- **瓶颈层级在两年间整体上移（跨届综合）**：ATC 2026 的战场在引擎内部（compaction 选靶、Arena 布局、WAL 同步），OSDI 2026 的战场则在引擎**外围四层**——资源准入（[[Svalinn-OSDI26]]）、内核回收元数据（[[MAC-OSDI26]]）、文件系统脏页锁（[[DeLFS-OSDI26]]）、块层常量（[[Xkernel-OSDI26]]）。这意味着单点优化 LSM 引擎的边际收益正在被外围栈稀释；反过来说，**把引擎当负载而不是当对象**，反而是 OSDI 2026 更有效的取证方式。
 
 ---
 
 ## 关联页面
 
 - **核心论文**：[[FDP-Rocks-ATC26]]、[[SeaStore-ATC26]]、[[HeapLENS-ATC26]]、[[Scalpel-ATC26]]、[[AccFS-ATC26]]、[[BigData-Storage-ATC26]]
-- **核心概念与关联系统**：[[LSM-Tree]]、[[NVMe-FDP]]、[[Write-Amplification]]、[[Compaction-Policy]]、[[Data-Placement]]、[[Memory-Layout]]、[[Cache-Locality]]、[[Ceph]]、[[BlueStore]]
+- **OSDI 2026 相关论文**：[[Svalinn-OSDI26]]、[[MAC-OSDI26]]、[[Arctic-OSDI26]]、[[DeLFS-OSDI26]]、[[LogDrive-OSDI26]]、[[DeclarativeIO-OSDI26]]、[[Xkernel-OSDI26]]、[[SBB-OSDI26]]、[[Ambulance-OSDI26]]、[[DPA-Store-OSDI26]]、[[Espresso-OSDI26]]
+- **核心概念与关联系统**：[[LSM-Tree]]、[[NVMe-FDP]]、[[Write-Amplification]]、[[Compaction-Policy]]、[[Data-Placement]]、[[Memory-Layout]]、[[Cache-Locality]]、[[Ceph]]、[[BlueStore]]、[[CXL]]、[[Redis]]

@@ -13,6 +13,8 @@ updated: 2026-11-30
 
 在 **ATC 2026** 的 MicroVM 快照恢复研究中，FaaSnap 既被用作驱动 L0 地址转换预构建的工作集元数据来源，也被作为嵌套虚拟化与远程分离式内存（[[Disaggregated-Memory]]）场景下的关键对比基线。
 
+在 **OSDI 2026** 的 3 篇引用中，FaaSnap 的定位发生了一次性质变化：ATC 2026 把它当作「可复用元数据源 + 可适配基线」（批判集中在机制实现不佳），OSDI 2026 则把它当作**一个应该被放弃的快照边界**——[[Holmes-ProcessSnapshot-OSDI26|Spice]] 直接将「VM 快照 + 工作集预取 + 依赖 page cache」这套组合的代价拆解为三条互锁的结构性问题。
+
 ---
 
 ## ATC 2026 论文中的定位、扩展与对比
@@ -38,6 +40,32 @@ updated: 2026-11-30
 - **独立预取流与高单次缺页延迟**：FaaSnap 独立发起的预取流易受工作集预测误差影响；在 `chameleon` 微观缺页拆解中，FaaSnap 产生 6,290 次缺页，平均单次缺页耗时达 **24.8 µs**，总时间 **251 ms**。Joseph 改以围绕当前缺页地址的向前局部性窗口 $[p, p+W)$ 搭便车预读（结合 SGE/链式 `RDMA_READ` 与 `UFFDIO_MAP` 零拷贝发布），将平均单次缺页压至 **4.5 µs**，总时间降至 **127 ms**（快 **2×**）。
 - **每 VM 页缓存线性膨胀挤压并发密度**：FaaSnap 依赖主机页缓存预取导致内存随并发度急剧增长（64 并发相对单并发增长超 **63×**），在 `chameleon` 上 96 GB 内存仅支撑 **96 个**活跃实例；Joseph 通过按需扩展的 16 MB 本地钉扎帧池与 RNIC 直接 DMA，仅用 47 GB 内存即支撑 **200 个**实例（并发密度为 FaaSnap 的 **2.1×**），内存占用平均节省 **58.5%**（最高 **81.1%**），且在 Azure / Huawei 生产工作负载轨迹下将 P99 尾延迟分别压低 **1.72×** 与 **1.71×**。
 
+## OSDI 2026 论文中的角色总览
+
+| 论文 | 与 FaaSnap 的关系 | 涉及机制 | 关键量化结果 |
+|---|---|---|---|
+| [[Holmes-ProcessSnapshot-OSDI26\|Spice]] | **主要对手与首要基线（`FaaSnap*`，作者按其思路重实现并调到峰值性能）** | VM 快照边界 + 按预测访问顺序重排页 + 依赖 host page cache 预取 | Spice 端到端比 `FaaSnap*` 降 **17%–96%**；相对「热调用」`FaaSnap*` 差 **3.6–1197 ms**、Spice 仅 **0.6–18 ms**；重排使 VMA 数最多放大 **32×**（每 VMA ≈ 300 B 内核内存）；整 VM 边界使活跃内存膨胀 **1.2–3.4×**、**19%–50%** 工作集是可共享的非函数私有页；guest 时钟跳跃引发的 housekeeping storm 最多吃掉 **22%–79%** 响应时间；慢盘下单读 163 µs vs 快盘 58 µs，`FaaSnap*` 因恢复期已有大量 major fault 而延迟**超比例放大** |
+| [[Chai-Serverless-Batch-OSDI26\|Quark]] | 冷启动技术谱系的坐标（仅引用，无量化对比） | 快照恢复 → 自家 `sfork` + SKernel 安全容器 | Quark 以 task 级 fork 把启动从 Spark 的 **6078 ms** 降到 **626.53 ms（−89.7%）**，但明确承认因 Spark 的 monolithic 状态（driver/shuffle 连接、task 级 codegen 与插件加载）「尚未进入 10 ms 级」 |
+| [[SBB-OSDI26\|SBB]] | 背景引用（µs 级系统的调度语境） | — | 无对比；FaaSnap 与 [[Linux]] 调度器同被列为「µs 级系统」的排队论背景 |
+
+### 从「被适配的基线」到「被否定的边界」
+
+ATC 2026 的两篇批判都停留在**机制层**：[[PAVE-ATC26]] 说 FaaSnap 只解决数据就绪、不解决 `EPT02` 转换就绪（数据已就绪时 EPT 处理耗时仍为 150 ms vs 149 ms）；[[Joseph-ATC26]] 说它主机侧预取争用、页缓存随并发线性膨胀。OSDI 2026 的 [[Holmes-ProcessSnapshot-OSDI26|Spice]] 把批判提升到**边界选择**层，并证明三个选择互相锁死、无法局部修复：
+
+1. **为 I/O 效率重排页 ⇒ 恢复时必须段连续映射**：`mmap()` 是段导向的，访问序重排后需要成千上万个不连续的小 `mmap`，VMA 数最多放大 **32×**。
+2. **整 VM 边界 ⇒ 工作集不可共享且内存膨胀**：活跃内存 1.2–3.4×，且 **19%–50%** 的工作集是与他人可共享的非函数私有页；配合同样线性的 page cache 预取，内存随并发急剧增长。
+3. **guest 内核存在 ⇒ 时钟跳跃后 housekeeping storm**：即使把函数进程提到 `SCHED_FIFO`，关键 guest 内核线程仍可抢占并延迟执行最多 **10 ms**，占端到端响应时间的 **22%–79%**。
+
+值得注意的是，这三条恰好是 ATC 2026 两篇论文各自局部修补的那三处：PAVE 补「地址转换就绪」、Joseph 补「远端预取与内存膨胀」。OSDI 2026 的结论因此是一个**演进而非推翻**：这些不是工程缺陷，而是边界代价；正确的做法不是继续优化预取器，而是把快照的**物理存储布局与进程虚拟内存布局解耦**（SHELF 格式 + `spliceVMA` + `reexec()`），并改以 LibOS 对象序列化批量重建元数据。
+
+**印证与反转**：
+
+- **印证 PAVE 的嵌套结论**：PAVE 已证明「数据就绪 ≠ 转换/元数据就绪」（EPT 处理耗时几乎不变）；Holmes 的 guest 干扰结论是同一现象在单层 VM 内的另一种表现——两者共同说明 VM 边界把成本从页加载转移到了内核态活动。
+- **印证 Joseph 的内存结论**：Joseph 测得 64 并发相对单并发内存增长 **>63×**、单机 96 GB 只能支撑 96 实例；Holmes 测得整 VM 边界内存膨胀 1.2–3.4× 且 25 并发仅达理想吞吐的 **76%**。同一缺陷在三个不同评测环境（PAVE 的嵌套 VM、Joseph 的 200G RDMA 远程内存、Holmes 的单机 NVMe）上被独立复现。
+- **反转**：ATC 2026 默认「先预取数据、再建映射」这个顺序是对的、只是不够快；OSDI 2026 判定该顺序本身就是瓶颈——正确顺序是「发起私有工作集连续读的同时批量建 VMA、并预置 PTE」，三者与执行重叠。
+
+**仍然成立的部分**：[[Chai-Serverless-Batch-OSDI26]] 沿用的是「fork 预初始化模板」而非快照品牌化方案，[[SBB-OSDI26]] 仍把它当作 µs 级系统的调度背景——即 FaaSnap 的**工作集预取思想**在函数级 fork/容器生态中仍被间接继承，被否定的是 **VM + page cache + 访问序重排**这一组合。另需保留口径限定：Holmes 的 `FaaSnap*` 是重实现版本，17%–96% 是跨 FunctionBench 十余函数的区间，且 Spice 的元数据侧优势依赖其 Junction LibOS 底座（0.9–7.5 ms 的元数据恢复默认了函数跑在 LibOS 里）。
+
 ---
 
 ## 关联概念与系统
@@ -45,3 +73,4 @@ updated: 2026-11-30
 - **核心技术概念**：[[Snapshot-Restore]]、[[Nested-Virtualization]]、[[EPT]]、[[RDMA]]、[[Disaggregated-Memory]]、[[Kernel-Bypass]]
 - **底层平台与同类基线**：[[Firecracker]]、[[TrEnv]]、[[HyperTurtle]]、[[REAP]]、[[Catalyzer]]
 - **ATC 2026 相关论文**：[[PAVE-ATC26]]、[[Joseph-ATC26]]
+- **OSDI 2026 相关论文**：[[Holmes-ProcessSnapshot-OSDI26]]、[[Chai-Serverless-Batch-OSDI26]]、[[SBB-OSDI26]]

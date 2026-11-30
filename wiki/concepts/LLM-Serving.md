@@ -2,13 +2,15 @@
 type: concept
 title: 大模型推理服务
 aliases: ["LLM Serving", "LLM Inference Serving", "Multi-LoRA Serving"]
-tags: [llm-serving, scheduling, kv-cache, disaggregated-serving, multimodal-llm, speculative-decoding, cold-start, multi-lora-serving, ai-agent-systems]
+tags: [llm-serving, scheduling, kv-cache, disaggregated-serving, multimodal-llm, speculative-decoding, cold-start, multi-lora-serving, multi-model-serving, production-trace, agentic-workflow]
 updated: 2026-11-30
 ---
 
 # 大模型推理服务 (LLM-Serving)
 
 **大模型推理服务（LLM Serving）** 研究如何在严格的首字延迟（TTFT）、生成间隔（TBT / TPOT）与服务等级目标（SLO）约束下，最大化集群与单节点设备的有效吞吐（Goodput）、硬件利用率及服务弹性。从 USENIX ATC 2026 集中涌现的 11 项系统研究来看，大模型推理服务已告别早期单一围绕自回归矩阵乘与连续批处理（Continuous Batching）的优化阶段，演进为贯穿**集群部署拓扑、PD/多租户适配器解耦、前缀与智能体感知调度、多模态与投机执行管线重构、引擎冷启动并行化以及端侧可信资源隔离**的全栈系统工程。
+
+OSDI 2026 的 14 篇服务系统论文把镜头进一步推向**多模型混部、商品化网络、端侧带宽争用与生产可观测性**：[[EcoServe-OSDI26]] 在 10 Gbps 以太网上用 PaDG 同时击败共置与完全分离，[[Prism-OSDI26]] 用 GPU 内存气球把「每模型独占一组 GPU」的低占空比拉回，[[Zhang-SimpleScheduler-OSDI26]] 则用「P-token × BS」一次乘法取代超参调优。它们把 ATC 2026 的若干判断推向更精确的**适用条件**，也直接挑战了两条既有共识：PD 分离的收益边界，以及调度器复杂度的必要性。
 
 ---
 
@@ -24,6 +26,7 @@ updated: 2026-11-30
    - **多模态跨数量级异构性**：[[RPS-Serve-ATC26]] 量化了文本（约 10–$10^4$ tokens，TTFT 0.01–0.1 秒）、图像（$10^3$–$10^4$ tokens，低于 1 秒）与视频（$10^4$–$10^5$ tokens 及以上，1–10 秒）在显存与延迟上的极端分化，以及视觉编码开销的强模型依赖性。
 4. **非 GPU 矩阵乘环节重新成为关键路径瓶颈**：[[FlashCodec-ATC26]] 实证视频解码预处理占 MLLM 推理 TTFT 的 **53.7%–63.6%**，且与共置推理产生 **2.4×–3.1×** 的 SM/带宽干扰；[[IgniteServe-ATC26]] 揭示现代引擎冷启动的 **48.6%–83.7%** 消耗在模型编译（平均占优化阶段 **75.0%**）与 CUDA Graph 捕获（**16.9%**），权重加载已不再是唯一主导；[[BMV-ATC26]] 则指出单体验证式投机解码将 **89.7%–94.5%** 的验证 FLOPs 与 **91.6%–96.3%** 的目标 KV 状态浪费在最终被拒绝的分支上。
 5. **端侧可信执行与操作系统内存管理的对立**：在移动端（[[RS-Infer-ATC26]]），传统 TrustZone 静态预留或 CMA 连续内存分配（8 GB 耗时 **6.44 秒**）严重挤压普通应用并隔离 NPU 算力（CPU 推理慢至 **30.06 秒** vs. NPU **1.94 秒**），使安全推理与移动 OS 内存回收机制（`kswapd`/`lmkd`）难以共存。
+6. **多模型长尾、生产尾延迟与跨域异构**：OSDI 2026 把视角从「单模型高并发」推向「多模型低占空比 + 跨管理域」。[[Prism-OSDI26]] 对 4 份生产轨迹（58 个异构模型、11 天–16 个月）刻画发现：模型占空比常低于 **30%**，任一时刻仅 **23%–50%** 的模型并发活跃且活跃集每小时变化 **54–766 次**；空间共享会让 **50%** 显存被占却闲置，时间共享在突发期抖动。[[StriaTrace-OSDI26]] 在 **2K 实例、1400 万请求/天**的商业对话服务上测得平均 TTFT 3.06 s、TPOT 24.83 ms 均达标，但 **5.34%** 请求击穿 TTFT SLO、**1.18%** token 击穿 TPOT SLO——均值达标掩盖了系统性停顿。[[OpenTela-OSDI26]] 则把 **142 个模型、>1300 万请求**跨 3 个 HPC 子集群服务 22 个月，生产中推理模型前缀复用率 **>90%**，而其放置模拟器不建模前缀缓存与 PD 分离。
 
 ---
 
@@ -33,8 +36,8 @@ updated: 2026-11-30
 
 ### 1. 集群拓扑、分离边界与资源池化
 - **生产部署级实证边界（[[xMaaS-ATC26]]）**：构建「集群—应用—模型」三层遥测剖析框架，揭示接入交换机（ASW）域内硬件同构性制约了跨卡型异构 PD 分离，目前 PD 分离仅覆盖不足 **10%** 的在线 GPU-hours 且高度集中于 **大于 235B 参数**模型与 4/8 卡高端实例；在线服务主力（133.6M GPU-hours）仍采用 PD 混部。
-- **负载自适应 PD 调度与无迁移排空（[[ATP-ATC26]]）**：放弃运行期动态重组 TP 通信域的高额代价，在执行层保留**固定 TP 度的异构实例池**，在调度层实现时间尺度解耦的两级自适应——快路径以平滑池前沿代价（LogSumExp）联合单侧二次 SLO 风险惩罚统一编排 Prefill/Decoding 放置（决策耗时 **94–310 µs**），自动实现短请求入小 TP、长请求入大 TP；慢路径利用长 Prefill（$\ge 8\text{K}$ tokens）构造**前瞻性 Decoding 风险信号**（将 30 秒需求预测相关性从 0.747–0.748 提至 **0.895–0.901**），以双阈值迟滞触发无迁移排空切换角色（P→D 中位 **2.62 秒**，D→P **15.62 秒**），取得 **2.07×** `DistServe` 与 **2.27×** `LoongServe` 的可持续 Goodput。
-- **解耦式多 LoRA 服务池化（[[InfiniLoRA-ATC26]]）**：针对 MoE 多租户适配器显存爆炸，将 LoRA 存储与计算剥离至专用无基座状态的 **LoRA Server**，采用层间交错的混合并行布局 $EP_x\text{--}PP_y$、基于 **IBGDA** 的双端 Push 单边 RDMA 与双层流水线（将激活通信/计算隐藏在耗时更长的 MoE 基座 GEMM 之下），并借助 Hopper `wgmma`/TMA 定制 SGMV/BGMV 算子与 PCIe 5.0 交错按需预取；同时提出基于**立即接纳率（IAR）**的 Poisson-Binomial 容量规划模型，在同预算下将可服务请求率较 `S-LoRA` 提升 **3.05×**、LoRA SLO 达标率提升 **54.0%**。
+- **负载自适应 PD 调度与无迁移排空（[[ATP-ATC26]]）**：放弃运行期重组 TP 通信域，在执行层保留**固定 TP 度的异构实例池**，调度层做两级自适应：快路径以 LogSumExp 池前沿代价 + 单侧二次 SLO 风险惩罚统一编排 P/D 放置（**94–310 µs**），自动实现短请求入小 TP、长请求入大 TP；慢路径利用长 Prefill（$\ge 8\text{K}$ tokens）构造**前瞻风险信号**（30 秒需求预测相关性从 0.747–0.748 提至 **0.895–0.901**），以双阈值迟滞触发无迁移排空（P→D 中位 **2.62 秒**，D→P **15.62 秒**），取得 `DistServe` **2.07×** 与 `LoongServe` **2.27×** 的可持续 Goodput。
+- **解耦式多 LoRA 服务池化（[[InfiniLoRA-ATC26]]）**：将 LoRA 存储与计算剥离至专用无基座状态的 **LoRA Server**，采用层间交错的 $EP_x\text{--}PP_y$ 布局、**IBGDA** 双端 Push 单边 RDMA 与双层流水线（将激活通信隐藏在 MoE 基座 GEMM 之下），并借助 Hopper `wgmma`/TMA 定制 SGMV/BGMV 算子与 PCIe 5.0 交错预取；基于**立即接纳率（IAR）**的 Poisson-Binomial 容量规划在同预算下将请求率较 `S-LoRA` 提升 **3.05×**、LoRA SLO 达标率提升 **54.0%**。
 - **中等规模多模态的逻辑隔离替代物理分离（[[RPS-Serve-ATC26]]）**：针对 4 卡规模下 `2E + 2P/D` 物理分离导致的 **60%–80%** GPU 空闲率陷阱，在单共享池内利用前端轻量准入成本估计（线性回归 + 90 分位回归）与 $k=3$ 聚类将请求动态划分为 **Rocks / Pebbles / Sand**，结合带队列压力的指数老化优先级与 `vLLM` [[Chunked-Prefill]] 边界穿插调度，在维持 **1%–15%** 低空闲率的同时相比 `ModServe` 平均提升 GPU 利用率 **65%**、将平均 TTFT 降低最高 **9.3×**。
 
 ### 2. 批处理、前缀局部性与智能体感知调度
@@ -46,9 +49,27 @@ updated: 2026-11-30
 - **多模态异构视频解码前置加速（[[FlashCodec-ATC26]]）**：以依赖隔离的 **GOP** 替代易触发重复解码与拖尾的静态帧切片作为最小调度单元，将 CPU 线程组与跨卡 NVDEC 抽象为统一动态拉取池；通过能力感知（H.264 长 GOP 优先 CPU、H.265/VP9 长 GOP 优先 NVDEC）、跨卡竞争感知轮询初始化与无停顿跨视频调度消除空隙；并配合三级 NVDEC 参数缓存（Reuse **0.8–1.3 ms** vs. Recreate **43–51 ms**）与 **Lazy mapping（延迟 `cuvidMap`）** 异步管线缓解 GPU SM 竞争。集成至 `vLLM` 后单视频提速最高 **25.7×**，并发 MLLM 场景下 P90/P99 TTFT 降低 **4.9–7.7×**，支撑最高 **7.1×** 更严格的 TTFT SLO。
 - **分阶段投机验证准入（[[BMV-ATC26]]）**：将单体验证拆解为 `S1 (Drafting) → S2 (Pruning) → S3 (Verification)` 三阶段无锁流水线。S2 仅运行目标模型前 $L$ 层（全深度 **60%–66%**），借助离线训练的 **Tuned Lens** 对齐中间层隐状态，通过 **Candidate-Limited Projection（CLP）**（仅投影候选集与 64 词自适应负样本池，速度提升约 **15×** 至 20 µs）及带 one-step patience 的深度分诊与几何宽度预算提前剪枝；存活分支的 KV 状态在 **Prefix DAG** 上以**同构前缀（Isomorphic-Prefix）**零拷贝/双缓冲直接移交 S3 完成精确拒绝采样。系统将辅助开销压至 **1% 以下**、验证 KV 占用降低 **30.9%**，在 `SGLang` 上相对 `EAGLE-3` 再提速 **1.29×–1.31×**（较 HuggingFace AR 最高 **5.80×**），并使 70B 饱和服务吞吐达 **2.62× AR**。
 - **状态感知的冷启动 DAG 并行化（[[IgniteServe-ATC26]]）**：把引擎启动重塑为基于局部可用状态 $S_t$ 条件化的关键路径 DAG 编排问题，结合离线 `sys.setprofile`/AST/NVTX 自动提取真实依赖；利用**数据流元数据**与**结构冗余元数据**解耦子图并实现三级编译产物复用；并通过热点前 99% batch size 预捕获、隐藏在真实请求后的后台异步捕获与成本感知有界填充/子批拆分（$R_{\max}=0.2$、安全裕度 $\gamma=0.9$）消除长尾 CUDA Graph 预热浪费。在 `vLLM V1` 上将全冷态启动平均压缩 **69.3%**（vs. `ServerlessLLM` 降 **65.4%**）、缓存驻留启动压缩 **56%**，突发负载 P99 TTFT 降 **69%**。
+- **KV 搬运的四类税（OSDI 2026）**：[[Strata-OSDI26]] 量化了朴素分层缓存的代价——**74%** 的 prefill 时间阻塞在 KV 传输、吞吐最多掉 **4×**；其 GPU 辅助 I/O（2 block×1024 线程达 **48 GB/s**、prefill 损失 <5%）加缓存感知调度，相对 SGLang-HiCache / vLLM-LMCache / TRT-LLM-HiCache 取得 **3.2× / 2.6× / 1.9×**（70B 为 5× / 5× / 3.75×）。[[ECHO-OSDI26]] 用 graph-friendly 元数据与 top-$p$ + EMA 无损预取消掉「管理税」与「传输税」，相对 SGLang **2.15×**、池紧时 **4.12×**；[[DirectKV-OSDI26]] 用 CPU-memory-aware tiling 把 CPU→GPU 流量从 **33.5 GB 降到 0.4 GB**、显存省 **43%**，但纯 PCIe 上只能算容量扩展。三者与 ATC 的 [[DittoCache-ATC26]]（图内同步税）、[[IgniteServe-ATC26]]（冷启动物化税）合成一张完整的「搬运税表」。
 
 ### 4. 端侧可信与内存受限服务
 - **可回收安全隔离与流水线推理（[[RS-Infer-ATC26]]）**：通过 EL2 Stage-2 页表（`S2PT`）与 SMMU 解耦访问权限与管理权限。`RS-Monitor` 实现页粒度 `RS-Memory`（8 GB 分配较 CMA 快 **11.33 倍**），挂钩 Linux `kswapd`/`lmkd` 支持异步回收（128 MB 仅 **2.89 ms**），为普通世界 NPU 驱动构建专用 `S2PT` 沙箱（切换 **0.21 ms**），并在空闲期经 EL3 哈希冻结关闭 `S2PT`；`RS-Infer Framework` 采用层间分配/加载/解密/计算流水线、工作流感知预取与两阶段按代价回收策略，在 NanoPC-T6 上使无缓存 TTFT 较 TrustZone+CMA+CPU 加速 **7.15 倍**、多模型移动 Agent 延迟加速 **14.15 倍**，同时保留普通应用 **97.2%** 的性能。
+- **移动端内存带宽让路（[[Sereno-OSDI26]]）**：LLM 后台突发使前台 jank 上升 **153%**、峰值性能降 **37.2%–49.6%**，而自身 prefill/decode 吞吐只降 **1.01%/1.64%**——典型优先级反转，根因是移动 SoC UMA 上的 DRAM 带宽争用，且 NPU 在硬件仲裁中已获最高优先级却无治理接口。Sereno 把 draft 子图延迟当作内生争用探针（与 Memory Stall Cycles 的 Pearson **R = 0.86**），并用 PI 控制把推测解码改造为调度原语（draft preemption + selective batching + micro-sleep），jank 降 **58.5%**、吞吐升 **26.4%**。它与 [[RS-Infer-ATC26]] 互补：一个管权限隔离，一个管带宽让路。
+
+### 5. 阶段边界的三次重构（OSDI 2026 主轴）
+ATC 把 PD 分离与共享池的边界钉在「模型规模 + 网络域」，OSDI 2026 给出三种不按实例切角色的替代：
+- **时间（[[EcoServe-OSDI26]]，PaDG）**：同一实例分时扮演 P/D、KV 全程本地，多实例 Prefill 窗口循环错峰。32-GPU L20（10 Gbps 以太网）上 goodput 相对 vLLM / Sarathi / DistServe / Mooncake 为 **1.96× / 1.99× / 2.51× / 2.40×**（§4.2.1）；自述甜区 **30B–130B**，7B/13B 用 NoDG、更大模型或更紧 SLO 用 FuDG（§5 表 5）。**印证了 [[xMaaS-ATC26]] 「小模型不宜分离」并把它精确到 130B 上界，同时以「不搬 KV」否证了 ATC 把跨节点 KV 传输当作可优化项的默认前提。**
+- **并行度（[[Hwang-PipelineServing-OSDI26]]）**：4×A100 PCIe 4.0 上 PP 反超 TP；真实 AzureConv trace 上 TP 仅 **1.9%** SLO 达成率、默认 chunk 的 PP 仅 **1.6%**，而离线搜出的 PP_static 达 **92.5%**（§5.2.5）。**它推翻的是「单节点默认 TP」而非 PD 本身**：并行度应与 P/D 配比一起参与调度。
+- **序列（[[BatchGen-OSDI26]]）**：把序列变成可暂停/迁移的协程，128×H20 上 7 种 P/D 比例差 **3.6×**，而不调比例的 BatchGen 比最优 4:4 快 **2.2×**（§6.4 表 6）。**这是对 PD 分离最直接的冲突**：最小调度单元是序列而非阶段；但它的适用面是离线 BCT，与在线 SLO 服务不同。
+- **节点内（[[Wang-Hybrid-MoE-Serving-OSDI26]]）**：一卡 P、一卡 D、共享 DRAM 权重零拷贝，把分离压到单机双卡；1P+2D 时 TTFT 仍涨 **18%**（§4.5），说明隔离永远是部分的。
+
+### 6. 多模型混部、平台联邦与工作流编排
+- **跨模型显存气球（[[Prism-OSDI26]]）**：kvcached 把内存管理下沉到 runtime 层（2 MB 页、虚拟/物理解耦、权重与 KV 统一管理），配合 KVPR 放置与 Moore-Hodgson 请求仲裁，在 99% SLO 下达 MuxServe++ 的 **2.3×**、静态切分的 **3.5×** 请求量，并在 **10K+ GPU** 生产环境使用（§7.6）。它把 ATC 的 [[xMaaS-ATC26]] 「冷变体显存空转 50%–65%」变成可跨模型挪用的容量池。
+- **联邦化平台（[[OpenTela-OSDI26]]）**：G-Map CRDT + libp2p 覆盖 Slurm，把瞬时分配抽象为持久服务；控制面开销约占总 TTFT **10%**（Ingress 0.33 ms、Lookup <0.1 ms），22 个月服务 142 个模型。
+- **工作流级编排（[[Murakkab-OSDI26]]）**：把 workflow / agent / hardware 三层旋钮放进一个 MILP，相对手调 LangGraph 取得 **2.8× GPU、3.7× 能耗、4.3× 成本**改善。调度单元从「请求」扩展到「工作流」，与 [[MotifAgent-ATC26]] 在运行时层收回控制流形成上下夹击。
+
+### 7. 调度器复杂度之争：一次乘法够不够？
+[[Zhang-SimpleScheduler-OSDI26]] 对 Learned / 模拟器类调度器发起最直接的挑战：评分写成 **P-token × BS**（新 prefill token 数 × decode 批大小），并证明线性组合的权重在实例两两比较中相消，因此**无需超参**；失效条件被推导为「前缀热点」判据 $x/\bar{x} \le |\bar{M}|/|M|$，在四条轨迹的每个采样类上都成立（§5.2）。相对 vLLM 平均 TTFT 降 **92%**、TPOT 降 **24%**，线上灰度 TTFT 降 **39%**、TPOT 降 **51%**（§6.1、§6.3）。
+这与 ATC 的重模型方法论形成鲜明对照：[[ATP-ATC26]] 用 LogSumExp 池前沿 + 二次风险惩罚，[[RPS-Serve-ATC26]] 用 $k=3$ 聚类 + 老化优先级，[[Feather-ATC26]] 用 UCB Bandit，[[MotifAgent-ATC26]] 用 Motif 前瞻。OSDI 侧的中间路线是 Hwang 的「离线线性项 + RLS 在线校准」（MAPE 仅比 LightGBM 高 **0.70** 个百分点，§5.2.6）与 Murakkab 的 MILP。**冲突的真实边界**：LMETRIC 依赖「单模型 × 单 GPU 型 × 同构集群」前提（§7 把异构推给部署者切分），而 [[Prism-OSDI26]] 的轨迹是 58 个异构模型、活跃集每小时变化数百次——「乘法足够」在**集群路由层**成立，在**多模型放置层**不成立。
 
 ---
 
@@ -56,17 +77,27 @@ updated: 2026-11-30
 
 | 系统 / 论文 | 优化层级与部署域 | 核心调度 / 执行抽象 | 关键权衡或主导瓶颈转移 | 核心量化收益 |
 |---|---|---|---|---|
-| **[[xMaaS-ATC26]]** | 生产集群实证（10 万卡云平台） | 集群—应用—模型三层部署级遥测 | ASW 同构建网约束与高显存空转（50%–65%） | 揭示 Top-30 覆盖率 53.4% 与 1:10–10:1 P/D 分化 |
-| **[[ATP-ATC26]]** | 中小规模 PD 分离 + TP 集群 | 固定 TP 异构池 + 快/慢双时间尺度调度 | 以无迁移排空（2.62–15.62 s）换取零 TP 重组开销 | 较 `DistServe` 2.07×、较 `LoongServe` 2.27× Goodput |
-| **[[InfiniLoRA-ATC26]]** | 多租户 MoE 多 LoRA 集群 | 无基座实例 + 专用 $EP_x\text{--}PP_y$ LoRA Server | 用 400 Gb/s IBGDA 激活通信掩盖换取百 GB 缓存池化 | 较 `S-LoRA` 3.05× 请求率、SLO 达标率 +54.0% |
-| **[[RPS-Serve-ATC26]]** | 中等规模 MLLM 共享池（1–4 卡） | `(latency, memory)` 聚类（Rocks/Pebbles/Sand） | 以 Rocks 较高尾 TPOT 换取消除物理分离 60%–80% 闲置 | 较 `ModServe` GPU 利用率 +65%、TTFT 降最高 9.3× |
-| **[[Feather-ATC26]]** | 单机高频前缀共享推理调度 | CHT 增量块哈希（$O(\log W)$）+ UCB Bandit | 牺牲异构批大小与约 100 s 冷启动探索换取 L2 局部性 | 较 `vLLM (FCFS)` 4×（高组数 10×、13B 最高 22×） |
-| **[[KVLite-ATC26]]** | 多智能体推理调度与引擎原语 | 提示词关键头重算 + DAG 波前 + 分层原语 | 引入 <7% 注意力分析开销换取位置无关跨段复用 | TTFT 降 2.1×–3.9×，SLO 吞吐升 2.3×–4.6× |
-| **[[MotifAgent-ATC26]]** | Agent 运行时—`SGLang` 跨层协同 | 正/负向 Motif 状态机 + `sglang_hints` SAS | 以局部护栏边界风险换取确定性推进与前瞻 KV 保留 | Token 降 17.0%–47.9%，高覆盖 P50 延迟降 42.6% |
-| **[[FlashCodec-ATC26]]** | MLLM 前置多媒体解码与引擎集成 | 依赖隔离 GOP 池 + CPU/NVDEC 混合 + Lazy map | 以稀疏采样假设与静态编码路由换取消除解码与 SM 竞争 | `vLLM` P90/P99 TTFT 降 4.9–7.7×，7.1× 更严 SLO |
-| **[[BMV-ATC26]]** | 投机解码验证管线（单卡/多卡） | S1→S2→S3 分阶段准入 + Tuned Lens/CLP + Prefix DAG | 约 2.1 h 离线探针训练与 60%–66% 截断深度下限 | 较 `EAGLE-3` 1.30×，SGLang 70B 2.62× AR 吞吐 |
-| **[[IgniteServe-ATC26]]** | 引擎冷启动与弹性扩缩容（单机多卡） | 状态感知 DAG 编排 + 双元数据编译 + 热点图适配 | 依赖离线图/热点剖析与主机多核并发冗余 | 全冷态降 69.3%、缓存态降 56%、突发 P99 TTFT 降 69% |
-| **[[RS-Infer-ATC26]]** | 移动端可信推理（ARM TrustZone） | EL2 `S2PT`/SMMU 访问与管理解耦 + 层间流水线 | 普通世界 OS 仍可拒绝服务，但无法窃密且保留弹性 | TTFT 较 `Strawman` 快 7.15×，普通应用保 97.2% 性能 |
+| **[[xMaaS-ATC26]]** | 生产集群实证（10 万卡） | 集群—应用—模型三层遥测 | ASW 同构建网与 50%–65% 显存空转 | 揭示 Top-30 覆盖率 53.4% 与 1:10–10:1 P/D 分化 |
+| **[[ATP-ATC26]]** | 中小规模 PD 分离 + TP | 固定 TP 异构池 + 快/慢双时间尺度 | 无迁移排空（2.62–15.62 s）换零 TP 重组 | 较 `DistServe` 2.07×、`LoongServe` 2.27× |
+| **[[InfiniLoRA-ATC26]]** | 多租户 MoE 多 LoRA | 无基座实例 + 专用 $EP_x\text{--}PP_y$ LoRA Server | 400 Gb/s IBGDA 掩盖换百 GB 缓存池化 | 较 `S-LoRA` 3.05× 请求率、SLO +54.0% |
+| **[[RPS-Serve-ATC26]]** | MLLM 共享池（1–4 卡） | `(latency, memory)` 聚类（Rocks/Pebbles/Sand） | 以 Rocks 尾 TPOT 换消除 60%–80% 闲置 | 较 `ModServe` 利用率 +65%、TTFT 降 9.3× |
+| **[[Feather-ATC26]]** | 单机高频前缀共享 | CHT 块哈希（$O(\log W)$）+ UCB Bandit | 约 100 s 探索换 L2 局部性 | 较 `vLLM (FCFS)` 4×（13B 最高 22×） |
+| **[[KVLite-ATC26]]** | 多智能体推理与引擎原语 | 关键头重算 + DAG 波前 + 分层原语 | <7% 注意力分析换位置无关复用 | TTFT 降 2.1×–3.9×，SLO 吞吐升 2.3×–4.6× |
+| **[[MotifAgent-ATC26]]** | Agent 运行时—`SGLang` 协同 | Motif 状态机 + `sglang_hints` SAS | 局部护栏风险换前瞻 KV 保留 | Token 降 17.0%–47.9%，P50 降 42.6% |
+| **[[FlashCodec-ATC26]]** | MLLM 前置解码与引擎集成 | GOP 池 + CPU/NVDEC 混合 + Lazy map | 稀疏采样假设换消除解码/SM 竞争 | P90/P99 TTFT 降 4.9–7.7× |
+| **[[BMV-ATC26]]** | 投机解码验证管线 | S1→S2→S3 + Tuned Lens/CLP + Prefix DAG | 2.1 h 离线训练与 60%–66% 截断深度 | 较 `EAGLE-3` 1.30×，70B 2.62× AR |
+| **[[IgniteServe-ATC26]]** | 引擎冷启动与弹性扩缩 | 状态感知 DAG + 双元数据编译 + 热点图 | 依赖离线剖析与主机多核冗余 | 全冷态降 69.3%、P99 TTFT 降 69% |
+| **[[RS-Infer-ATC26]]** | 移动端可信推理（TrustZone） | EL2 `S2PT`/SMMU 解耦 + 层间流水线 | 保留弹性与 97.2% 普通应用性能 | TTFT 较 `Strawman` 快 7.15× |
+
+**OSDI 2026 的服务栈分层对照：**
+
+| 系统 | 层级 | 核心抽象 | 关键量化 | 与 ATC 结论的关系 |
+|---|---|---|---|---|
+| **[[EcoServe-OSDI26]]** | 集群编排（商品以太网） | PaDG 时间片 + 循环错峰 | 相对 vLLM 1.96×、DistServe 2.51× | 改写分离边界为带宽比 |
+| **[[Hwang-PipelineServing-OSDI26]]** | 节点内并行度 | PP + 动态 chunk + delay scheduling | 真实 trace 上 TP 仅 1.9% 达成率 | 修正「单节点默认 TP」 |
+| **[[BatchGen-OSDI26]]** | 执行模型（离线） | 序列协程 + 主机内存真源 | 不调 P/D 比例仍比最优快 2.2× | 与 PD 分离谱系冲突 |
+| **[[Prism-OSDI26]]** | 多模型显存 | kvcached 气球 + KVPR | 99% SLO 下 2.3× 请求量 | 显存空转变为可挪用容量 |
+| **[[Zhang-SimpleScheduler-OSDI26]]** | 集群路由 | P-token × BS | TTFT 降 92% | 直接挑战重模型调度器 |
 
 ### 1. 「物理分离」vs.「共享池细粒度调度」的规模与资源拐点
 [[xMaaS-ATC26]]、[[RPS-Serve-ATC26]]、[[ATP-ATC26]] 与 [[InfiniLoRA-ATC26]] 共同勾勒了服务解耦（[[Disaggregated-Serving]]）的真实适用边界：
@@ -94,7 +125,11 @@ updated: 2026-11-30
 - **端侧安全原语与数据面切换**：TrustZone CMA 内存分配与软件解密在端侧耗时甚至远超推理计算本身（[[RS-Infer-ATC26]]）。
 
 ### 5. 「离线静态画像/校准」vs.「在线分布自适应」的方法论共性
-除 [[Feather-ATC26]] 采用从零起步、约 100 秒在线收敛的 UCB Bandit 外，其余大多数系统仍高度依赖离线剖析或先验校准：[[ATP-ATC26]] 依赖单卡/多卡延迟曲线 $f_p, f_d$ 与 8K 提示阈值；[[RPS-Serve-ATC26]] 依赖离线单请求画像与 $k=3$ 质心；[[BMV-ATC26]] 依赖 2.1 小时的 Tuned Lens 训练与截断深度 $(L, \Delta)$ 标定；[[IgniteServe-ATC26]] 依赖 `sys.setprofile` 提取 DAG 规范与热点批分布；[[MotifAgent-ATC26]] 依赖离线冻结的 Motif 库；[[KVLite-ATC26]] 依赖模型级 $k_{\min}, k_{\max}, \tau$ 调参；[[InfiniLoRA-ATC26]] 依赖离线估算的适配器流行度与固定 $EP_x\text{--}PP_y$ 拓扑。这种「重离线建模、轻在线微调」的范式在面对突发工作负载漂移时均存在重校准延迟或回退代价。
+除 [[Feather-ATC26]] 采用从零起步、约 100 秒在线收敛的 UCB Bandit 外，其余系统仍高度依赖离线剖析：[[ATP-ATC26]] 的延迟曲线与 8K 阈值、[[RPS-Serve-ATC26]] 的 $k=3$ 质心、[[BMV-ATC26]] 的 Tuned Lens 训练、[[IgniteServe-ATC26]] 的 DAG 规范、[[MotifAgent-ATC26]] 的冻结 Motif 库、[[KVLite-ATC26]] 的模型级调参、[[InfiniLoRA-ATC26]] 的适配器流行度与固定拓扑，均存在重校准延迟。
+
+### 6. 两条被 OSDI 2026 同时下修的共识
+- **PD 分离的收益边界**：ATC 的三段论（大模型、宽节点池、资源失配）被 [[EcoServe-OSDI26]] 的带宽下界（LLaMA-30B 需 **400 Gbps**）、[[Hwang-PipelineServing-OSDI26]] 的「统一服务 + 动态 chunk 仍是务实选择」与 [[BatchGen-OSDI26]] 的 **2.2×** 反例同时压缩；但 [[ECHO-OSDI26]] 仍建议 PD 分离。分歧的真实变量是**KV 生成速率与可用出向带宽之比**，而非模型参数量（详见 [[Disaggregated-Serving]]）。
+- **调度器复杂度**：[[Zhang-SimpleScheduler-OSDI26]] 用一次乘法在四条轨迹上击败 llm-d / Preble / PolyServe（模拟式跨模型迁移时尾延迟差 **75.6% / 79.7%**），但其前提是单模型同构集群；ATC 的 ATP / RPS / MotifAgent 面对的是多约束、多租户、带前缀与 Agent 语义的场景。可操作的分层是：**高频单模型路由用乘法，低频跨模型放置用模型化优化，实例内亚毫秒控制用反馈环**。
 
 ---
 
@@ -103,4 +138,6 @@ updated: 2026-11-30
 1. **多维正交优化叠加后的跨层调度冲突与联合控制**：当前系统多在单点维度上取胜，但生产部署需要同时面对前缀局部性（[[Feather-ATC26]]）、跨段 KV 复用（[[KVLite-ATC26]]）、PD 异构 TP 放置（[[ATP-ATC26]]）、多模态优先级抢占（[[RPS-Serve-ATC26]]）与投机验证反馈控制（[[BMV-ATC26]]）。例如，强行在 Chunk 边界抢占 `Rocks` 会打乱 [[Feather-ATC26]] 维护的批内前缀同质性；忽略前缀亲和的 [[ATP-ATC26]] 放置会削弱 [[MotifAgent-ATC26]] 的本地 Radix-Tree 前瞻收益。亟需建立能够协同建模计算、显存带宽、缓存亲和与 SLO 风险的统一跨层调度抽象。
 2. **输出长度不可知（Long-CoT）与极端动态 P/D 漂移下的无损弹性**：[[ATP-ATC26]] 基于输入长度的前瞻信号在「短提示 + 万字思维链输出」场景下预测相关性会下降，[[RPS-Serve-ATC26]] 亦未对生成长度建模，且 `D→P` 排空仍存在中位 **15.62 秒**的产能空窗；而 [[InfiniLoRA-ATC26]] 与 [[IgniteServe-ATC26]] 目前均未打通跨节点运行期弹性扩缩容与透明容错。如何在不引入高额跨机状态迁移代价的前提下，适应 [[xMaaS-ATC26]] 观测到的 **1:10 至 10:1** P/D 算力漂移，仍是核心难题。
 3. **跨异构硬件生态碎片化与自动内核/算子适配**：[[xMaaS-ATC26]] 揭示 30 种 GPU 卡型上 Top-30 模型组合覆盖率仅 **53.4%**，且 TTFT/TPOT 最佳卡型会跨应用反转；[[FlashCodec-ATC26]] 依赖于特定 CPU 与 NVDEC 代际的静态编解码二分假设；[[RS-Infer-ATC26]] 在商用端侧仍受制于闭源 NPU 驱动与缺失实机内联加解密硬件验证。将系统调度层与自动算子编译/多后端代码生成深度融合，补齐弱势异构硬件的量化与算子短板，是扩大异构算力池实用覆盖率的关键。
-4. **长驻留冷状态消除与高利用率多租户隔离**：针对 [[xMaaS-ATC26]] 指出的 50%–65% 冷变体显存空转与峰值 KV 预留浪费，如何在兼容异构引擎（`vLLM`、`SGLang` 等）与不同量化格式的前提下，结合 [[IgniteServe-ATC26]] 的极速冷启动、[[InfiniLoRA-ATC26]] 的适配器解耦池化以及跨模型动态 KV 显存池实现安全、故障隔离的高密度混部，同时在端侧（[[RS-Infer-ATC26]]）抵御拒绝服务与闭源加速器潜在越权访问，仍是工业界与学术界共同面对的长期挑战。
+4. **长驻留冷状态消除与高利用率多租户隔离**：针对 [[xMaaS-ATC26]] 指出的 50%–65% 冷变体显存空转，如何在兼容异构引擎与量化格式的前提下，结合 [[IgniteServe-ATC26]] 的极速冷启动、[[InfiniLoRA-ATC26]] 的适配器池化、[[Prism-OSDI26]] 的跨模型显存气球与跨模型动态 KV 池实现安全、故障隔离的高密度混部，仍是长期挑战。
+5. **多模型、联邦与工作流三层控制面的统一**：[[Prism-OSDI26]] 的气球、[[OpenTela-OSDI26]] 的 CRDT 与 [[Murakkab-OSDI26]] 的 MILP 分别解决显存、资源获取与工作流配置，但三者决策频率（毫秒 / 分钟 / 小时）与状态视图互不相通；如何避免控制环相互振荡尚无方案。
+6. **调度策略的可证伪性**：[[Zhang-SimpleScheduler-OSDI26]] 的失效判据是少见的可证伪设计；多数系统仍只报平均收益而不报失效边界。为调度器建立「适用条件 + 在线检测 + 降级路径」，比再刷一个 benchmark 更有价值。

@@ -9,7 +9,7 @@ updated: 2026-11-30
 
 # HDFS
 
-**HDFS（Hadoop Distributed File System）** 是经典的主从式开源分布式文件系统，由负责全局命名空间与块映射元数据管理的 **NameNode**，以及承担本地磁盘块持久化与读写服务的 **DataNode** 组成，通常依托多副本（默认 3 副本）或纠删码（如默认 RS(6,3)）提供高可用，并配套基于容量的均衡器（Balancer）与异构介质迁移工具（Mover）。在 USENIX ATC 2026 收录的论文中，尽管 AI 训练与云原生负载已成主流，基于 HDFS 深度定制的超大规模生产存储集群依然承担着海量机器学习与大数据分析核心流量；相关研究分别围绕**混合负载下 HDFS 定制集群与底层磁盘 I/O 的实证剖析**（[[BigData-Storage-ATC26]]）及**面向跨地域推荐模型训练的 HDFS 单本地副本、均衡与分层重构**（[[SOLO-ATC26]]）展开。
+**HDFS（Hadoop Distributed File System）** 是经典的主从式开源分布式文件系统，由负责全局命名空间与块映射元数据管理的 **NameNode**，以及承担本地磁盘块持久化与读写服务的 **DataNode** 组成，通常依托多副本（默认 3 副本）或纠删码（如默认 RS(6,3)）提供高可用，并配套基于容量的均衡器（Balancer）与异构介质迁移工具（Mover）。在 USENIX ATC 2026 收录的论文中，尽管 AI 训练与云原生负载已成主流，基于 HDFS 深度定制的超大规模生产存储集群依然承担着海量机器学习与大数据分析核心流量；相关研究分别围绕**混合负载下 HDFS 定制集群与底层磁盘 I/O 的实证剖析**（[[BigData-Storage-ATC26]]）及**面向跨地域推荐模型训练的 HDFS 单本地副本、均衡与分层重构**（[[SOLO-ATC26]]）展开。OSDI 2026 则从两个新角度切入：一是把 HDFS 当作 **LLM 预训练数据流水线的最底层**，掲开“块粒度与张量粒度错配”（[[Chen-Pretrain-DataPipeline-OSDI26]]）；二是把它当作 **验证“换接口而非换系统”的实验基座**（[[DeclarativeIO-OSDI26]]）。
 
 ---
 
@@ -55,7 +55,27 @@ updated: 2026-11-30
 
 ---
 
+## 在 OSDI 2026 论文中的角色总览
+
+| 论文 | HDFS 的角色 | 规模 / 配置 | 关键量化 |
+|---|---|---|---|
+| [[Chen-Pretrain-DataPipeline-OSDI26\|Chen-Pretrain]] | **生产训练数据流水线的存储底座**（优化对象与“老狗”本体） | ByteDance Seed，4K–20K GPU；从 90 天 **3 万条**训练作业 trace 采样 5 个任务（占全集群 GPU 小时 **70%**） | MM-L 单次评估闭环 **>4 小时**，数据 I/O 占 **56.6%**，其中 **84.8%** 花在 checkpoint merging；需跨 WAN 读约 **2.6 TB**，链路平均被 **208 个**并发任务争抢；HDFS **128 MB 块**粒度带来约 **1.5×** 读放大；MM-L 中 **>60%** 张量小于 16 KB（图 3–5） |
+| [[DeclarativeIO-OSDI26\|DeclarativeIO]] | **append-only 原型基座与基线** | 10 台 SuperMicro 4042G-6RF（64 核、128 GB、3 TB HDD、40 GbE IB）；每盘 10 GB 内存即 **2 GB per TB**；80% 占用（25% 三副本 + 75% RS-3-2-1024k）；4 个维护任务缩 1/8，跑 **81 小时**，配额 **120 MB/s** | 每逻辑字节只读 **0.74 字节**（字节读量 **−26%**）；客户端吞吐 6.36 → **6.82 MB/s**；P50 读延迟 86 vs **167 ms**，P99 832 vs **1181 ms**，最差 4969 vs 6877 ms；48 TB 盘盘时从 **64%** 压到 **34.8%**，从而可部署 **64 TB** 盘（**1.7×**） |
+| [[Umap-OSDI26\|Umap]] | “块粒度语义被放弃”的例证 | POSIX-only 运行时（原型跑 GPFS） | 明确点名 umap **放弃了 HDFS 的短读优化**（以及 GPFS 条带提示、Lustre OST 亲和） |
+| [[RobustRL-OSDI26\|RobustRL]] | checkpoint 持久化后端 | 32 台 × 8×H20（256 GPU），ByteCheckpoint + HDFS | 每 10% 步区间注入一次 trainer 故障（作者自认远高于生产；折算到 256 卡约 117 小时一次） |
+| [[DiTing-OSDI26\|DiTing]] / [[WiseCode-OSDI26\|WiseCode]] | 直写型存储 / 纠删码部署场景的成本对照 | — | 仅谱系对照 |
+
+### 印证、演进与一次直接矛盾
+
+- **跨公司复现了“HDFS 护城河是组织性的”（印证）**：ATC 2026 [[BigData-Storage-ATC26]] 与 OSDI 2026 [[Chen-Pretrain-DataPipeline-OSDI26]] 分属两家公司、两类负载（推荐/分析 vs LLM 预训练），却得出同一结论：HDFS 的不可替代性来自**EB 级存量数据引力与 Spark 清洗生态**，而非技术指标。后者甚至直接以这两条拒绝了 3FS/AIStore（§6 Q3），等于承认本工作证明的是“在不可迁移前提下暴露应用确定性可获高回报”，而不是“HDFS 技术更优”。
+- **瓶颈从“元数据膨胀”迁移到“粒度错配”（演进）**：ATC 2026 的核心痛点是 NameNode 内存与块均衡（长路径 p50 171、目录深度 p50 为 9）；OSDI 2026 的新痛点是 **128 MB 块 × 千计小张量**的粒度错配——按张量粒度发起请求，在 100 ms 级 RTT 链路上串行往返，使 60 Gbps 链路只能跑出“锯齿”状有效吞吐（图 4）。这是一个 ATC 2026 完全没有覆盖的故障模式，且它只能通过“在应用层聚合”而不能通过“把 NameNode 调快”解决。
+- **“冗余度”上出现直接矛盾（冲突）**：ATC 2026 [[SOLO-ATC26]] 把 HDFS 本地副本从 2–3 份压到 **1 份**（冗余比 2.0× → 1.0×），理由是功耗墙下的 GPU 配额；OSDI 2026 [[Chen-Pretrain-DataPipeline-OSDI26]] 却把**预测式复制固化为生产规范**：10k GPU 集群 **64 副本**、20k GPU 集群 **128 副本**（§4.4），因为启动风暴时千万级读请求必须被摊开。两者都是 HDFS 上的真实生产结论，差异在于优化目标一个是**存储成本**、一个是**启动延迟（straggler）**——这提醒读者：“HDFS 副本数”不是一个可以跨论文继承的参数。
+- **HDFS 的块粒度既是成本也是唯一可编程杠杆（张力）**：[[DeclarativeIO-OSDI26]] 证明必须把“块集合”升为接口原型（`BlockSet`）才能拿到 26% 的字节节省；[[Umap-OSDI26]] 则指出 POSIX-only 运行时根本拿不到块级语义提示。两者合一：HDFS 的抽象层要么向**存储侧**开放（声明式），要么向**应用侧**重建（umap），而“在内核与协议内部优化”的空间已经接近用尽。
+
+---
+
 ## 关联页面
 
 - **核心论文**：[[BigData-Storage-ATC26]]、[[SOLO-ATC26]]
+- **OSDI 2026 相关论文**：[[Chen-Pretrain-DataPipeline-OSDI26]]、[[DeclarativeIO-OSDI26]]、[[Umap-OSDI26]]、[[RobustRL-OSDI26]]、[[DiTing-OSDI26]]
 - **相关系统与组件**：[[BigData-Storage]]、[[ext4]]、[[Tectonic]]、[[Colossus]]

@@ -11,7 +11,7 @@ updated: 2026-11-30
 
 **ext4**（Fourth Extended Filesystem）是 [[Linux]] 内核长期主流的通用日志型本地文件系统，采用基于 extent 的空间管理、多块分配器（multiblock allocator）、`htree` 哈希 B 树目录索引以及 `jbd2` 日志子系统（支持 `data=ordered` 等一致性模式），并通过格式化（`mke2fs`）、挂载（`mount`/`tune2fs`）与 `sysfs` 接口向外部暴露大量性能与可靠性配置参数。
 
-在 **ATC 2026** 收录的系统论文中，ext4 既作为大规模生产集群与策略审计中的**实证诊断靶标**（暴露高利用率 CMR HDD 碎片化、保守预取及跨子系统回写冲突），也作为面向内存受限云与 AI 基础设施改造的**宿主文件系统与性能基线**。
+在 **ATC 2026** 收录的系统论文中，ext4 既作为大规模生产集群与策略审计中的**实证诊断靶标**（暴露高利用率 CMR HDD 碎片化、保守预取及跨子系统回写冲突），也作为面向内存受限云与 AI 基础设施改造的**宿主文件系统与性能基线**。到 **OSDI 2026**，它的角色进一步退化为纯对比参照：已经没人“改 ext4”，而是拿它当**三个不同坐标系的尺子**——吞吐下限、CPU 效率上限、“内核免费品”的保有者。
 
 ---
 
@@ -53,7 +53,28 @@ updated: 2026-11-30
 
 ---
 
+## 在 OSDI 2026 论文中的角色总览
+
+| 论文 | ext4 的角色 | 配置 | 关键量化 |
+|---|---|---|---|
+| [[Oxbow-OSDI26\|Oxbow]] | **内核文件系统路线的基线 + CPU 效率标杆** | Ext4 开 data journaling、**39 GB** 大日志、关 lazy init；双路 Xeon Gold 5218 @2.30 GHz、3.2 TB PM1735 NVMe | 写吞吐被 Oxbow 超到 **4.8×**（append/seq/random 分别 2.7–4.6× / 1.4–4.5× / 1.3–4.8×）；但 Oxbow 顺序读反而比 Ext4 **低 0.2–24%**，readahead 窗口从 32 页调到 128 页后才全面反超；随机读 Oxbow 低 **5.5×**；主机 CPU Ext4 只 **2.9 核**，µFS 要 **7.6 核**、Oxbow **5.4 核**（图 11） |
+| [[Oxbow-OSDI26\|Oxbow]]（架构三角） | “功能完整但成 CPU 瓶颈”的代表 | Varmail 负载 | µFS 吞吐是 Ext4 的 **2.4×**，但 CPU 周期消耗 **3.4×**，其中 **>50%** 花在文件系统层（图 2） |
+| [[DeLFS-OSDI26\|DeLFS]] | “集中式元数据 + 全局锁”传统日志路线的代表 | Linux 6.6.8 / F2FS 基座，128 核 | 未与 ext4 直接对比（对手是 F2FS/MAX/ScaleLFS/F2FSJ）；但指出了这类路线共有的瓶颈链（walriteback → curseg_mutex → io_rwsem → sentry/seglist/nat/cmd 锁） |
+| [[Espresso-OSDI26\|Espresso]] | 真实应用负载（filebench） | 双路 Xeon 8562Y+ 的 NUMA 仿真 | ext4 + filebench 下 `Espresso` 比 `Shrunk` 高 **24.8%**（图 19） |
+| [[TimelockDrive-OSDI26\|TimelockDrive]] | 上层兼容性载体（VS 块设备向上暴露 ext4 可挂载的逻辑地址空间） | BDUS 框架下的块设备驱动 | ext4 成为“存储内安全机制不破坏上层语义”的证明手段 |
+| [[Umap-OSDI26\|Umap]] / [[vBOIDs-OSDI26\|vBOIDs]] | 本地 LFS 对照 / 测试床 | — | 未直接测量 |
+
+### 印证、退化与一条被忽略的“内核免费品”
+
+- **两个不同维度上复现了同一个“ext4 是瓶颈”（印证）**：ATC 2026 [[BigData-Storage-ATC26]] 从 **I/O 策略**维度指出 `read_ahead_kb=128` 过于保守、利用率超 85% 后虚拟磁头非线性坍塌；OSDI 2026 [[Oxbow-OSDI26]] 从 **CPU 维度**补上另一半：Ext4 在吞吐上垫底，却在 CPU 占用上最低（**2.9 核 vs µFS 7.6 核**）。两者合起来解释了为什么 ext4 能在数据中心活二十年：它“用最少的 CPU 做最慢的匀速工作”。
+- **处理方式从“调参/换索引”退化为“换架构”（演进）**：ATC 2026 仍相信可改造（[[Qin-OS-Policies-ATC26]] 把 63 项 FS 策略中的 **51 项**归为格式化/挂载/sysfs 三层静态配置并主张外提；[[SplineFS-ATC26]] 只换 `htree` 就拿到元数据空间 **19.7×** 下降）；OSDI 2026 直接放弃：[[Oxbow-OSDI26]] 把 journaling 下推到 CSD、[[DeLFS-OSDI26]] 按核域去中心化整条 LFS 路径。ext4 从“被改造对象”变成“只能当基线”。
+- **一条被忽略的“内核免费品”（张力）**：Oxbow 消融中 `no-bg-jnl`（走后台日志路径）仍优于 Ext4，说明 `jbd2` 前台提交是硬天花板；但 Oxbow 的顺序读**始终比 Ext4 低 0.2–24%**，直到把 readahead 窗口从 32 页调到 128 页才全面反超，而 `sendfile` 零拷贝也只做到 **3.3× vs Ext4 的 3.6×**。这与 ATC 2026 指出的“**45%–62% 的读可在 LBA 空间合并为 >128 KiB**”形成跨届互补：**ext4 的顺序读优势本就来自内核预读，而预读窗口正是 ATC 2026 点名错配的那个参数**。所以“跳出内核”在写路径上大幅胜出，在读路径上却要把内核已有的两个免费品（readahead、page cache）重新买一遍。
+- **`htree` 被两届独立判死刑（印证）**：ATC 2026 [[SplineFS-ATC26]] 指出 2 M 条目目录的 ext4 目录块高达 **1.8 GB**；OSDI 2026 [[Oxbow-OSDI26]] 给出对应结果：`stat`/`statall` 比 Ext4 快 **57×/30×**（附录 B）。两份结果跨度一年、手段完全不同（换索引 vs 换架构），结论却相同：**htree 的元数据足迹是 ext4 除数据路径之外的第二结构性弱点**。
+
+---
+
 ## 关联页面
 
 - **ATC 2026 相关论文**：[[BigData-Storage-ATC26]]、[[Qin-OS-Policies-ATC26]]、[[SplineFS-ATC26]]
+- **OSDI 2026 相关论文**：[[Oxbow-OSDI26]]、[[DeLFS-OSDI26]]、[[Espresso-OSDI26]]、[[TimelockDrive-OSDI26]]、[[Umap-OSDI26]]、[[vBOIDs-OSDI26]]
 - **核心概念与关联系统**：[[Linux]]、[[BigData-Storage]]、[[HDFS]]、[[Memory-Management]]、[[OS-Policy-Mechanism-Separation]]、[[Learned-OS-Policies]]、[[Extent-Allocation-and-Fragmentation]]、[[Storage-Caching-and-Readahead]]、[[RadixSpline]]

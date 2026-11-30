@@ -11,6 +11,8 @@ updated: 2026-11-30
 
 **Mooncake** 是面向大语言模型推理的以 [[KV-Cache]] 为中心（KV-centric）的分布式存储与跨节点传输系统，同时确立了经典的 $xPyD$ Prefill–Decode（PD）分离式推理架构，并开源了代表性的生产级 Agent 与 Conversation 推理轨迹数据集。在当前 Wiki 收录的 ATC 2026 论文谱系中，Mooncake 既作为底层跨后端 RDMA KV 状态迁移引擎被直接集成，也常作为「数据向计算移动（data-to-computation）」分布式 KV 缓存池及 PD 分离架构的代表性对比基线与研究语境参照。
 
+在 **OSDI 2026** 的 8 篇论文页（共 9 处引用）中，Mooncake 发生了一次角色裂变：它从 ATC 2026 时期「被集成的 RDMA 迁移层」变成**一个必须被论证适用域的范式**（[[EcoServe-OSDI26|EcoServe]] 的直接反题是「根本不搬 KV」），同时又以**基础设施**的身份被直接复用（[[Seer-OSDI26|Seer]] 在它之上搭全局 KV 池，[[RollArt-OSDI26|RollArt]] 把它当作跨集群权重中转 store），还承担了方法学抵押物（[[Strata-OSDI26|Strata]] 用它的 agent trace 量化 delay hit，[[OpenTela-OSDI26|OpenTela]] 沿用它的 16-token 哈希分桶）。
+
 ---
 
 ## 系统定位与核心能力
@@ -42,7 +44,39 @@ updated: 2026-11-30
 
 ---
 
+## OSDI 2026 论文中的角色总览
+
+| 论文 | 与 Mooncake 的关系 | 涉及形态 | 核心发现与量化结果 |
+| :--- | :--- | :--- | :--- |
+| [[EcoServe-OSDI26\|EcoServe]] | **FuDG 代表基线（反题）** | 跨节点 $xPyD$ + 集中式 KV 池；为缓解其带宽限制被迫**每节点只部署一实例**（L20 上共 8 实例） | L20 以太网 32 卡上吞吐超 Mooncake **2.40×**、P90 goodput **3.41×**；H100 IB 上仅 **1.24×**，且 Mooncake 在 CodeLlama2-34B 上「性能相当甚至反超」；作者仍观察到其 Prefill 实例间歇停顿、传输 buffer 迅速耗尽 |
+| [[Strata-OSDI26\|Strata]] | **谱系上游 + 量化证据来源** | 跨节点 KV 池与集中式调度（MemServe 同族） | 引用 Mooncake agent tool trace：**38% 的请求**与另一请求共享至少 **6k token** 前缀且在 **1 秒**窗口内到达（delay hit 的量化依据）；Strata 本身只在单计算实例内做分层，不依赖跨节点池 |
+| [[BatchGen-OSDI26\|BatchGen]] | **被判定「只放宽绑定粒度」的一类** | DistServe / Splitwise / Mooncake / MegaScale-Infer | BatchGen 在**不调任何 P/D 比例**下比最优比例（4:4）还快 **2.2×**；而 PD 分离自身的性能跨 7 种比例相差 **3.6×**（38.6 → 137.9 分钟） |
+| [[Seer-OSDI26\|Seer]] | **直接构建其上的全局 KV 池基底** | Mooncake 式 DRAM + SSD 分层、RDMA 传输的跨推理节点池 | chunk 级重调度会使 KV 全部重算，因此必须在 Mooncake 之上搭池；池占用预算不超过一半；池打满即退化为重 prefill（作者自述的最脆弱耦合点） |
+| [[RollArt-OSDI26\|RollArt]] | **全新用法：跨集群权重中转 store** | Mooncake 0.3.7，按 **1 GB** 分桶推入 CPU 侧 store | 跨集群只需单向写一次，拉取走集群内高带宽链路；隐藏 **67–78%** 拉取开销，暴露开销 38.6–157.0 s → ≤**9.6 s**（32B），端到端 1.10–1.16× |
+| [[OpenTela-OSDI26\|OpenTela]] | **方法学参照** | 16-token 哈希分桶的前缀共享分析 | 用于 HPC 联邦平台的 KV 复用统计，发现推理模型类负载前缀复用率 **>90%** |
+| [[UEP-OSDI26\|UEP]] | 生态同系（Mooncake-EP） | — | 被列为 EP 通信与大模型部署的同一谱系 |
+| [[Kairox-OSDI26\|Kairox]] | **适用域反例** | vLLM / Mooncake 均假设基座模型全量驻留 GPU | 消费级单机、神经元级 offload 场景下两套假设直接失效，故不作为对比对象 |
+
+### 从「被集成的传输层」到「被对比的范式」
+
+ATC 2026 对 Mooncake 的使用是**内向**的：[[Chorus-ATC26]] 直接把它当 RDMA 迁移引擎，[[Axon-ATC26]] 批判其全量聚合，[[ATP-ATC26]] 采其轨迹。OSDI 2026 则把问题推到范式层——[[EcoServe-OSDI26]] 给出的是完整反题（用时间维度上的角色切换完全消除 KV 传输），且附带了一条可直接复用的**带宽判据**：LLaMA-30B 在 8×A800 上做 Prefill 时 KV cache 生成速率就需 **39 GB/s** 出向，即至少 **400 Gbps** 网络才勉强满足（表 3），而这还是忽略 block 细粒度与拓扑复杂度的**理论下界**。
+
+这恰好补上了 ATC 2026 遗留的空白：[[xMaaS-ATC26]] 用生产追踪说明「类似 PD 分离的部署集中于 >235B 模型与 4/8 卡高端同构交换域、占在线负载不足 10%」，但那是统计事实；OSDI 2026 把它变成**可推导的物理约束**——同一套 Mooncake 在 10–25 Gbps 以太网集群输给 PaDG **3.41×**，在 8×400 Gbps IB + NVLink 上只输 **1.24×**，并在 GQA（KV/compute 比更低）的 CodeLlama2-34B 上反超。两届会议的结论因此是**互相印证而非冲突**：Mooncake 的适用域由「KV 生成速率 ÷ 互联带宽」与「KV-to-compute 比」两个量共同封定。
+
+### 角色横向扩张：从 KV 池到通用分布式对象 store
+
+[[RollArt-OSDI26]] 把 Mooncake 0.3.7 用作**跨集群权重中转**的 CPU 侧 store（1 GB 分桶、单向写一次、推理 worker 按需异步拉取），隐藏 **67–78%** 的拉取开销。这是 ATC 2026 完全未出现的用法，且它反向松绑了 [[Axon-ATC26]] 的批判：Axon 指 Mooncake 需把远端 KV 全量聚合到单实例（LLaMA-7B BF16、33.5K 上下文需搬 **17.6 GB**），而权重是只读、可广播、无需按请求聚合的对象，因此「数据向计算移动」在这里恰好是最优解。同理，[[Seer-OSDI26]] 在它之上搭全局 KV 池，用「请求完成即释放 KV」而非 LRU，把 chunk 级重调度近似变成无状态操作——它同时也复现了 Axon 结论的镜像版本：**只要请求本身没有单请求延迟约束（RL rollout），池化收益就成立**。
+
+### 未被解决的三处张力
+
+- **测量口径的不对称**：EcoServe 为「缓解 Mooncake 带宽限制」而每节点只部署一实例（L20 上共 8 实例），这本身削弱了 Mooncake 的负载均衡能力；作者也注明其 prototype「仍在活跃开发」。因此 3.41× 不宜直接解读为范式优劣，而应读作「带宽不足时的上限」。
+- **分层代价被计为免费**：Mooncake 把压力从 HBM 转移到网络与 DRAM。Seer 的每节点 **2 TB DRAM + 4 TB NVMe**、[[Strata-OSDI26]] 的 **1 TB pinned DRAM**、[[DirectKV-OSDI26]] 的不可换出 pinned host 内存，构成同一族未被计价的资源假设；[[ECHO-OSDI26]] 与 [[Strata-OSDI26]] 则分别证明 host 侧池 1.8M token（≈1000 GB）与 pin 住全部上下文在真实部署中已是常态上限。
+- **语义前提被挑战**：[[Kairox-OSDI26]] 指出「基座模型全量驻留 GPU」是 vLLM/Mooncake 系的共同前提，在消费级与本地部署下直接失效。OSDI 2026 因此把 Mooncake 的适用域压缩为三个同时成立的条件：**集群内、基座常驻、有高速网络**。
+
+---
+
 ## 关联页面
 
 - 核心论文：[[Chorus-ATC26]]、[[Axon-ATC26]]、[[ATP-ATC26]]、[[CacheFS-ATC26]]
+- OSDI 2026 相关：[[EcoServe-OSDI26]]、[[Strata-OSDI26]]、[[Seer-OSDI26]]、[[RollArt-OSDI26]]、[[BatchGen-OSDI26]]、[[UEP-OSDI26]]
 - 相关概念：[[Disaggregated-Serving]]、[[KV-Cache]]、[[LLM-Serving]]、[[Model-Parallelism]]、[[RDMA]]、[[AI-Agent-Systems]]

@@ -8,7 +8,7 @@ updated: 2026-11-30
 
 # 可编程数据平面 (Programmable-Data-Plane)
 
-可编程数据平面（Programmable Data Plane）以基于 PISA（Protocol-Independent Switch Architecture）/ RMT（Reconfigurable Match Tables）架构的可编程交换机 ASIC（如 Intel Tofino / Tofino2）为核心载体，允许网络开发者通过 P4 等领域特定语言自定义报文解析器、匹配-动作表（Match-Action Table, MAT）与有状态寄存器逻辑，从而在数百 Gbps 至 Tbps 线速下执行测量、负载均衡与网内计算（[[In-Network-Computing]]）。
+可编程数据平面（Programmable Data Plane）以基于 PISA（Protocol-Independent Switch Architecture）/ RMT（Reconfigurable Match Tables）架构的可编程交换机 ASIC（如 Intel Tofino / Tofino2）为核心载体，允许网络开发者通过 P4 等领域特定语言自定义报文解析器、匹配-动作表（Match-Action Table, MAT）与有状态寄存器逻辑，从而在数百 Gbps 至 Tbps 线速下执行测量、负载均衡与网内计算（[[In-Network-Computing]]）。ATC 2026 把「可编程」严格锚定在 Tofino 的 RMT 流水线上；OSDI 2026 出现明显的**载体扩张**：同一套 match-action 思想被移植到 SmartNIC 的 RISC-V 核（[[DPA-Store-OSDI26]]）、CXL 内存控制器（[[NEMO-OSDI26]]）、可编程 FPGA 网卡（[[BALBOA-OSDI26]]）与内核 eBPF（[[PeeR-OSDI26]]、[[vBPF-OSDI26]]），且每一处都重现了「有限片上状态 + 无浮点 + 单次访存预算」这组原始约束。
 
 ## 1. 问题空间与 RMT/PISA 硬件约束
 
@@ -49,6 +49,23 @@ updated: 2026-11-30
 
 ---
 
+### 2.5 OSDI 2026：可编程性外溢到 DPU 核、内存控制器与内核
+
+ATC 2026 的五篇工作都在回答「如何在 12/20 级流水线里塞下更多状态与算子」；OSDI 2026 不再加长流水线，而是**换载体**：
+
+| 系统 | 可编程载体与接口 | 重现了哪条 RMT 约束 | 关键机制 | 量化边界 |
+|---|---|---|---|---|
+| [[DPA-Store-OSDI26]] | BlueField-3 **DPA**：16×16 线程（**189** 可用）、1.8 GHz，C 程序 + 硬件 packet matching | 无浮点（全定点 + 128 位中间量）：「单次访存预算」→ 每节点至多 **2** 条卡内 line / **3** 条 DMA line | 索引树全驻卡上 + 主机侧 RCU 缝合 + Bloom 热缓存 | GET **33 MOPS**、DPA 访存 **465 ns**；INSERT 仅 **1.7 MOPS**（host→DPA **120 MB/s**） |
+| [[BALBOA-OSDI26]] | Alveo U55C FPGA + Vitis HLS，**512-bit AXI-Stream @ 250 MHz** | 与交换机同源的「流式、定长、逐 beat」，但状态表改双端口 BRAM 解耦 RX/TX | 解耦状态架构 + 三流接口 + 两类协议增强槽 | 100G 与 ConnectX-5/7 互操作；AES-CTR 与 ML-DPI 各仅 **44 ns**，被流水线完全掩盖 |
+| [[NEMO-OSDI26]] | **CXL 内存控制器**内旁路流水线，接口直接借 RMT/P4 的 match→update→notify | 单次、单地址更新（等价「单 stage 单次寄存器访问」）+ **8192** 项转译表 | OS 用 bitmask/shift 定义区域粒度；跨 MC 按结合律归约 | 每流水线约 **150 KiB**、占 FPGA **4.4% M20K**；热集收敛 **67 s vs 324 s**，CPU 0.89% |
+| [[PeeR-OSDI26]] | 内核 **eBPF + sched_ext**：JIT 在 helper 点插预算检查 | 「不可回访前序状态」→「不可在任意点打断」，抢占点限于验证器证明干净的边界 | 协作式抢占 + continuation + 指针/RCU 重定位 | 抢占-恢复 **247 ns**；GET p99 降 **19.8×**；常驻 1–2 周期/helper |
+| [[vBPF-OSDI26]] | 内核 eBPF **晚绑定**：物理 hook 降格为 interposition point | 「单应用独占流水线」→「多租户共享 hook」 | 命名空间 + 两阶段 Sniffer 归因 + 每 hook 单 Dispatcher | 共置税 syscall **4.81%**；160 个 kprobe 程序下相对原生 eBPF **54×** |
+
+- **同一组稀缺资源换了计量单位**：交换机稀缺 stage 与 SRAM（生产残余不足 1%–5%），DPA 稀缺**每节点 cache line 数**与 465 ns 访存延迟——于是学习索引（PLA + 连续窗口扫描）取代 B⁺-树成为必然（[[DPA-Store-OSDI26]] §2.2）；内存控制器稀缺转译表项与计数器位宽（$T_{sweep} \propto M\tau/|SRAM|$，[[NEMO-OSDI26]] §6.1）。**可编程数据平面的工程内核其实是同一件事：把有限状态按访问概率重新分配到可编程的最小单元里。**
+- **新瓶颈是「状态供给带宽」，新代价是「语义」**：交换机方案的状态由数据包驱动更新、无 provisioning 成本；DPA-Store 却要从主机推 192 MB 索引树上卡，host→DPA 只有 **120 MB/s**（装载 1,643 ms，FlexIO 反向推流同样差，证明是硬件路径）——**在网计算的收益上限由「状态灌进数据面的速度」决定，而非数据面算力**。同时 [[PeeR-OSDI26]] 让 eBPF 调用之间可交错（既有程序须自行加锁，§6）、[[vBPF-OSDI26]] 的隔离依赖「helper 调用是唯一写入点」这一强假设（§8）：ATC 2026 的冲突全是资源冲突，OSDI 2026 开始出现**语义冲突**。
+
+---
+
 ## 3. 跨论文对比、演化与权衡
 
 ### 3.1 五篇 ATC 2026 研究横向对比
@@ -78,6 +95,11 @@ updated: 2026-11-30
 4. **静态编译优化 vs. 运行时敏捷重配置的时间尺度张力**：
    - 现代可编程交换机依赖复杂的静态后端编译来排布 PHV、TCAM 与 MAT 依赖。[[Resi-DINC-ATC26]] 将智能决策时间压至 **26–44 ms**，但整个闭环恢复仍存在 **11–13 s** 的硬性底线——绝大部分耗时卡在全量 P4 重编译与通过 Stratum 重载 ASIC 流水线上。数据平面规划的“毫秒化”与编译下发面的“十秒化”之间仍存在两个数量级的鸿沟。
 
+### 3.3 OSDI 2026 补正的两条判断
+
+1. **「专用 ASIC 的固定功能不可绕」被证伪，但只在很窄的功能子集上成立**。[[BALBOA-OSDI26]] 用 HLS 在 FPGA 上同时拿到 100G 线速、严格互操作与数据通路可扩展，说明 ATC 2026 反复引用的「没有浮点/没有循环」并非物理极限，而是**RMT 为确定性转发付出的架构代价**；目标从「每包纳秒级」放宽到「每 beat 数十纳秒」后算子预算立刻宽裕。但它只做 RC + 单边动词——**可编程性的边界最终由协议语义而非硬件资源决定**。
+2. **「多应用共存」在别的载体上同名重现**。ATC 2026 用 [[Medivh-ATC26]]（稀疏 sketchlet 挤入 5% 残余）与 [[Resi-DINC-ATC26]]（跨交换机切片）解决交换机侧共存；vBPF 在内核侧用命名空间 + 晚绑定解决同一问题；[[DPA-Store-OSDI26]] 把 189 个线程硬切成 **176 traverser + 4 stitcher**（混用使 INSERT 掉 **14%**，因硬件调度器优先处理 NIC doorbell）。**共存调度的形式一致：把互斥功能分到物理不相交的资源上。**
+
 ---
 
 ## 4. 开放挑战
@@ -85,4 +107,6 @@ updated: 2026-11-30
 1. **有状态数据平面迁移的状态连续性缺失**：[[Resi-DINC-ATC26]] 在跨交换机迁移应用时仅重下发静态配置表项，无法在交换机间实时迁移或同步由数据包驱动更新的寄存器可变状态；类似地，[[Medivh-ATC26]] 在广域网异步链路时延（10–50 ms）下的跨节点窗口边界精确对齐，以及 [[UniSketch-ATC26]] 从单交换机向全网多点协同聚合的扩展，均仍是未决问题。
 2. **打破十秒级 P4 重编译墙**：对于微秒至亚毫秒级的链路保护倒换或剧烈微突发，11–13 s 的重编译重载路径依然过长（[[Resi-DINC-ATC26]]）。未来需要探索预编译备用流水线、增量局部 MAT 热补丁或无中断数据平面热切换机制。
 3. **非偏斜/对抗流量与高频震荡下的退化边界**：依赖数据分布假设的机制在边界条件下仍会退化——例如 [[Medivh-ATC26]] 在非偏斜或高密度突发下上送控制面的碰撞条目会显著攀升（CAIDA 100 K 窗口下已记录 **62,229** 条）；[[LifeSketch-ATC26]] 的阈值再生机制在短于超时期 $T$ 的高频峰谷震荡中可能长期无法晋升；[[UniSketch-ATC26]] 的线性近似在高度倾斜哈希冲突下会放大替换误差；[[CAVER-ATC26]] 在同步冷启动或极稀疏 ACK 下仍需短暂回退 ECMP，且不主动重路由已在途的大流。
-4. **细粒度可观测性与多任务硬隔离**：[[Resi-DINC-ATC26]] 当前仅以 500 ms 周期采样单锚点字节计数来监测吞吐级 SLA，尚未覆盖包级时延、抖动等细粒度指标；而在高度紧张的单机多租户环境中，如何为并发遥测与核心转发建立严格且可预测的硬件资源隔离与跨代硬件（Tofino1/Tofino2/新代可编程 ASIC）自动缩放抽象，仍需进一步研究。
+4. **状态供给带宽**：[[DPA-Store-OSDI26]] 暴露的 **120 MB/s** host→DPA 写路径、[[NEMO-OSDI26]] 中 1 TiB 内存层需约 **90 MiB** SRAM 才能维持 500 ms 级时效，都说明瓶颈已转移到**控制面如何持续供给状态**；尚无工作给出 provisioning 带宽、状态规模与查询时效的联合设计空间。
+5. **可编程载体的语义与安全契约**：[[PeeR-OSDI26]] 把抢占点绑在 helper 边界却不检查 hook 兼容性，[[vBPF-OSDI26]] 的隔离依赖人工 `vbpf_safe` 标注且无对抗性评估，[[DPA-Store-OSDI26]] 直接放弃 TCP 与 exactly-once。ATC 2026 批判的是「资源够不够」，此后必须回答「**换了载体之后哪些语义还成立**」。
+6. **细粒度可观测性与多任务硬隔离**：[[Resi-DINC-ATC26]] 当前仅以 500 ms 周期采样单锚点字节计数来监测吞吐级 SLA，尚未覆盖包级时延、抖动等细粒度指标；而在高度紧张的单机多租户环境中，如何为并发遥测与核心转发建立严格且可预测的硬件资源隔离与跨代硬件（Tofino1/Tofino2/新代可编程 ASIC）自动缩放抽象，仍需进一步研究。

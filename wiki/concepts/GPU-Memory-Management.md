@@ -10,17 +10,19 @@ updated: 2026-11-30
 
 **GPU 显存管理与共享（GPU Memory Management & Sharing）**涵盖围绕 GPU 高带宽显存（HBM）的虚拟化映射、跨存储层级卸载与重算调度、多租户物理页复用与去重、并发容错状态追踪，以及空间共享（Spatial Sharing）下的算力、频点与异构硬件单元协同治理。
 
-随着大模型向百万级长上下文训练、高性价比消费级多卡微调、多模型混部 Serverless 推理、机密 GPU 计算（Confidential Computing）与多模态视频服务演进，传统的**应用层孤立 `cudaMalloc` 静态预留、粗粒度整层卸载以及硬件默认独占调度**已全面触及瓶颈。来自 ATC 2026 的六篇系统工作——[[HeadFlow-ATC26]]、[[gKSM-ATC26]]、[[FLASH-ATC26]]、[[RoundPipe-ATC26]]、[[Festina-ATC26]] 与 [[FlashCodec-ATC26]]——共同勾勒出 GPU 显存与共享管理向**驱动层透明虚拟化、语义感知异步分层、以及多维资源协同控制**演进的技术图景。
+随着大模型向百万级长上下文训练、高性价比消费级多卡微调、多模型混部 Serverless 推理、机密 GPU 计算（Confidential Computing）与多模态视频服务演进，传统的**应用层孤立 `cudaMalloc` 静态预留、粗粒度整层卸载以及硬件默认独占调度**已全面触及瓶颈。来自 ATC 2026 的六篇系统工作——[[HeadFlow-ATC26]]、[[gKSM-ATC26]]、[[FLASH-ATC26]]、[[RoundPipe-ATC26]]、[[Festina-ATC26]] 与 [[FlashCodec-ATC26]]——共同勾勒出 GPU 显存与共享管理向**驱动层透明虚拟化、语义感知异步分层、以及多维资源协同控制**演进的技术图景。OSDI 2026 的三篇则把矛头指向更底层的一处共同病灶：**控制面仍完整地留在 CPU 上**——[[MoonBright-OSDI26]] 指出 `cudaMalloc` 的 1 ms 里有 80%–99% 花在 CPU 串行构建并下发页表，[[Nixie-OSDI26]] 指出 UVM 的 fault 驱动路径先驱逐再取回、双向带宽永不重叠，[[CoPilotIO-OSDI26]] 指出 GPU 自行轮询 I/O 完成会同时吃掉 warp、SM 与显存通道。三者共同把“显存管理”重述为**把控制权与关键路径从 CPU/驱动侧迁移到更合适的执行体**的问题。
 
 ---
 
-## 问题空间：传统显存分配与共享模式的五重瓶颈
+## 问题空间：传统显存分配与共享模式的六重瓶颈
 
 1. **长上下文训练中的注意力激活驻留危机**（[[HeadFlow-ATC26]] §1–§2）：即便启用 FlashAttention，反向传播仍需保存 $Q/K/V$、归一化中间量与连接输出等状态。单卡训练仅 0.6B 参数的 Qwen3-0.6B 在 14K 上下文下峰值显存即达 75.51 GiB，2K 视频生成（Wan2.1-1.3B）达 76.85 GiB。序列并行（Ulysses SP / RingAttention CP）将高延迟集合通信拉入注意力关键路径（4B 模型 24K 上下文吞吐下降 26.9%–42.3%），而框架级粗粒度整层卸载则产生突发带宽拥塞并延长瞬态显存驻留。
 2. **消费级 GPU 的容量墙与 PCIe 带宽剪刀差**（[[RoundPipe-ATC26]] §1–§2）：消费级 GPU（如 24 GB RTX 4090）性价比极高，但 8B 模型仅混合精度 Adam 状态就需 128 GB、单条 16K 序列激活达 68 GB；同时其 PCIe 带宽不足 NVLink 的 20%。数据并行卸载（如 ZeRO-Offload）在集合通信上耗费高达 70% 时间，而传统流水线并行受限于物理权重绑定与阶段数整数倍约束（$S = vN$），在 Llama-3.1-8B 上产生高达 30% 的流水线气泡。
 3. **Serverless 多模型混部的海量物理显存冗余与频率冲突**（[[gKSM-ATC26]] §2、[[Festina-ATC26]] §2）：在 Serverless LLM 推理中，权重常驻 HBM 导致集群存在约 50%–70% 的跨实例重复显存（trace 显示积累达 2000 GB）；上层调度器无法跨推理框架（如 `vLLM` 与 `SGLang`）或对仅共享 15.2%–81.6% 权重的微调衍生模型去重。另一方面，共置模型共享**单一设备级全局频点**，高频偏好负载会绑架低频偏好负载导致 10%–16% 额外能耗浪费，而单纯依赖硬件默认高频或静态 SM 划分既浪费 24%–52% 以上的延迟裕量，又在突发负载下造成资源碎片。
 4. **机密 GPU 检查点中的加密路径惩罚与粗粒度脏追踪**（[[FLASH-ATC26]] §4）：在 Intel TDX + H100 CC 模式下，PCIe 总线数据须经 GPU Copy Engine AES-GCM 加密并通过非受保护 bounce buffer 传输，导致 D2H/H2D 带宽从 40.81 / 40.88 GB/s 暴跌至 7.37 / 7.31 GB/s（5.5× 惩罚），全量 80 GB 停顿达 10.9 s。同时，GPU 缺乏硬件脏位，缓冲区级追踪导致并发窗口内几乎全量变脏（2.8 GB/s 虚高脏速率），而 PTX 静态分析追踪易在动态内核处退化且增量检查点停顿随间隔逼近全量拷贝。
 5. **多模态共置推理下的非算力硬件隐性争用**（[[FlashCodec-ATC26]] §2.4、§3.1）：即便使用独立的 NVDEC 硬件视频解码器，帧映射（`cuvidMap`）与后处理仍需消耗 GPU SM 与显存带宽。与 MLLM 推理共置在同一 GPU 时（无论是否启用 MPS），推理本身几乎不受影响，但视频解码延迟激增 **2.4×–3.1×**；同时，同卡多 NVDEC 受驱动临界区保护必须严格串行初始化，在多卡高并发下反而不如少卡平台。
+
+6. **控制面留在 CPU 侧的固定税**（[[MoonBright-OSDI26]] §1–§2、[[Nixie-OSDI26]] §2.2、[[CoPilotIO-OSDI26]] §3）：B200 级 GPU 上许多 kernel 只需几微秒，但一次 128 MB 的 `cudaMalloc` 约 1 ms，其中页表构建与传输占 **80%–99%**——上千条叶子 PTE 的编码本是完全数据并行的活，却被驱动的顺序循环串行化；CUDA/HIP VMM 虽能任意重映射，但每次 `cuMemMap`/`cuMemSetAccess` 都要走 host 驱动 + 保守全局 TLB flush，映射延迟比 kernel 执行高约三个数量级。UVM 侧则相反地把控制权交给 fault：两个 24 GB 模型在 32 GB GPU 上轮转时每步前向至少搬 16 GB，即使 PCIe 5.0 ×16（64 GB/s）也需约 250 ms，而无迁移的前向仅 20–75 ms（**4–12×** 劣化），且 UVM 每个常驻页都要配一块不可交换、不可压缩的 pinned 背存。I/O 侧同理：GPU 中心路径（BaM/AGILE）把 SM 变成 I/O 控制器，三层 stall 分别达 **1.87× / 1.71× / 带宽 −50.6%**。
 
 ---
 
@@ -58,6 +60,14 @@ updated: 2026-11-30
 
 ---
 
+### 4. 控制面下移：页表、调度与完成通知的归属重排
+
+三篇 OSDI 工作分别把三类控制权从默认执行体上移走，共同手法是**把串行化点改成并行点、把同步点改成可延迟点**：
+
+- **页表归属设备（[[MoonBright-OSDI26]]）**：把多级页表的物理页映射到连续虚拟区间 `VA(gPGT)`，让页表成为 GPU kernel 可直接读写的扁平数组；host 只提供物理帧列表，PTE 生成即退化为对独立页的数据并行写（128 MB 页表更新从毫秒级降到 **32 µs**）。真正消除 flush 的是 **Always-Fresh VA** 不变量——新装上的映射绝不复用可能被缓存过有效翻译的 VA，于是常见路径完全跳过 shootdown，把一次全局失效换成一次注定发生的冷 miss（A100 上多 956 cycles，保守 flush 却要 26.8 µs）。它还顺带解锁“免搬数据的碎片整理”：直接分配新的连续 VA 贴不连续物理页，零搬移零 flush。代价是安全边界——页表可写意味着恶意 kernel 能重写任意映射。
+- **调度与内存放置联合决策（[[Nixie-OSDI26]]）**：消费级场景的合理抽象不是分页而是**时间复用**——任一时刻只有一个应用的 working set 完整驻留，从根上消除 demand paging 抖动，再用调度信息预取下一个应用，把切换变成一次全双工、多层级联的成批搬运。关键工程选择是 **planner/orchestrator 分离**：planner 预先算出各层最终状态，只驱逐“为容纳下一个应用所必需”的块，并为下行块预留 pinned 暂存窗口使上下行重叠。与 ATC 2026 路线相比，Nixie 主动放弃语义：不区分权重与 KV cache、不理解 prefill/decode，切换以整 chunk（≤128 MB）为单位，无法像 [[Prism-OSDI26]] 那样只重载即将运行的请求。
+- **完成通知归属 CPU（[[CoPilotIO-OSDI26]]）**：SQ 留在 GPU（低延迟提交）、CQ 移到 pinned CPU 内存（zero-copy 轮询不进显存），先消掉 inter-SM stall；再用 `cuda::barrier` 让等待数据的 warp **挂起而非自旋**，由 CPU 侧 SPDK 式引擎触发 barrier，从而消掉 intra/inter-warp stall。小 I/O（<16 KB）所需 CPU 并行度超出可得核数，于是引入 CQ-pending 驱动的 co-polling：CPU 跟不上时由每 SM 一个休眠轮询 warp 接管，切换只改“新 CQE 插入哪个队列”。
+
 ## 横向对比与权衡矩阵
 
 | 论文 | 管理与共享对象 | 核心底层机制 / 接口 | 关键粒度与延迟开销 | 关键量化收益 | 主要代价与适用边界 |
@@ -68,6 +78,9 @@ updated: 2026-11-30
 | [[FLASH-ATC26]] | 机密 GPU（TDX + H100 CC）推理并发检查点显存 | `LD_PRELOAD` 替换 `cudaMallocManaged` + **UVM** RO/RW 写错误追踪 + 混合密钥密文直存 | **2 MB**（首次 4 KB 写错误主动升级，约 25 µs/次，过标记约 1.9×） | stop-and-copy 平均 **1.2 s**（较 PhOS/GCR 降 **9.4× / 7.8×**）；有效 D2H 带宽 **8.9 GB/s** | 依赖 bounce buffer 机制（Trusted I/O 普及后混合密钥失效）；小模型高 RPS 缺“计算缓冲”时暴露追踪延迟；仅单卡评估 |
 | [[Festina-ATC26]] | 共享 GPU 多模型实例的 SM、频点与显存容量 | **CUDA MPS**（10% 步长）+ `pyNVML` 调频 + 3D LUT + Slack 乱序批调度 + EWR 整合 | 请求/步调度粒度（联合扫描约 **0.1 ms**）；5% 显存预测安全缓冲 | EWR 降超 **85%**（降至 0.71）；相对五基线省显著能耗（比最高达 1.56×），SLO 逼近或反超 | 依赖单卡多模型共置（3B–14B）；MPS 不隔离 HBM 带宽与 L2 Cache，存在 1%–2% PD 混部干扰；在线活跃 KV 迁移未闭合 |
 | [[FlashCodec-ATC26]] | 共置 MLLM 推理下的 NVDEC、SM 与显存带宽 | 三级 NVDEC 缓存 + **延迟 `cuvidMap`** 与管线解耦 + GOP 跨 CPU/GPU 动态拉取 | **GOP** 粒度；Reuse **0.8–1.3 ms**、Reconfig **5.6–7.1 ms**（相比 Recreate 43–51 ms） | 开启 MPS 共置解码慢化降至 **1.18×**；单视频提速高达 **25.7×**；端到端 P99 TTFT 降 **4.9–7.7×** | 依赖稀疏采样（1 FPS）以发挥延迟映射红利；假设封闭 GOP 与静态 H.264/H.265 二分亲和策略 |
+| [[MoonBright-OSDI26]] | 显存分配器与页表：权威页表驻留设备、由设备写 | `gPGT` 线性化页表视图 + 五个可组合原语（`alloc_va`/`alloc_pfn`/`pgt_create`/`pte_pop`/`tlb_flush`） | 2 MB 页；VA 按 32 MB 对齐 | Always-Fresh VA + 设备侧 kernel 并行写 PTE + 延迟 TLB 一致性 | 2 GB 映射 36 ms → **14 µs**（4 卡 12,700×）；Memory Efficiency 57.6%→97.7%；前缀缓存 TTFT 低 **8.2×** |
+| [[Nixie-OSDI26]] | 消费级 GPU 时间复用（UVM/nvshare 的替代） | 100 ms 无 CUDA API 即判空闲；MLFQ 式优先级推断（8 s / 4 s） | chunk（≤128 MB）/ block（2 MB） | 同一时刻只驻留一个应用的 working set + planner/orchestrator 分离的双向成批搬运 + 层级唯一副本（无 pinned 背存） | TTFT 降 **29.7%–82.3%**；双向带宽约 UVM 的 **2×**；pinned 内存仅 UVM 的 **33.2%–40.2%** |
+| [[CoPilotIO-OSDI26]] | GPU I/O 通路：SQ 在 GPU、CQ 在 CPU | 每 CQ 的 pending entry 数（双阈值迟滞） | 每个 SM 一个可休眠轮询 warp | `cuda::barrier` 让等待 warp 挂起 + barrier-table 经 zero-copy 写 CPU 内存 + CPU/GPU co-polling | I/O 引发 stall 最多降 **55.5%**；压满 PCIe 只需 **24 SM**（BaM/AGILE 需 >72）；MoE 1.44×、DLRM 1.85× |
 
 ---
 
@@ -79,6 +92,8 @@ updated: 2026-11-30
 2. **2 MB 成为显存管理的架构甜点粒度**：无论是 [[gKSM-ATC26]] 的 VMM 物理页去重，还是 [[FLASH-ATC26]] 在 UVM 写错误路径的主动页升级，均不约而同地收敛到 **2 MB**。它既天然匹配 LLM 大张量与 [[PagedAttention]] 连续块分配特性，又将元数据表开销与缺页风暴摊薄至可接受水平（数十至数百微秒量级）。
 3. **以计算掩盖搬运、以阶段解耦消除阻塞**：所有涉及跨 PCIe/NVMe 或跨硬件模块协作的系统都采用细粒度异步重叠——[[HeadFlow-ATC26]] 的 `waiter` 延迟等待与提前 `prefetch`、[[RoundPipe-ATC26]] 的 4 流 LPT 填隙、[[FLASH-ATC26]] 的生产者—消费者环形异步落盘、以及 [[FlashCodec-ATC26]] 将纯硬件解码与 SM 相关的 `cuvidMap` 解耦重叠，本质都是将同步停顿转化为并发流中的隐藏窗口。
 
+4. **控制面数据面化，而不是继续加厚抽象层**：ATC 2026 的六篇在“驱动/运行时层拦截与重映射”上收敛（CUDA VMM 租约、`cuMemMap` 去重、UVM 写错误追踪）；OSDI 2026 的三篇则把控制面本身搬走——页表交给设备写（[[MoonBright-OSDI26]]）、调度与放置合并决策（[[Nixie-OSDI26]]）、完成通知交给 CPU 而发起权留给 GPU（[[CoPilotIO-OSDI26]]）。三者都在减少 CPU 在关键路径上的串行决策次数，而非给 CPU 更多信息。
+
 ### 路线分化与内部张力（Trade-offs & Tensions）
 
 1. **激活重计算 vs. 异构分层卸载的算力—带宽反转**：[[RoundPipe-ATC26]] 与 [[HeadFlow-ATC26]] 在训练显存管理上走向看似相反却互补的端点——[[RoundPipe-ATC26]] 在 24 GB RTX 4090 上用全激活重计算替代主机重载（快 2.37–5.75×），仅通过 $B_1$ 融合省去一次重算；而 [[HeadFlow-ATC26]] 在长上下文训练中将注意力激活（QKV、连接输出）优先卸载至 CPU 锁页内存与 GDS/TWO，仅重算廉价的 RMSNorm 等小状态。这一分歧源于**工作负载的算术强度缩放规律**：常规长度微调中线性层与短注意力重算仍廉价而 PCIe 重载昂贵；而在数十万至百万上下文下，注意力重算呈平方级爆炸，反过来为异步卸载提供了充裕的掩盖窗口。
@@ -88,9 +103,11 @@ updated: 2026-11-30
 
 ---
 
+5. **透明性 vs 语义：省实现复杂度还是省带宽**：[[Nixie-OSDI26]] 为全透明而不利用“权重不可变、无需回写”的语义，在所有无需回写的场景仍付一半双向搬运成本（§8）；[[CoPilotIO-OSDI26]] 相反地为省 GPU 算力牺牲“绕过 CPU”的纯粹性（需借 4–8 个专用核并 `isolcpus` 隔离）；[[MoonBright-OSDI26]] 用“把页表暴露给设备”换低延迟，代价是 TCB 与多租户可部署性。三者把代价放在不同位置，说明 GPU 栈尚无“既保语义、又不侵入且多租户安全”的统一原语。
+
 ## 开放挑战
 
 1. **全硬件资源的正交强隔离与统一 QoS 抽象**：当前 GPU 空间共享缺乏对 HBM 带宽、L2 Cache、Copy Engine、NVDEC 与独立频点/电压域（如未来 HBM 动态调频，[[Festina-ATC26]] 估计可再省 16% 静态功耗）的细粒度硬件分区接口，如何在多租户混部下消除跨子系统隐性干扰仍是关键缺口。
 2. **多卡互联与下一代机密计算（Trusted I/O）下的统一内存语义**：[[gKSM-ATC26]] 目前仅限单卡去重且面临跨卡张量并行（TP > 1）及异构量化布局下的 2 MB 对齐失效问题；[[FLASH-ATC26]] 指出多卡 NVLink 对等写入会绕过目标卡 GMMU 从而破坏 UVM 脏追踪，同时新一代 Blackwell TEE-I/O 等平台取消主机侧 bounce buffer 后，加密检查点数据面与零修改恢复机制（含控制流/框架状态）亟需重新设计。
-3. **安全边界与多租户资源复用的矛盾**：[[gKSM-ATC26]] 的物理页去重在跨租户场景下存在写时延/去重探测侧信道隐患，将共享严格限制在同租户可信域会显著压缩复用密度；[[FLASH-ATC26]] 的增量检查点分布亦会暴露粗粒度静/动态工作集特征，同时驱动 IOCTL 扩展了 CVM 的可信计算基（TCB）。
+3. **安全边界与多租户资源复用的矛盾**：[[gKSM-ATC26]] 的物理页去重在跨租户场景下存在写时延/去重探测侧信道隐患，将共享严格限制在同租户可信域会显著压缩复用密度；[[FLASH-ATC26]] 的增量检查点分布亦会暴露粗粒度静/动态工作集特征，同时驱动 IOCTL 扩展了 CVM 的 TCB；[[MoonBright-OSDI26]] 的可写页表与 [[Nixie-OSDI26]] 的共享 pinned 区同样只在单租户下成立。
 4. **异构海量主机内存池与运行时动态适应**：[[HeadFlow-ATC26]] 与 [[RoundPipe-ATC26]] 均以数百 GB 主机 DRAM（及高速本地 NVMe）换取昂贵 HBM 容量，未来需要面向 CXL 内存池与共享网络存储的带宽感知动态重规划机制，以抵御多租户存储抖动而不必中止任务重新画像。

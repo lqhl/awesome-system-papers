@@ -13,6 +13,8 @@ updated: 2026-11-30
 
 在 ATC 2026 论文集中，LLVM 既是**编译器安全分析、Sanitizer 优化与系统插桩的核心工程载体**，也是**编译器隐含假设模糊测试的直接被测目标**，并作为**超大型 C++ 软件基准**检验增量链接与冷补丁工具链的内存与构建瓶颈。
 
+到 OSDI 2026，LLVM 的角色继续向下游漂移：它不再是「分析哪一层 IR 更精确」的取舍对象，而成为**目标层/ABI 层的可改造基座**（新增 triple、汇编输出重写、PTX 签名改写）、**自动插桩的默认入口**（SanitizerCoverage、自定义 Pass 注入探针）以及**可观测性的破坏者本身**（SROA、ThinLTO、BOLT 使 DWARF 劣化）。
+
 ---
 
 ## 在 ATC 2026 论文中的角色总览
@@ -25,6 +27,20 @@ updated: 2026-11-30
 | [[Fiddle-ATC26]] | 带调试符号的 LLVM 代码库（149.2 GiB） | 超大型软件编译链接基准 | 在 8 GiB 内存笔记本上，GNU `ld` 2.44 发生 OOM、`mold` 耗时 **256.5 s**，而 `fiddle cached` 冷补丁仅需 **2.1 s**（链接耗时降 **99%**）（§3、表 1–2） |
 | [[EBFuzz-ATC26]] | `libclang` + LLVM trunk / Clang 17 | 特征提取工具与被测编译器 | 借扩展内联汇编突破编译器隐含假设，在 SelectionDAG、Sema、LTO、IR verifier、SCEV、CodeGenPrepare 发现 **6** 个唯一缺陷，LLVM 整体分支覆盖率提升 **5.6** 个百分点（§3–§4） |
 | [[NosRacer-ATC26]] | Clang AST 匹配器 | 源码级轻量分析与插桩前端 | 放弃重型 IR/指针分析，通过 Clang AST 筛选关键变量并插入追踪/延时钩子，扩展至 **1 亿+ 行**代码商用 NOS，确认修复 **21** 个竞争缺陷（§3.1.2、§4–§5） |
+
+## 在 OSDI 2026 论文中的角色总览
+
+| 论文 | 关系 | 涉及组件 / 版本 | 核心发现与量化结果 |
+|---|---|---|---|
+| [[Mohabi-OSDI26]] | 目标层改造：SFI 重写器 + 新 target triple | LLVM 19 → 22，`x86_64_mohabi-linux-musl` | 编译器补丁仅约 **600 行**，19→22 迁移不到 **3 天**（§5.4）；SFI 开销 **5.9%**（write-only 大沙箱），浏览器端 Speedometer 3.1 **24.43%**、JetStream 2.2 **24.82%** |
+| [[GraCE-OSDI26]] | 自定义 LLVM Pass 改写 PTX | Triton + LLVM Pass + NVRTC | 参数间接化把重放前拷贝从 1 GB / 953 MB 压到 **312 B / 136 B**；端到端 **+29%**、最高 **3.36×** |
+| [[kSTEP-OSDI26]] | 编译器插桩作为确定性测试底座 | LLVM SanitizerCoverage | 按 waker / wakee 分别记录 PC 路径，只追踪受控 CPU 1–N，是 trace 无噪声的关键（§5.1） |
+| [[OBASE-OSDI26]] | 三个 Clang/LLVM Pass 做指针→`Guide<T>` 改写与 IR 插桩 | Clang/LLVM Pass | 每类型只需人工标注 1–3 个字段；每次解引用一次原子 RMW 约 **4–5 ns**（§5.4） |
+| [[Hu-AppDefined-Resources-OSDI26]] | LLVM Pass 自动注入资源事件探针 | WAIT/ACQUIRE/USE/RELEASE | 无需手工标注即可把 MySQL buffer pool 四类操作映射到已验证位置（§4，图 8） |
+| [[vBPF-OSDI26]] | 插件化编译栈基座 | Linux 6.12 + **LLVM 20**，Clang 插件 1k LoC | 全部程序 JIT；路径扁平化与 BTF 预解析从热路径搬到 setup 阶段（§4） |
+| [[TypeCraft-OSDI26]] | 反面证据：优化 Pass 破坏可观测性 | `DW_OP_piece` ↔ SROA；BOLT/ThinLTO | 把 DWARF 变量位置碎片化归因为编译器优化，要求把类型标注到每条访存指令（§3–§4） |
+| [[TileLoom-OSDI26]] | MLIR（LLVM 子项目）承载数据流规划 | `affine+linalg+scf+arith` + `df` dialect | 前端吃 Triton/Helion，后端降 TT-Metalium；Tenstorrent 上 FlashAttention **1.88–2.06×** TTNN（§6） |
+| [[UCSan-OSDI26]] | LLVM Pass + 运行时把函数集变成自包含可执行体 | LLVM/Clang **12.0** | 把欠约束执行从解释器搬到编译器，与 concolic/fuzz/模型检查解耦（§3） |
 
 ---
 
@@ -58,10 +74,32 @@ ATC 2026 多篇系统与安全论文展示了针对不同代码规模与分析�
 - **内存受限机器上的链接瓶颈**：在配备 8 GiB RAM 的旧款笔记本（Core i5-2520M）上重新链接 LLVM 时，GNU `ld` 2.44 直接内存溢出（OOM），高性能并发链接器 `mold` 2.37.1 仍需 **256.5 s**；而 `fiddle cached` 将未变符号的 `exe.patched` 缓存复用并仅重链接轻量 `.so` 补丁，使链接时间骤降至 **2.1 s**（降幅 **99%**，编译+链接总周期缩短 **96%**）。在 Core i9-13900（64 GiB）与 Core i7-6820HQ（32 GiB）上，`fiddle cached` 也将 LLVM 链接时间从 `mold` 的 **2.8 s** 和 **39.3 s** 分别压低至 **0.6 s** 和 **3.6 s**（不过首次非缓存写入 `exe.patched` 在 64 GiB 机器上耗时 **4.2 s**，略高于 `mold`）（表 1、§5.3）。
 - **中间产物磁盘压力与 LTO 约束**：删除 LLVM 构建树中的 `.o`、`.a`、`.dwo` 与 `.rlib` 中间目标文件后可节省 **14.9%** 磁盘空间（表 2）；但与 [[Paznikov-TSanOpt-ATC26]] 类似，Fiddle 依赖编译单元局部性，因此明确拒绝处理启用 **LTO** 的目标文件（§5.2）。
 
+### 4. 改造点下沉：从 IR Pass 到 target triple、汇编与 PTX
+
+ATC 2026 对 LLVM 的改造几乎都在**中端**（Clang AST、IR Pass、SVF）；OSDI 2026 把改造点推到更下游，并由此给出「不 hard-fork 编译器」更强的工程证据：
+
+- **汇编输出重写 + 新 triple（[[Mohabi-OSDI26]]）**：MH-LFI 不动指令选择与寄存器分配，只在汇编输出上重写（保留 r14 沙箱基址、r15 掩码、r11 scratch；每条宏指令必须落在单个 32 字节 bundle 内），并新增 `x86_64_mohabi-linux-musl`。补丁约 **600 行**，LLVM 19→22 迁移不到 **3 天**（§5.4）；作者据此论证，长期要维护的是一个**稳定的收窄点**（SpiderMonkey 的 MacroAssembler x86-64 后端十年未大改），因此改造越靠下游、retrofit 越便宜。对照 ATC：[[DeSan-ATC26]] 耦合 LLVM 18.1.8 的 Sanitizer 内联插桩模式，[[Paznikov-TSanOpt-ATC26]] 必须挂在优化管线末端，二者都随 Pass Manager 与优化顺序漂移。
+- **PTX 层 Pass（[[GraCE-OSDI26]]）**：自定义 LLVM Pass 改写 Triton 生成的 PTX 签名并插入解引用，使 LLVM 从 CPU 工具链变成**GPU kernel 的最后一公里改写层**。代价是厂商库 kernel 改不动，只能退回 prelude kernel + `cudaGraphKernelNodeSetParam`，参数较多时超过 **10 µs**（图 9）。
+- **正确性负担随之转移**：Mohabi 的验证器自己找到 3 个真缺陷——`0x00` 填充页会解码成 `addb %al,(%rax)`、部分 JIT 绕过 MASM 漏掉掩码、Wasm trap 恢复允许不可信代码恢复 r14（§6.3）。与 ATC [[EBFuzz-ATC26]] 在上游发现 6 个 ICE 并列，共同说明「通过编译器自带测试」不构成正确性证据。
+
+### 5. 编译器作为观测底座，同时也在破坏可观测性
+
+OSDI 2026 把插桩接入成本压到「写一个 Pass」：[[kSTEP-OSDI26]]（SanitizerCoverage）、[[Hu-AppDefined-Resources-OSDI26]]（四类资源事件）、[[OBASE-OSDI26]]（指针改写 + IR 插桩）、[[vBPF-OSDI26]]（Clang 插件）都不再需要 ATC [[NosRacer-ATC26]] 那样在 1 亿+ 行 NOS 上逐组件人工配置（单组件 30 分钟）。
+
+反向证据同样明确：[[TypeCraft-OSDI26]] 指出 SROA、ThinLTO、BOLT/Propeller/AutoFDO 本身就是 DWARF 劣化的来源，[[Blink-OSDI26]] 则把 XRay（Clang/LLVM 入口插桩）的 **20%–40%** 开销作为「插桩不可常态开启」的论据。两篇给出分层共识：**诊断期用 Pass 级插桩，常态期退回采样，归因时借编译器元数据**（如 [[StriaTrace-OSDI26]] 用 mangled name 中的模板参数定位 FlashAttention tile 回退）。
+
+### 6. 跨届印证、反转与证据缺口
+
+- **印证**：ATC 三篇安全分析工作（[[DeSan-ATC26]]、[[Paznikov-TSanOpt-ATC26]]、[[DVSR-ATC26]]）证明「IR 级改造可在低开销下改变运行时行为」；Mohabi 用同一条路径把整个 JS 引擎移出 TCB，并给出更硬的成本（SFI 5.9%、浏览器端 24.4%）。
+- **反转**：ATC 把 LLVM 的困难定位为**分析精度 vs 代码规模**；OSDI 的困难变成**物理约束**——可用寄存器只剩 r14/r15/r11、32 字节 bundle 对齐、JIT 与 SFI 共用 scratch、常量必须与代码分离否则成为 gadget（§6.1）。分析精度不再是主战场，ABI 与微架构约束才是。
+- **张力**：Mohabi 的 write-only 沙箱依赖「站点隔离已存在」这一外部前提，作者承认宿主形态一变（Node 式嵌入、单进程多站点）就必须退回读写皆限，而该情形的开销曲线无数据（§8）。这与 ATC [[DeSan-ATC26]]「静态消除 51.48% 检查但 ASan 仅降 11.55%」同构：**编译器层收益必须由运行时口径复核**。
+- **证据缺口**：本届没有以 LLVM 为超大型链接基准的工作（[[Fiddle-ATC26]] 的 149.2 GiB / `mold` 256.5 s → 2.1 s 无复现），也没有新的 LLVM ICE 模糊测试（[[EBFuzz-ATC26]] 的 6 个唯一缺陷仍是最新公开证据）。ECO 仅用 Clang 解析 + ThinLTO 做机队级效率优化，属于基础设施引用而非机制贡献。
+
 ---
 
 ## 关联脉络
 
 - **ATC 2026 相关论文**：[[DeSan-ATC26]]、[[Paznikov-TSanOpt-ATC26]]、[[DVSR-ATC26]]、[[Fiddle-ATC26]]、[[EBFuzz-ATC26]]、[[NosRacer-ATC26]]
-- **核心技术概念**：[[LLVM-IR-Optimization]]、[[Sanitizer-Check-Elimination]]、[[Compiler-Instrumentation]]、[[Compiler-Testing]]、[[Cold-Patching]]、[[Static-Program-Analysis]]
-- **相关系统与工具**：[[GCC]]、[[AddressSanitizer]]、[[ThreadSanitizer]]、[[UndefinedBehaviorSanitizer]]、[[MemorySanitizer]]、[[SVF]]、[[mold]]、[[GNU-ld]]
+- **OSDI 2026 相关论文**：[[Mohabi-OSDI26]]、[[GraCE-OSDI26]]、[[kSTEP-OSDI26]]、[[OBASE-OSDI26]]、[[Hu-AppDefined-Resources-OSDI26]]、[[vBPF-OSDI26]]、[[TypeCraft-OSDI26]]、[[Blink-OSDI26]]、[[TileLoom-OSDI26]]、[[UCSan-OSDI26]]、[[ECO-OSDI26]]
+- **核心技术概念**：[[LLVM-IR-Optimization]]、[[Sanitizer-Check-Elimination]]、[[Compiler-Instrumentation]]、[[Compiler-Testing]]、[[Cold-Patching]]、[[Static-Program-Analysis]]、[[Memory-Safety]]、[[CUDA-Graph]]
+- **相关系统与工具**：[[GCC]]、[[AddressSanitizer]]、[[ThreadSanitizer]]、[[UndefinedBehaviorSanitizer]]、[[MemorySanitizer]]、[[SVF]]、[[mold]]、[[GNU-ld]]、[[Triton]]

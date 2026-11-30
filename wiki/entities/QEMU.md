@@ -3,13 +3,15 @@ type: entity
 title: QEMU
 kind: system
 aliases: ["QEMU", "KVM"]
-tags: [virtualization, hypervisor, binary-translation, live-vm-migration, cxl, memory-model]
+tags: [virtualization, hypervisor, binary-translation, live-vm-migration, cxl, memory-model, post-copy-migration]
 updated: 2026-11-30
 ---
 
 # QEMU
 
 **QEMU** 是开源全系统与用户态机器仿真器及虚拟机监控器（VMM），既通过动态二进制翻译（TCG）实现跨指令集（如 x86、ARMv8、RISC-V）的全系统与用户态指令模拟，又常与 **Linux KVM** 协同构成硬件辅助虚拟化（含设备仿真、内存管理、实时迁移与嵌套虚拟化）的事实标准底座。在当前 Wiki 收录的 ATC 2026 论文中，QEMU/KVM 既是跨架构内存序桥接与 CXL 实时虚拟机迁移的核心扩展及对比基准（[[UniMM-ATC26]]、[[FM2-ATC26]]），也广泛支撑了机密计算、内存超售、嵌套 I/O 与快速快照恢复等系统原型研究。
+
+到 **OSDI 2026**，QEMU 的定位进一步收缩：它几乎不再作为「被深入批判的算法主体」，而变成**被外科手术式修改的控制面 + 设备模型**——单篇论文对 QEMU 的改动量普遍在**四处补丁到数千行**之间（[[RamRyder-OSDI26]] 只改 **4 处**，[[Zeng-CompactionFree-Defrag-OSDI26]] 三层共计约 **7K LoC**，[[M3U-OSDI26]] 为 **4,000 行内核 + 2,000 行用户态**），而真正的创新发生在 KVM、宿主 kernel 或新的页表/地址空间抽象里。同时，QEMU 的**默认迁移与内存后端路径**（4 KB 脏页追踪、同步全量拷贝、逐页 unmap、memory-backend 初始化）成为多篇工作的共同瓶颈来源。
 
 ---
 
@@ -18,6 +20,7 @@ updated: 2026-11-30
 1. **跨 ISA 动态二进制翻译（DBT）的内存一致性桥接**：QEMU 原生 TCG 在弱内存模型宿主机（ARMv8、RISC-V）上模拟强内存模型客体（如 x86-TSO）时，依赖保守的粗粒度栅栏插入策略。
 2. **基于 KVM 的虚拟机内存管理与实时迁移**：QEMU 协同内核 KVM 负责客户机页表脏页追踪（`QEMU-Hybrid`、`QEMU-Postcopy` 等）与内存搬运控制面，在 [[CXL]] 内存池化与大页（2 MiB）场景下暴露出追踪粒度与关键路径传输瓶颈。
 3. **设备仿真、机密虚拟化与嵌套虚拟化底座**：QEMU 的 `ivshmem`、VFIO 设备直通接口以及嵌套 KVM 的 `EPT02` 路径，亦是多项虚拟化安全与 I/O 优化工作的切入点。
+4. **实验隔离容器（OSDI 2026 新角色）**：[[kSTEP-OSDI26]] 的每个 fuzz worker、[[muUSB-OSDI26]] 的驱动录制器、[[iLand-OSDI26]] 的效率对照均把 QEMU 当作「可重置、可插桩、可回滚」的隔离盒子，而非优化对象；这也意味着 QEMU 的**保真度边界**（mock 时钟、软件拓扑、TCG 语义）开始直接影响其他系统的结论可信度。
 
 ---
 
@@ -49,8 +52,40 @@ updated: 2026-11-30
 
 ---
 
+## 在 OSDI 2026 论文中的角色总览
+
+| OSDI 2026 论文 | QEMU 版本 / 形态 | 角色 | 核心发现与量化结果 |
+|---|---|---|---|
+| **[[M3U-OSDI26]]** | QEMU **8.2** + Alios（Linux 4.19）；约 4,000 LoC 内核 + 2,000 LoC 用户态 | **被外科手术式改造的迁移控制面** | post-copy 在高端 VM（≥**64 vCPU / 256 GB / 100 Gbps**）上暴露两个量级问题：128 GB 工作集的脏页注册产生最多 **3200 万次** unmap，停机超 **3 s**（注册占 **57%–66%**），页传输吞吐仅物理带宽的 **9.2%**；M3U 用 page flagging 取代 unmap + 1 GB 分区并行 + PVA 独立地址空间，使注册耗时降 **60.0%–90.2%**、总停机最多降 **47.0%**、PCT 降 **85.8%–89.6%**、分页效率提升 **7.6–8.3×**、IOPF 降到 **0.2–3.8 次/迁移**（最多 –**98.5%**） |
+| **[[Zeng-CompactionFree-Defrag-OSDI26]]** | QEMU **8.2.94** + KVM，宿主 Linux 6.10；三层共约 **7K LoC** | **被扩展的 guest 物理地址抽象层** | 反碎片化（LLFREE/CBMM）与反碎片化+压缩（THP 三配置）路线都只能达到无碎片基线 NoFrag 的 **49%–72%** 吞吐；INFINIDEFRAG 把 GPA 当（近乎）无限地址空间，用 VirtIO 协商按 **1 GB 块**做 memory trade，持续产连续物理内存 **0.91 GB/s → 约 20 GB/s（19×）**，整体提升 **21%–105%**；代价是每 4 KB 页 **64 B**（约 **1.6%**）元数据与启动时预留 **96 GB** 区域 |
+| **[[NestedSEV-OSDI26]]** | L0 = Linux/KVM **6.11.0** + QEMU **9.1.0** | **L0 设备模型与嵌套后端** | 单层 SEV 已使 `VMMCALL` 开销 +**41%**，SEV-ES 比 SEV 慢 **2.9×**，SEV-SNP 反比 SEV-ES 快 **12%**；嵌套下 SEV virtualization 约慢 **2×**，但 **SEV-ES virtualization 反而快于 SEV₀ virtualization**（切换 VMSA 更便宜）；STREAM 上 KVM 的 **10%–12%** 开销在**不开 SEV 时也存在**，说明它是 KVM 实现而非 nested SEV 的错 |
+| **[[Janus-OSDI26]]** | Kata 的 QEMU/KVM 基线；L0/L1/L2 全层 Linux 5.10.134 | **嵌套虚拟化基线的提供者** | Kata-KVM 一次世界切换 **16,002 cycles**，Janus 降到 **2,700**；Janus 不再建中间页表（无 SPT、无 `EPT_1→2`），仅影子化 PGD 一层，只新增一个 hypercall |
+| **[[RamRyder-OSDI26]]** | QEMU 仅改 **4 处**（DAX 块组成 NUMA 节点并经 ACPI 暴露、扩展 Guest Agent、集成 RPC 客户端、运行时挂/摘通道） | **最小侵入式硬件拓扑抽象** | 每 DAX 设备切 **128 MB** 块，用 Linux 既有 memory hotplug 做容量弹性（>80% 热插、连续多秒 <40% 热拔）；把内存通道包装成 C-NUMA 节点再聚成 S-NUMA，复用 Linux NUMA 框架而不改硬件 |
+| **[[Blowfish-OSDI26]]** | QEMU **8.2.1** + Linux 6.1（宿主约 6,000 行、客户机约 1,700 行） | **评测宿主** | Fair MGLRU 修正 2 MB folio 的 **512×** 访问概率偏置；对照 HyperAlloc / HyperAlloc-4K × guest/host paging |
+| **[[muUSB-OSDI26]]** | QEMU + KVM（Linux **v6.8**）作录制机 | **实验隔离 + 精确故障注入盒** | 用 stage-2 EPT fault（`PT_ACCESS_MASK`）在最低层拦截，**0.03 ms/事件**（中断 **0.009 ms**）vs 作者最初的 stage-1 方案 **0.14 ms**（超过 isochronous 间隔并打断 USB 传输）；整体只让驱动慢 **2.3%** |
+| **[[Arca-OSDI26]]** | KVM 作为宿主（4 / 16 / 32 GiB） | **基线虚拟化税来源** | Arca 与裸 Linux 基线对比时把自己更大的方差归因于 KVM 进出——即 Firecracker/KVM 的退出成本本身就是被对比项 |
+| **[[kSTEP-OSDI26]]** / **[[iLand-OSDI26]]** / **[[UCSan-OSDI26]]** / **[[GoodKit-OSDI26]]** | QEMU 作每-worker 隔离实例 / 能力等价对照 / 编译式 concolic 谱系（SymQEMU） / KVMI 移植对照 | **参照系与保真度边界** | kSTEP 的 mock `sched_clock`/`jiffies` 与软件模拟的拓扑/capacity/频率构成保真边界（论文未做与真实硬件的对照）；iLand 指出 QEMU 在指令/库调用/syscall 三维插桩上**能力等价但不支持闭源 iOS**；GoodKit 的 LibVMI 基线是作者自行从 QEMU 移植到 Firecracker 并验证两者性能一致的 |
+
+### OSDI 2026：QEMU 迁移与内存路径成为共同瓶颈源（[[M3U-OSDI26]]、[[Zeng-CompactionFree-Defrag-OSDI26]]）
+
+ATC 2026 [[FM2-ATC26]] 对 QEMU 迁移架构的批判是双重的：**4 KiB 脏页追踪破坏 2 MiB 大页 TLB 效率（稳态降 22%）**，以及**关键路径同步拷贝全量内存（60 GiB 仍需约 6 s、降速 10%–28%）**。OSDI 2026 的两篇工作从两个正交方向继续挖同一条裂隙：
+
+- **迁移（[[M3U-OSDI26]]）**：它把「过度加锁」定位为根因——内核 MMU 的严格锁保护是为通用语义设计的，而 post-copy 场景下（1）物理内存不需要分配/释放、(2) 页内容拷贝与 userfault handler 可以解耦。于是核心手法是**冻结映射只翻权限位**：整个迁移期间 HPT/EPT/IOPT 映射不变，用 page flagging 取代 unmap，用 HVA dirty bitmap 记录缺失，并把 HVA 切成互不相交的 **1 GB** 区域以消除锁竞争（每 8 GB 内存 1 个 worker，16 上限）。页大小抉择也与 FM2 一致地收敛到「**按 fault 类型定页大小**」：demand paging 走 4 KB（压低单次缺页延迟）、active pushing 走 2 MB（512 个 4 KB 页全到位才合并，用原子 bitmap 检查而无需持锁）。此外它把 **IOPF 当成结构问题而非性能问题**：先识别出 IOPF 主体是 descriptor fault（每页每次迁移最多缺一次，总足迹不超 **671 MB**），再在停机窗口内一次性预装设备状态，把 IOPF 从随规格线性增长降到 **0.2–3.8 次**。
+- **内存布局（[[Zeng-CompactionFree-Defrag-OSDI26]]）**：它把「guest 沿用裸机固定 GPA 的抽象」定为碎片问题的根源。关键工程判断有两处与 ATC 2026 的经验相通：① 「**不要优化昂贵操作，而要消除它**」——LLFREE/CBMM 在极端碎片下分配的大页数量最少，THP 类压缩虽能凑出更多大页但压缩落在缺页路径上把收益全吃掉；② **延迟 TLB flush 的合法性论证**——被回收的 GPA 页在 guest 内已逻辑不可访问，不可能被他人访问，因此同步 flush 完全没必要，可异步延迟从而消灭锁争用。
+
+两篇的共同方法论值得抽出：**虚拟化中间层（GPA→HPA 间接层、页表项的 Present 位）本身就是可利用的资源**。M3U 用「翻权限位而不改映射」避开 unmap，Zeng 用「重写 GPA→HPA 而不搬数据」避开压缩——两者都在「不改 guest 看到的东西」的前提下改变了物理真相。这与 ATC 2026 [[PAVE-ATC26]] 把 `EPT02` 构造权委托给 L0、[[FM2-ATC26]] 把脏页粒度提到 2 MiB 是同一思想的三个不同切面。
+
+### OSDI 2026 对 ATC 2026 的印证、演进与冲突
+
+- **印证（4 KiB / 同步拷贝是 QEMU 的结构性负担）**：[[FM2-ATC26]] 用 60 GiB Redis+YCSB 量化了「关键路径全量拷贝」的代价；[[M3U-OSDI26]] 在 **256 GB / 100 Gbps** 高端 VM 上把同一现象推到极限（页传输吞吐仅物理带宽的 **9.2%**，Redis 在 VM 已恢复后仍出现 >**15 s** 网络中断）。两者对根因的描述一致：**间接层与锁的过度使用**，而非带宽不足。
+- **演进（从优化 EPT 合成到取消 EPT 合成）**：ATC 2026 [[PAVE-ATC26]] 的贡献是把 `EPT02` 的**懒惰构建**改成 L0/L1 协同预构建 + 跨 VM 只读共享（64 并发嵌套开销 14.66× → 2.06×）；[[Janus-OSDI26]] 则直接**不再建造中间页表**（无 SPT、无 `EPT_1→2`，只影子化 PGD 一层，仅一个 hypercall）。二者的关系是「把昂贵的合成做得更快」vs「让合成不再必要」——后者在哲学上更强，但它把成本推到了信任边界上（L0 因此看得见 L2 的物理布局），这正是 [[NestedSEV-OSDI26]] 拒绝的。
+- **冲突（「嵌套虚拟化开销」不能归因给 SEV）**：[[NestedSEV-OSDI26]] 发现 KVM 上 STREAM 的 **10%–12%** 开销在**关闭 SEV 时同样存在**，因此它是 KVM 实现而非 nested SEV 的责任；同时 SEV-ES virtualization 反而快于 SEV₀ virtualization（换 VMSA 的成本低于 #VC）。这直接修正了「机密性必然带来固定百分比损耗」的直觉式归因，也提醒 ATC 2026 中以单层 SEV 数字外推嵌套代价的做法不可靠。
+- **冲突（QEMU 的「保真」无法自证）**：[[kSTEP-OSDI26]] 全部实验跑在 QEMU 上、并用 mock `sched_clock`/`jiffies` 与软件模拟的拓扑/capacity/频率，论文自承没有与真实硬件的对照实验，也没有「kSTEP 上不触发但生产上触发」的反例统计。[[muUSB-OSDI26]] 则给出反例：stage-1 page fault 的 **0.14 ms** 单次代价就已超过 isochronous 传输间隔并**打断真实 USB 传输**，必须降到 **0.03 ms** 的 stage-2 才可用——说明「QEMU 内部时序」在微秒级场景下不是中性的。两篇共同指向一个 ATC 2026 未系统讨论的方法学问题：**用 QEMU 做实验的论文需要报告其保真度边界**。
+
 ## 关联页面
 
 - **核心论文**：[[UniMM-ATC26]]、[[FM2-ATC26]]
 - **其他相关论文**：[[Mica-ATC26]]、[[Chameleon-ATC26]]、[[Courier-ATC26]]、[[PAVE-ATC26]]
-- **相关概念**：[[CXL]]、[[Snapshot-Restore]]、[[Concurrency-Bug-Detection]]、[[Formal-Verification]]、[[Memory-Tiering]]、[[Disaggregated-Memory]]、[[Confidential-Computing]]
+- **OSDI 2026 相关论文**：[[M3U-OSDI26]]、[[Zeng-CompactionFree-Defrag-OSDI26]]、[[NestedSEV-OSDI26]]、[[Janus-OSDI26]]、[[RamRyder-OSDI26]]、[[Blowfish-OSDI26]]、[[muUSB-OSDI26]]、[[Arca-OSDI26]]、[[kSTEP-OSDI26]]
+- **相关实体**：[[Firecracker]]、[[Kata-Containers]]、[[Kubernetes]]、[[Linux]]
+- **相关概念**：[[CXL]]、[[Snapshot-Restore]]、[[Concurrency-Bug-Detection]]、[[Formal-Verification]]、[[Memory-Tiering]]、[[Disaggregated-Memory]]、[[Confidential-Computing]]、[[Fuzzing]]

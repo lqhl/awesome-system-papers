@@ -13,6 +13,8 @@ updated: 2026-11-30
 
 在 ATC 2026 论文集中，研究者一方面将 Triton 广泛用作自定义注意力与混合架构算子的实现载体与性能基线，另一方面也在**自主内核调优**、**空间数据流编译**及**超低比特张量计算**等前沿场景中系统性地剖析了其抽象边界与编译限制。
 
+OSDI 2026 把这个批判推进了一层：Triton 的**语法与 tile 抽象被普遍接受**（多篇工作直接以 Triton 源码或 TTGIR 为输入），被质疑的是它的**调度决策与后端代码质量**。于是出现一条清晰的分工——Triton 提供前端与中层 IR，grid 级规划（[[TileLoom-OSDI26]]）、chunk 级算通重叠（[[Syncopate-OSDI26]]）、warp 特化流水（[[Soi-WarpSpecialization-OSDI26]]）、I/O 虚拟化（[[VTC-OSDI26]]）与发射开销消除（[[GraCE-OSDI26]]）则由外部 pass 接走。
+
 ---
 
 ## 对 Triton 的核心批判与抽象边界
@@ -51,10 +53,46 @@ updated: 2026-11-30
 | [[Loom-ATC26]] | Tile 级调优范式对照 | 作为依赖实测自动调优的 GPU 范式 DSL，与 Loom 的免调优符号约束求解形成路线对比 | §1 |
 | [[IgniteServe-ATC26]] | 推理引擎启动期并发编译任务源 | 指出在主机 CPU 核心受限或内存带宽饱和的轻量实例中，激进并行编译（如大量 Triton/CPU worker 并发）可能引发线程与 I/O 争用 | §3.1、§4.3 |
 
----
+## 在 OSDI 2026 论文中的角色总览
+
+| 论文 | 关系 | 涉及组件 | 核心发现与量化结果 |
+|---|---|---|---|
+| [[Soi-WarpSpecialization-OSDI26]] | 对标并绕过其 lowering（TTGIR 作输入） | Triton TTGIR + CBC/Yices2/SCIP 约束求解 | 联合求解 SWP + WS 后，Hopper 前向距 FA3 **1%**、Blackwell 距 FA4 **2%**，且自动得出的策略与 FA3/FA4 **完全一致**（约 645 TFLOPS）；Triton 的 Blackwell 后端若套用 FA3 启发式，「反而不如直接翻译」（图 8） |
+| [[Syncopate-OSDI26]] | 改造：源码级注解 + tile 调度重写 | Triton kernel + 3 类注解 + 5 种通信后端 | 4/8 卡 AG-GEMM 与 GEMM-RS 达最佳手工基线 **99.8% / 104%**；整体平均 **1.3×**、最高 **4.7×**；后端选错可丢一半以上性能 |
+| [[TileLoom-OSDI26]] | 前端复用（把战场抬到 grid 层） | Triton / Helion → MLIR → TT-Metalium | Tenstorrent 上 FlashAttention **1.88–2.06×** TTNN、GEMM **0.95×**（Wormhole）/ **1.10×**（Blackhole）、Mamba **10–55×**（对未融合基线） |
+| [[VTC-OSDI26]] | 改写其 I/O 原语 | 重载 `tl.load` / `tl.store` + TorchInductor | 端到端平均 **1.28×**、最高 **1.93×**；但在 H100 上对 vLLM 仅 **1.011×**，**强行施加优化反而 −8%**（cuBLAS 快于 Triton kernel） |
+| [[GraCE-OSDI26]] | 在 PTX 层改写 Triton kernel | Triton + 自定义 LLVM Pass + NVRTC | 参数间接化使重放前拷贝从 1 GB 降到 **312 B**（>99%）；端到端 **+29%**、最高 **3.36×** |
+| [[ECHO-OSDI26]] | 实现载体（兼容性优先） | 自定义 Triton kernel 更新 KV 元数据 | 明确「选 Triton 而非 CUDA 是为跨后端兼容，代价是放弃部分性能」（§4.3） |
+| [[StriaTrace-OSDI26]] | 故障归因对象（JIT 编译停顿） | Triton JIT | Case 19：`torch.compile` 装饰的采样函数触发 Triton **JIT 同步编译**，吃掉该步 **99% 以上**时长（§7.2） |
+
+## 跨届演进：「用 Triton 写」与「对标 Triton」的分化
+
+### 1. 实现载体：从最终实现降为可被再利用的中层
+
+ATC 2026 中 Triton 只出现在两个位置：直接写算子（[[HACK-ATC26]]、[[HYPIC-ATC26]] 与 [[FLA]] 内核）与作为对比基线（[[SptcAttn-ATC26]] 的 `MInference-Triton`）。OSDI 2026 保留了前者（[[ECHO-OSDI26]] 明确「为跨后端兼容牺牲部分性能」），但更显著的变化是**把它当作可插拔中层**：[[Syncopate-OSDI26]] 只加三类注解、[[VTC-OSDI26]] 重载 `tl.load`/`tl.store`、[[GraCE-OSDI26]] 改写其 PTX 签名、[[TileLoom-OSDI26]] 把它降到 MLIR、[[Soi-WarpSpecialization-OSDI26]] 从 TTGIR 抽依赖图。[[MPK-OSDI26]] 则把它当生态而非替代对象（tGraph + Mirage 生成 thread-block 级 CUDA）。五种改造互不冲突，说明 Triton 的**输入接口稳定性已高于其调度质量**——ATC 证明它表达力不足（缺 3–4 项硬件杠杆、动态形状 pass@1 降至 48%），OSDI 则证明即使表达力够，**调度决策仍需外部求解器**。
+
+### 2. 对标对象：被否定的是自动调度与后端，而非编程模型
+
+- **warp 特化/流水启发式（[[Soi-WarpSpecialization-OSDI26]] 图 8）**：Triton 的 Blackwell 后端套用 FA3 策略「反而不如直接翻译」；把 FA4 的 rescale 分 warp 启发式分别加到纯 SWP 版与默认翻译版**都无收益**。其自动化也止步于「发射流水化 IR」——最终需人手译成 CUDA C++，因为 Triton 在内存分配、布局转换与同步插入上「做了错误决定」（§6.1）。
+- **tile 形状限制（同上 §6）**：Triton 只支持 2 的幂 tile，FA3 用 **80×128** 在 16384 长度上快 **11%**——这是「FA 的优势部分来自工具链限制」的首个量化证据。
+- **后端 kernel 质量（[[VTC-OSDI26]] 表 3）**：H100 上 cuBLAS MatMul 明显快于 Triton kernel，profile 引导的构造自动跳过负收益优化，强行施加 **−8%**。
+
+三者与 ATC [[Shi-AIKernelDSL-ATC26]] 的 **0.95×** 结论方向一致，但把原因从「Agent 搜不到」换成「编译器后端做不对」。
+
+### 3. 新增使用面：非 NVIDIA 后端与非 GPU 加速器
+
+[[Li-Heterogeneity-Hyperscale-OSDI26]] 用注入自定义 Triton pass 修正 PagedAttention 的线程块布局（修复前每个线程子组冗余重算整个矩阵），使新 XPU 在 vLLM 上反超 H20（1/2 RPS 延迟改善 **33% / 43%**）——这是 Triton 作为跨厂商可移植层最直接的生产证据。[[TileLoom-OSDI26]] 则把 Triton 当 Tenstorrent 前端，**部分回应**了 ATC [[Loom-ATC26]] 的批评：承认 block–thread 层交给 Triton，把 grid 层的放置/广播/循环提升拿回来自己做。ATC 诊断的「范式失配」因此被重新表述为「**缺一层 grid 级规划**」。
+
+### 4. 张力与未解问题
+
+- **编译期成本进入稳态**：ATC [[IgniteServe-ATC26]] 只把 Triton 编译视为启动期争用源；[[StriaTrace-OSDI26]] Case 19 显示 JIT 同步编译可在**稳态**吃掉单步 **99% 以上**时间，推翻「编译一次性」与「JIT 缓存默认命中」两个隐含假设。
+- **基准不可比**：Soi 比 FA3/FA4 手写 CUDA、VTC 比 TensorRT/vLLM、Syncopate 比 TritonDistributed/ThunderKittens，没有一篇在同一测试床、同一 shape 下同时比较这四类基线，因此「Triton 差多少」仍无统一答案。
+- **未覆盖边界**：OSDI 侧无工作检验 Triton 在 MoE all-to-all（不规则通信）与动态 shape 下的表现；ATC 的 48% 动态形状 pass@1 仍是唯一公开量化且未被反驳。
 
 ## 关联脉络
 
 - **同生态 GPU 编程基板与算子库**：[[TileLang]]、[[Helion]]、[[CuTe]]、[[CUTLASS]]、[[FlashAttention]]、[[FLA]]
 - **上层大模型推理引擎**：[[vLLM]]、[[SGLang]]
 - **核心相关评测论文**：[[Shi-AIKernelDSL-ATC26]]、[[HACK-ATC26]]、[[SptcAttn-ATC26]]、[[HYPIC-ATC26]]、[[Loom-ATC26]]、[[IgniteServe-ATC26]]
+- **OSDI 2026 相关论文**：[[Soi-WarpSpecialization-OSDI26]]、[[Syncopate-OSDI26]]、[[TileLoom-OSDI26]]、[[VTC-OSDI26]]、[[GraCE-OSDI26]]、[[ECHO-OSDI26]]、[[StriaTrace-OSDI26]]、[[Li-Heterogeneity-Hyperscale-OSDI26]]、[[MPK-OSDI26]]
+- **相关概念**：[[ML-Compilers-and-Kernels]]、[[Compute-IO-Overlap]]、[[CUDA-Graph]]、[[Kernel-Scheduling]]

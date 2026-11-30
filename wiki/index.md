@@ -8,12 +8,16 @@ updated: 2026-11-30
 
 本目录是整个 LLM Wiki 的内容索引。每次 Query 先从这里定位相关页面；每次 Ingest 或 Lint 后同步更新。
 
+当前收录：**ATC 2026**（135 篇）与 **OSDI 2026**（136 篇）两届全量论文，交叉综合出 47 个概念页与 30 个实体页。
+
 - 全局概览：[[overview]]
 - 演化日志：[[log]]
 
-## Papers（论文笔记，共 135 篇）
+## Papers（论文笔记，共 271 篇）
 
-### LLM Serving & AI Infra (36)
+### ATC 2026（135 篇）
+
+##### LLM Serving & AI Infra (36)
 
 - [[ATP-ATC26]] — ATP：面向 PD 分离与张量并行 LLM 服务的负载自适应 Goodput 优化调度：基于固定TP异构池的两级自适应PD分离调度
 - [[AutoTailor-ATC26]] — AutoTailor：面向异构边缘设备的自动化高效自适应模型部署框架：基于计算图编译与免训练查找表的边缘自适应 SuperNet 部署框架
@@ -52,7 +56,7 @@ updated: 2026-11-30
 - [[TwinCache-ATC26]] — TwinCache：面向高效 RAG 服务的检索与重排感知缓存系统：融合检索与重排局部性的高效 RAG 缓存
 - [[xMaaS-ATC26]] — xMaaS：大规模生产级 LLM 推理集群的实证刻画：超十万卡级生产 MaaS 推理集群三层实证刻画
 
-### AI Agents & Tooling (7)
+##### AI Agents & Tooling (7)
 
 - [[AgentMesh-ATC26]] — AgentMesh：面向多智能体系统的无冗余与无阻塞数据流运行时：多智能体数据流增量检索、分支并行预填充与动态平衡流式运行时
 - [[Dasheng-ATC26]] — Dasheng：面向云 Overlay 网络的 LLM 驱动可靠性工程助手：阿里云 Overlay 网络 LLM 运维助手，两年服务 70k 次诊断
@@ -62,7 +66,7 @@ updated: 2026-11-30
 - [[TraJudger-ATC26]] — TraJudger：面向大模型多智能体系统的结构引导式故障归因：基于分层认知图与传导步溯源的 MAS 故障归因系统
 - [[WorkflowPage-ATC26]] — WorkflowPage：面向自进化端云协同 LLM 智能体的分页记忆系统：端云智能体工作流分页记忆与技能迁移系统
 
-### OS, Virtualization & Serverless (22)
+##### OS, Virtualization & Serverless (22)
 
 - [[A2-ATC26]] — A²：面向生产规模 MGLRU 回收失衡表征与主动老化缓解：主动老化修复 MGLRU 回收失衡，提升手机保活与缓存
 - [[BPF-Ext-ATC26]] — BPF-Ext：以原生操作安全扩展 eBPF 编译流水线：解耦验证与原生执行，以证明序列安全扩展 eBPF JIT
@@ -87,7 +91,7 @@ updated: 2026-11-30
 - [[XCG-ATC26]] — XCG：通过扁平映射将控制与配置解耦以提升 Cgroup 可扩展性：扁平映射解耦控制与配置，提升并发 Cgroup 扩展性
 - [[ZswapBoost-ATC26]] — Zswap Boost：加速云环境中的透明内存压缩：以 PTE 直指压缩页消除 zswap 磁盘税
 
-### Storage & Filesystems (14)
+##### Storage & Filesystems (14)
 
 - [[AccFS-ATC26]] — AccFS：面向非易失性内存的加速器感知文件系统：协同 Intel DSA 的高扩展容错 NVM 文件系统
 - [[BC-EH-ATC26]] — BC-EH：基于边界闭包的 Linux SCSI 错误处理机制：基于边界闭包的 Linux SCSI 错误隔离与快速恢复
@@ -104,7 +108,7 @@ updated: 2026-11-30
 - [[Sunway-Storage-ATC26]] — 面向 E 级超算的存储系统演进：从神威太湖之光到海洋之光的经验教训：两代神威超算 8 年 60 TB 追踪：混合负载与 E 级存储演进剖析
 - [[UBASE-ATC26]] — UBASE：字节跳动面向万亿级向量数据管理的 AI 搜索引擎：字节跳动万亿级向量搜索引擎，对称量化构图与记录缓存降本提效
 
-### Memory, CXL & Far Memory (6)
+##### Memory, CXL & Far Memory (6)
 
 - [[CBC-ATC26]] — CBC：CXL 时代面向内存分级与大页优化的无键紧凑型 KV 索引：无键 2 MiB 大页 Cuckoo 索引与纯索引 CXL 内存分级
 - [[Chameleon-ATC26]] — Chameleon：面向分离式虚拟机的自适应内存超卖框架：基于动态 mTHP 与延迟 EPT 失效的分离式虚拟机冷内存超卖框架
@@ -113,7 +117,7 @@ updated: 2026-11-30
 - [[Spectra-ATC26]] — Spectra：面向分级内存的带宽忠实数据放置：跨层遥测恢复真实内存流量（AMAI），实现带宽忠实的分级内存放置
 - [[Starfish-ATC26]] — Starfish：低资源与性能开销的容错远端内存系统：对象优先容错远端内存，借路径复用与按需编码降本提效
 
-### Networking & RDMA (20)
+##### Networking & RDMA (20)
 
 - [[Astragalus-ATC26]] — Astragalus：面向生产网络的语法驱动配置自动修复：基于SBFL与AST嫁接的生产网络配置自动修复，较SMT提速4–5数量级
 - [[ATLAS-ATC26]] — ATLAS：面向离网野生动物监测的专家引导可持续卫星回传系统：结合基础模型语义评分与约束强化学习的离网 LEO 卫星边缘视频回传调度系统。
@@ -136,7 +140,7 @@ updated: 2026-11-30
 - [[UniSketch-ATC26]] — UniSketch：面向高效通用流扩散度测量的统一 Sketch：以单次写入 MV2B 与虚拟鞅估计器统一四大流扩散度任务
 - [[Wang-KernelBypassTCP-ATC26]] — 内核旁路 TCP 协议栈性能来源解构：用 11 项内核消融实验解构用户态 TCP 的 3.81 倍性能差距来源
 
-### Security, Verification & Testing (24)
+##### Security, Verification & Testing (24)
 
 - [[Boomslang-ATC26]] — Boomslang：面向数据库事务隔离性检查的模块化框架：用 Superposition IR 统一编码不确定性的模块化事务隔离检查框架
 - [[Davis-ATC26]] — Davis：分布式数据库事务机制中的原子性违例缺陷实证研究与检测框架：分布式事务原子性违例实证研究与跨分片状态感知检测框架 Davis
@@ -163,7 +167,7 @@ updated: 2026-11-30
 - [[UniMM-ATC26]] — UniMM：自动化统一内存模型描述框架：表格化自动提取内存模型，用于跨 ISA 栅栏优化与合规测试
 - [[URBench-ATC26]] — URBench：Unsafe Rust 的运行时动态行为实证分析与安全防御基准套件：首份 Unsafe Rust 动态行为实证及安全防御基准套件
 
-### Data Analytics, Compilers & Quantum (6)
+##### Data Analytics, Compilers & Quantum (6)
 
 - [[EntangledEdge-ATC26]] — EntangledEdge：面向在轨量子传感与学习的分布式系统：星地端到端量子传感与联邦学习分布式系统
 - [[GraphDIB-ATC26]] — GraphDIB：面向图模式匹配的轻量级不相交集合交集旁路机制：512-bit 签名与 FPP 投影学习旁路 GPM 空交集，均提速 1.56×
@@ -172,77 +176,260 @@ updated: 2026-11-30
 - [[Shi-AIKernelDSL-ATC26]] — 面向自主内核调优的 AI 原生 GPU 内核编程语言：面向 AI 自主调优的解耦 GPU 内核 DSL 与编译器，性能超越厂商库
 - [[SynDebug-ATC26]] — SynDebug：面向容错量子计算程序的逻辑缺陷调试框架：基于稳定子抽象的零空间开销 FTQC 逻辑断言调试框架
 
-## Concepts（核心概念与机制，共 35 篇）
+### OSDI 2026（136 篇）
+##### LLM Serving & AI Infra (13)
 
-- [[AI-Agent-Systems]] — AI Agent 系统：AI Agent 系统概念页已存在且完整，无需重写
-- [[ANNS]] — 近似最近邻检索 (ANNS)：已综合 GPipeANN 与 UBASE 新建 ANNS 概念页
-- [[Chunked-Prefill]] — 分块预填充 (Chunked Prefill)：已存在完整分块预填充概念页，已综合ATC26三篇论文。
-- [[Compute-IO-Overlap]] — 计算与 I/O 重叠及 GPU 直连存储：已综合四篇ATC26论文撰写计算与I/O重叠概念页。
-- [[Concurrency-Bug-Detection]] — 并发缺陷检测与内存一致性模型：综合6篇ATC26论文，完成并发缺陷检测与内存模型概念页
-- [[Confidential-Computing]] — 机密计算与可信执行环境 (TEE)：已综合 7 篇 ATC 26 论文并写入机密计算概念页。
-- [[Congestion-Control]] — 网络拥塞控制：已综合 6 篇 ATC26 论文撰写网络拥塞控制概念页。
-- [[CUDA-Graph]] — CUDA Graph 调度优化：已撰写 CUDA-Graph 概念页，综合对比整步捕获与分层冷启动调度。
-- [[CXL]] — CXL 内存扩展与互联：已综合三篇 ATC26 论文并创建 CXL 概念页
-- [[Disaggregated-Memory]] — 分离式内存与内存池化：已综合四篇ATC26论文撰写分离式内存与内存池化概念页
-- [[Disaggregated-Serving]] — 分离式推理架构 (PD Disaggregation)：分离式推理架构概念页已完整涵盖7篇ATC26论文。
-- [[eBPF]] — eBPF 内核扩展与可观测性：已综合 6 篇 ATC 2026 论文并编写 eBPF 概念页
-- [[Formal-Verification]] — 形式化验证：已完成形式化验证概念页编写，综合六篇 ATC26 论文。
-- [[Fuzzing]] — 模糊测试 (Fuzzing)：已综合4篇ATC26论文撰写模糊测试概念页
-- [[GPU-Memory-Management]] — GPU 显存管理与共享：已综合 6 篇 ATC26 论文并生成 GPU 显存管理与共享概念页
-- [[In-Network-Computing]] — 在网计算：在网计算概念页已存在且内容完整，无需重写。
-- [[KV-Cache]] — KV Cache 管理与卸载：已综合 20 篇 ATC26 论文撰写 KV-Cache 概念页。
-- [[LLM-RL-Training]] — 大模型强化学习训练：概念页 LLM-RL-Training 已完整存在，无需重写。
-- [[LLM-Serving]] — 大模型推理服务：已综合11篇ATC26论文并完成大模型推理服务概念页撰写
-- [[Long-Context-Inference]] — 长上下文推理与训练：已综合三篇ATC26论文并创建长上下文推理与训练概念页
-- [[Memory-Safety]] — 内存安全与隔离：已综合 6 篇 ATC26 论文撰写内存安全与隔离概念页
-- [[Memory-Tiering]] — 分层内存管理：已综合六篇 ATC26 论文撰写分层内存管理概念页
-- [[Model-Parallelism]] — 模型并行：已综合 9 篇 ATC 2026 论文更新模型并行概念页。
-- [[MoE]] — 混合专家模型 (MoE)：MoE 概念页已完整存在，汇总5篇ATC26论文，无需重写。
-- [[Network-Telemetry]] — 网络遥测与测量：已完成 Network-Telemetry 概念页综合与撰写
-- [[Prefix-Caching]] — 前缀缓存 (Prefix Caching)：完成前缀缓存概念页编写，综合6篇ATC26论文
-- [[Programmable-Data-Plane]] — 可编程数据平面：已综合五篇 ATC26 论文并创建可编程数据平面概念页。
-- [[Quantization]] — 模型与 KV Cache 量化：已综合 5 篇 ATC 2026 论文更新 Quantization 概念页。
-- [[RAG]] — 检索增强生成 (RAG)：已综合四篇ATC26论文更新RAG概念页。
-- [[RDMA]] — RDMA 远程直接内存访问：已确认 RDMA.md 概念页完整覆盖11篇论文，无需重写。
-- [[Semantic-Caching]] — 语义缓存：语义缓存概念页已存在且内容完整，未作重写。
-- [[Serverless-Computing]] — Serverless 计算与冷启动优化：已合成 Serverless 计算与冷启动优化概念页（10篇ATC26）
-- [[Snapshot-Restore]] — 快照恢复与热迁移：已综合8篇ATC26论文并撰写快照恢复与热迁移概念页
-- [[Sparse-Attention]] — 稀疏注意力与高效注意力：已综合五篇 ATC 2026 论文撰写稀疏注意力概念页
-- [[Static-Program-Analysis]] — 静态程序分析：已综合 7 篇 ATC 2026 论文撰写静态程序分析概念页。
+- [[BatchGen-OSDI26]] — BatchGen：以「序列协程」重构批量推理的执行模型
+- [[DirectKV-OSDI26]] — DirectKV：面向 NVLink-C2C 超级芯片的零拷贝 KV Cache 卸载
+- [[ECHO-OSDI26]] — ECHO：原生稀疏注意力 LLM 的无损预取式 KV Cache 卸载服务系统
+- [[EcoServe-OSDI26]] — EcoServe：面向廉价以太网 GPU 集群的部分分离式 LLM 服务
+- [[Hwang-PipelineServing-OSDI26]] — Hwang：重新审视流水线并行在 LLM 服务中的流水气泡
+- [[Kairox-OSDI26]] — Kairox：在线神经元再平衡驱动的 GPU–CPU 混合 LLM 推理
+- [[OpenTela-OSDI26]] — OpenTela：把碎片化 HPC 集群联邦成统一 LLM 服务平台
+- [[Prism-OSDI26]] — Prism：用 GPU 内存气球统一空间/时间共享的多 LLM 服务
+- [[Sereno-OSDI26]] — Sereno：把推测解码改造成移动端 LLM 推理的内存带宽让路机制
+- [[Strata-OSDI26]] — Strata：长上下文服务的分层上下文缓存与 GPU 辅助 I/O
+- [[StriaTrace-OSDI26]] — StriaTrace：在线 LLM 推理的低开销常态化追踪与异常归因
+- [[Wang-Hybrid-MoE-Serving-OSDI26]] — 用 CPU–GPU 混合设计在本地达到云端级 MoE 推理 SLO
+- [[Zhang-SimpleScheduler-OSDI26]] — LMETRIC：用一次乘法取代超参调优的 LLM 请求路由
+
+##### LLM Training & RL Post-Training (12)
+
+- [[DynaRL-OSDI26]] — DynaRL：以动态超图重分配异构 RL 流水线的算力
+- [[GraCE-OSDI26]] — GraCE：用编译支持为 ML 负载解锁 CUDA Graph 的全部收益
+- [[Hetu-v2-OSDI26]] — Hetu v2：用层级异构 SPMD 注解统一表达空间与时序异构性的训练系统
+- [[MPK-OSDI26]] — MPK：把多卡张量程序自动编译成单个 mega-kernel 的编译器与运行时
+- [[RLinf-OSDI26]] — RLinf：把 RL 工作流从宏观逻辑流变换为微观执行流
+- [[RobustRL-OSDI26]] — RobustRL：面向 RL 后训练的角色化容错系统
+- [[RollArt-OSDI26]] — RollArt：解耦式多任务 Agentic RL 训练的硬件亲和编排
+- [[Seer-OSDI26]] — Seer：用组内上下文在线学习加速同步式 LLM RL 的 rollout
+- [[Syncopate-OSDI26]] — Syncopate：以 chunk 为中心的自动算通重叠多卡 kernel 编译
+- [[Tessera-OSDI26]] — Tessera：面向万亿参数异构 MoE 训练的流水线划分与通信重叠协同优化
+- [[VTC-OSDI26]] — VTC：用虚拟张量消除 DNN 编译中的数据搬运算子
+- [[Weave-OSDI26]] — Weave：用共执行组填补解耦式 RL 后训练的依赖气泡
+
+##### Training Reliability, Energy & Cluster Ops (12)
+
+- [[Chen-Pretrain-DataPipeline-OSDI26]] — 老树新枝：为大规模 LLM 预训练构建高效数据流水线
+- [[Kareus-OSDI26]] — Kareus：联合优化大模型训练的动态能耗与静态能耗
+- [[Lei-SDC-Detection-OSDI26]] — AEGIS：3,500 万 GPU 小时生产验证的在线 SDC 检测框架
+- [[Li-Heterogeneity-Hyperscale-OSDI26]] — 超大规模下的异构性：阿里 ASI 生产 AI 集群的刻画与调度实践
+- [[OpGuard-OSDI26]] — OpGuard：以 bitwise 对齐作为生产 LLM 训练的正确性判据与调试原语
+- [[QuotaMarketplace-OSDI26]] — Quota Marketplace：用动态定价与信用货币为异构价值分配 ML 训练算力
+- [[Soi-WarpSpecialization-OSDI26]] — Soi 等：把软件流水与 warp 特化统一为约束求解，自动推导 Tensor Core GPU 的最优流水线
+- [[TileLoom-OSDI26]] — TileLoom：为空间数据流加速器自动规划 tile 级程序的数据流
+- [[TrainMover-OSDI26]] — TrainMover：把中断恢复的初始化搬离关键路径的弹性训练运行时
+- [[UCCL-Tran-OSDI26]] — UCCL-Tran：把 RDMA 控制路径搬进软件 CPU，实现可扩展的多路径 GPU 传输层
+- [[UEP-OSDI26]] — UEP：用 CPU 代理打破 GPU 与网卡的垂直绑定，实现可移植的专家并行通信
+- [[Zheng-SDC-Wild-OSDI26]] — SDCHUNTER：以确定性重放定位生产训练中的 SDC 故障 GPU
+
+##### GPU, Accelerators & Compilers (12)
+
+- [[ADAngel-OSDI26]] — ADAngel：用自适应计算映射加速任意精度量化 LLM 推理
+- [[CoPilotIO-OSDI26]] — CoPilotIO：把 CPU 当作 GPU I/O 的副驾驶以释放 GPU 算力
+- [[DrsNAS-OSDI26]] — Drs.NAS：用零成本代理实现推荐系统的超高效架构搜索
+- [[Hu-AppDefined-Resources-OSDI26]] — gigiprofiler：诊断应用自定义资源引发的性能问题
+- [[MoonBright-OSDI26]] — MoonBright：把页表构建搬到 GPU、用"新地址"消除 TLB 同步的显存分配器
+- [[NEMO-OSDI26]] — NEMO：内存控制器里可编程的匹配—更新—通知遥测引擎
+- [[Nixie-OSDI26]] — Nixie：消费级 GPU 上透明高效的时间复用
+- [[SANI-OSDI26]] — SANI：让移动端 AMP CPU 的所有核心都用于 DNN 推理的异构感知框架
+- [[TypeCraft-OSDI26]] — TypeCraft：把数据类型与字段标注到每条访存指令上的轻量剖析器
+- [[Zhong-SpecToT-OSDI26]] — SPEX：用推测式探索打破 Tree-of-Thought 的奖励依赖屏障
+- [[muShell-OSDI26]] — μShell：把微内核原则搬进 FPGA shell，用 IPC 串起可复用硬件模块
+- [[qTPU-OSDI26]] — qTPU：用混合张量网络统一量子—经典程序的表达、编译与运行时
+
+##### Storage & Filesystems (12)
+
+- [[DPA-Store-OSDI26]] — DPA-Store：利用 SmartNIC 在网数据路径加速的有序 KV 存储
+- [[DeLFS-OSDI26]] — DeLFS：面向众核的去中心化日志结构文件系统
+- [[DeclarativeIO-OSDI26]] — Declarative IO：用声明式接口跨越 HDD 的 IO 墙
+- [[Espresso-OSDI26]] — Espresso：把 SSD 拆成 compute-end 与 data-end，用 CXL 在盘间共享算力造低价 JBOF
+- [[LogDrive-OSDI26]] — LogDrive：把共享日志的持久化与定序解耦，用云存储做可组合的 RAID 式元数据层
+- [[MDK-OSDI26]] — MDK：数据中心内存回收的目标与约束对调，需要一套全新工具
+- [[Oxbow-OSDI26]] — Oxbow：内核、用户态与计算型 SSD 三方协同的文件系统架构
+- [[SMARTTalk-OSDI26]] — SMARTTalk：把 SMART 日志翻译成趋势短语，让 LLM 能推理 SSD 健康与剩余寿命
+- [[TimelockDrive-OSDI26]] — Timelock Drive：把定时锁下沉到物理块，让版本系统整体移出 TCB
+- [[Umap-OSDI26]] — Umap：在分离式存储上重建 mmap，让矩阵访问回到近内存性能
+- [[WiseCode-OSDI26]] — WiseCode：用模板展开结构让宽条带向量码在 100 宽条带下真正可用
+- [[WriteGuards-OSDI26]] — WriteGuards：用区间级写入栅栏支撑强一致的分布式缓存
+
+##### GC, Vector Search & Graph (12)
+
+- [[Arctic-OSDI26]] — Arctic：首个在性能上超越锁实现的无锁自适应基数树
+- [[Duhu-OSDI26]] — Duhu：让分布式数据处理框架以 pass-by-reference 直接共享分离式内存
+- [[FORGE-OSDI26]] — FORGE：抑制分离式内存缓存系统的同步放大
+- [[Helmsman-OSDI26]] — Helmsman：RedNote 用「聚类索引 + 全闪存 + 用户态 I/O」重建十亿级 ANNS
+- [[Huang-CryptoFree-DB-OSDI26]] — ZENO：用无加密映射加速机密数据库
+- [[LAH-OSDI26]] — LAH：用预训练基础模型为静态启发式配参的缓存淘汰框架（S4-FIFO）
+- [[LifeLine-OSDI26]] — LifeLine：对齐对象与页生命周期的移动端 GC，用页重映射替代对象拷贝
+- [[Lyu-DisaggregatedGC-OSDI26]] — DGC：把并发标记外置为共享服务，削掉 JVM 的 GC 尾延迟尖峰
+- [[Merlin-OSDI26]] — Merlin：以细粒度对象刻画驱动的自适应缓存淘汰算法
+- [[Pluto-OSDI26]] — Pluto：用「静态部分镜像」与「无镜像架构」把分布式图分析的镜像开销砍掉
+- [[Zhang-GPU-EvolvingGraph-OSDI26]] — POEGA：用代理图 + 快照级并发，把 GPU 演化图分析从 I/O 墙搬到算力墙
+- [[Zhao-GraphVectorSearch-OSDI26]] — FlowANN：把「步级依赖」拆成「节点级依赖」，让单卡 GPU 跑十亿级图向量检索
+
+##### Memory, CXL & Tiering (11)
+
+- [[Blowfish-OSDI26]] — Blowfish：客户机跟踪热度、宿主机搬数据，让 VM 冷内存回收进入微秒级
+- [[Ichnaea-OSDI26]] — Ichnaea：基于保护键的精确、无损内存对象访问追踪框架
+- [[LiteSwitch-OSDI26]] — LiteSwitch：用位置相关内存分支收割亚微秒级 CXL 停顿
+- [[M3U-OSDI26]] — M3U：面向高端虚拟机 post-copy 迁移的可扩展内核内存管理
+- [[MAC-OSDI26]] — MAC：把内核元数据遍历卸载到 CXL DRAM 的近数据处理，稳住长尾延迟
+- [[Megalon-OSDI26]] — Megalon：在部分一致的 CXL 内存上解耦元数据，让 TB 级数据可跨主机共享
+- [[OBASE-OSDI26]] — OBASE：用对象级地址空间工程修复内存分级的冷热碎片
+- [[RamRyder-OSDI26]] — RamRyder：用软件定义内存通道，让云的容量与带宽解耦弹性分配
+- [[Sepia-OSDI26]] — Sepia：DDIO 遇上页着色，重审「漏 DMA」问题并提升每核网络吞吐
+- [[Soul-OSDI26]] — Soul：把缓存一致性在时空上「泛化」，用 GCP 实现分离式共享内存的高效同步
+- [[Zeng-CompactionFree-Defrag-OSDI26]] — INFINIDEFRAG：用「无限 GPA 空间」实现虚拟化环境下的免压缩内存碎片整理
+
+##### OS, Kernel & Virtualization (12)
+
+- [[Arca-OSDI26]] — Arca：以 continuation 捕获为核心系统调用的面向过程操作系统
+- [[GoodKit-OSDI26]] — GoodKit：把 VMI 观察者做成同 VMM 下的兄弟虚机，从内侧直接看外部
+- [[Janus-OSDI26]] — Janus：为安全容器重构嵌套虚拟化，CPU 在 L1 切换、内存由 L0 托管
+- [[Lamprou-Semisolates-OSDI26]] — Semisolates 与 try：在现有环境里截获并操纵不透明组件的副作用
+- [[Mohabi-OSDI26]] — Mohabi：把 Firefox 的 SpiderMonkey 从浏览器中拆分出来并用 SFI 沙箱化
+- [[NestedSEV-OSDI26]] — Nested SEV：在 SEV 云主机里跑受保护的 L1 与多个 L2 机密虚机
+- [[Xiao-MobileCPUSched-OSDI26]] — MUSCHED：把「交互能力」变成移动端一等调度目标并落地两千万设备
+- [[Xkernel-OSDI26]] — Xkernel：把内核性能常量变成可在线安全调优的旋钮
+- [[jwmalloc-OSDI26]] — jwmalloc：为移动设备从零重建并用有界模型检验验证的内存分配器
+- [[kSTEP-OSDI26]] — kSTEP：Linux CPU 调度器缺陷的系统刻画与确定性测试平台
+- [[muUSB-OSDI26]] — μUSB：用「录制—提升—重放」为 Arm TrustZone 复用复杂 USB 驱动
+- [[vBOIDs-OSDI26]] — vBOIDs：用粗粒度 BOID 抽象为容器重建 vCPU 式的调度稳定性
+
+##### Serverless, Cloud Ops & Datacenter (15)
+
+- [[Blink-OSDI26]] — Blink：为扁平化移动负载提供可信的性能采样与插桩框架
+- [[CORESEC-OSDI26]] — CoreSec：用 PAM 式"弃权代数"做 Clos 网络的根因分析
+- [[Chai-Serverless-Batch-OSDI26]] — Quark：用 Serverless 范式重构混部批处理，消除四类空闲
+- [[DVLA-OSDI26]] — DVLA：面向寿命分布漂移与长寿命 VM 放置欠账的动态调度
+- [[DiTing-OSDI26]] — DiTing：用中心–节点协同在云上统一日志、指标与追踪
+- [[ECO-OSDI26]] — ECO：在万级机队上用 LLM 做代码效率优化的生产系统
+- [[Holmes-ProcessSnapshot-OSDI26]] — Spice：用 SHELF 格式与 spliceVMA 把进程快照恢复到近热启动
+- [[Jaber-StatefulModels-OSDI26]] — Jaber 等：用高保真参考模型守护 S3 API 的行为不变性
+- [[Li-PowerPlanning-OSDI26]] — 硬件生命周期感知的机房电力规划：20% 超订与 PowerSight 无传感器预测
+- [[LibDSE-OSDI26]] — libDSE：用分布式推测执行消除持久化执行的同步落盘开销
+- [[Murakkab-OSDI26]] — Murakkab：把 Agent 工作流当作可优化计算图的资源高效编排系统
+- [[MwaitSched-OSDI26]] — mwait-sched：让 mwait 空闲对 hypervisor 可见，解掉超卖的死锁
+- [[PIMS-OSDI26]] — PIMS：用维护契约与机架搬迁把集群维护容量缓冲压到 3%
+- [[SPADE-OSDI26]] — SPADE：面向时变外部信号的 DAG 调度与动态供给联合决策
+- [[Svalinn-OSDI26]] — Svalinn：面向多资源瓶颈的模块化过载控制与内存带宽信号量
+
+##### Networking, RDMA, eBPF & Consensus (14)
+
+- [[Aletheia-OSDI26]] — Aletheia：用 ER 模型 + 关系代数静态检测微服务的数据完整性违规
+- [[Ambulance-OSDI26]] — Ambulance：用「协议操纵的赛跑」替代超时检测，让 BFT 兼具低延迟与抗减速能力
+- [[BALBOA-OSDI26]] — BALBOA：可扩展的开源 100G RoCEv2 RDMA 卸载引擎
+- [[Bodega-OSDI26]] — Bodega：用 all-to-all roster lease 在任意节点、任意时刻提供本地线性一致读
+- [[Cocoon-OSDI26]] — Cocoon：面向相关噪声差分隐私训练的跨 CPU/GPU/NMP 噪声历史系统架构
+- [[FARLock-OSDI26]] — FARLock：在非对称 RDMA 锁上恢复严格的先到先得公平性
+- [[Jetpack-OSDI26]] — Jetpack：把 1-RTT 快路径做成可插拔层，并揭示视图切换隐患
+- [[Ote-OSDI26]] — Ote：从遗留 Web 应用中提取数据库访问控制策略
+- [[PeeR-OSDI26]] — PeeR：让 softirq 中的延迟关键 eBPF 程序可抢占、可调度
+- [[Rakaia-OSDI26]] — Rakaia：在 TCP 接收路径内做消息级调度以消除 RPC 队头阻塞
+- [[SBB-OSDI26]] — SBB：用 User Interrupt 消除用户态网络运行时中的三处集中式瓶颈
+- [[ValScope-OSDI26]] — ValScope：集合与值语义统一的 DBMS 逻辑错误蜕变测试
+- [[Zhang-OrderedConsensus-OSDI26]] — Equal Opportunity：有序共识的公平性正确性条件与 Pompe-SRO 协议
+- [[vBPF-OSDI26]] — vBPF：用晚绑定把 eBPF 虚拟化成多租户运行时
+
+##### Verification, Testing & Security (11)
+
+- [[Acumen-OSDI26]] — Acumen：用累加器与安全 GC 实现加密且可问责的实时协同编辑
+- [[He-NeuroSymbolic-Verification-OSDI26]] — Neuro-Symbolic Proof Search：用微调小模型 + ITP 工具链把 seL4 证明自动化率推到 77.6%
+- [[Incr-OSDI26]] — Incr：以「外挂式增量计算」加速 Shell 程序的重复执行
+- [[Mimesys-OSDI26]] — Mimesys：用扩散模型把资源使用轨迹反解成可执行的「噪声邻居」负载
+- [[Osprey-OSDI26]] — Osprey：利用内容无关性让安全计算的分页变成透明、零误预测的推测执行
+- [[RT-OSDI26]] — RT：为流式 Shell 设计的正则类型系统
+- [[Spain-OSDI26]] — Spain：为数值计算生成简洁证明的「近似约束」体系
+- [[UCSan-OSDI26]] — UCSan：把任意 C/C++ 函数集编译成自包含可执行体的欠约束执行引擎
+- [[USEC-OSDI26]] — USEC：以资源为中心、按需开启的 Linux 强制访问控制框架（生产部署 800 万端点）
+- [[hS-OSDI26]] — hS：子进程粒度的 Shell 脚本推测式乱序执行
+- [[iLand-OSDI26]] — iLand：在无 JIT 的 iOS 沙箱里做指令级动态二进制插桩
+
+## Concepts（核心概念与机制，共 47 篇）
+
+- [[AI-Agent-Systems]] — AI Agent 系统：工具调用、多智能体运行时、工作流编排与 Agentic RL 的系统层抽象
+- [[ANNS]] — 近似最近邻检索：图索引与聚类索引在内存、SSD、GPU 上的取舍与 I/O 瓶颈
+- [[CUDA-Graph]] — CUDA Graph 调度：整步捕获、图内协调与可抢占性之间的三角权衡
+- [[CXL]] — CXL 内存扩展与互联：分层、部分一致共享、近数据计算与设备侧算力
+- [[Cache-Eviction]] — 缓存驱逐：学习增强启发式、细粒度刻画与「以命中率为目标」的前提之争
+- [[Chunked-Prefill]] — 分块预填充：批内切块、流水线气泡控制与全局路由的时间基准
+- [[Cloud-Production-Operations]] — 云生产运营：生产轨迹如何推翻容量、隔离、超订与变更所依赖的信号
+- [[Compute-IO-Overlap]] — 计算与 I/O 重叠：从 GPU 直连存储到权重流、通信重叠与发起权/完成权分离
+- [[Concurrency-Bug-Detection]] — 并发缺陷检测与内存一致性：竞态、内存序与确定性重放
+- [[Confidential-Computing]] — 机密计算与 TEE：机密性之外的可问责性、差分隐私效用与映射免加密
+- [[Congestion-Control]] — 网络拥塞控制：端侧算法、交换机信号与 ML 流量的低熵突发
+- [[Consensus-Protocols]] — 共识协议：故障检测范式（超时 vs 赛跑）、快路径可插拔性与定序正确性条件
+- [[Disaggregated-Memory]] — 分离式内存与内存池化：无一致性共享内存上的对象、缓存与同步三难
+- [[Disaggregated-Serving]] — 分离式推理 (PD Disaggregation)：阶段边界的三次重构与「双重分离税」
+- [[Energy-Efficient-Computing]] — 能效计算：频率、SM 配额与启动时机的联合优化，以及空闲的能量账
+- [[Formal-Verification]] — 形式化验证：验证成本、TCB 规模与神经符号证明生成
+- [[Fuzzing]] — 模糊测试：从字节级变异到欠约束执行、变形测试与环境合成
+- [[GPU-Collective-Communication]] — GPU 集合通信：控制面软件化与硬件 offload、垂直整合与可移植
+- [[GPU-Memory-Management]] — GPU 显存管理：控制面下移、设备侧页表与显存气囊
+- [[Graph-Processing]] — 图处理：图分析、图向量检索与图索引三条负载线上的「减法」
+- [[In-Network-Computing]] — 在网计算：载体扩张与「少一次搬运」vs「多一份算力」
+- [[KV-Cache]] — KV Cache 管理与卸载：缓冲税/管理税/传输税三笔账与硬件定义域判据
+- [[Kernel-Scheduling]] — 内核与系统调度：调度单元语义、可调常量与「不改内核」的真相
+- [[LLM-RL-Training]] — 大模型强化学习训练：解耦弹性调度 vs 单体执行流变换，与有界陈旧
+- [[LLM-Serving]] — 大模型推理服务：多模型长尾、尾延迟、调度器复杂度与平台联邦
+- [[Long-Context-Inference]] — 长上下文推理与训练：四重瓶颈中的上下文驻留与搬运
+- [[ML-Compilers-and-Kernels]] — ML 编译与 Kernel 生成：编译期搜索 vs 运行期自适应，与复用半径
+- [[Memory-Observability]] — 内存与资源可观测性：观测→动作闭环时延分层与语义获取层位
+- [[Memory-Safety]] — 内存安全与隔离：可验证分配器、TCB 收缩与副作用截获
+- [[Memory-Tiering]] — 分层内存管理：热度信号的双重失真与对象级布局/回收解耦
+- [[MoE]] — 混合专家模型：通信可移植性、容量层外移与训练侧异构
+- [[Model-Parallelism]] — 模型并行：并行度从编译期常量变为运行时变量，与表达层/调度层之争
+- [[Network-Telemetry]] — 网络遥测与测量：弃权作为一等公民，与数据落中心还是端侧
+- [[Prefix-Caching]] — 前缀缓存：加载 vs 重算的成本反转、延迟命中与准入侧时机
+- [[Programmable-Data-Plane]] — 可编程数据平面：可编程性外溢到 DPU 核、内存控制器与内核
+- [[Quantization]] — 模型与 KV Cache 量化：位划分参数化、量化进入容量账本，与瓶颈从 I/O 转向 compute
+- [[RAG]] — 检索增强生成：检索、重排与上下文拼装的系统级协同
+- [[RDMA]] — RDMA 远程直接内存访问：固定功能网卡的三重语义赤字与控制面归属五分方案
+- [[Semantic-Caching]] — 语义缓存：以语义等价替代精确匹配的复用机制
+- [[Serverless-Computing]] — Serverless 计算与冷启动优化：从 VM 边界到进程与续延边界
+- [[Snapshot-Restore]] — 快照恢复与热迁移：快照粒度从 VM → 进程 → 续延的演进
+- [[Sparse-Attention]] — 稀疏注意力与高效注意力：原生稀疏（DSA）带来的容量受限反转
+- [[Speculative-Execution]] — 推测执行：按回滚代价分四层，净收益 = 命中×节省 − 失败×回滚 − 常驻税
+- [[Static-Program-Analysis]] — 静态程序分析：在动态语言与无类型环境中的复兴
+- [[Storage-Reliability]] — 存储可靠性：可靠性职责住在哪一层，与五个数量级的延迟判据
+- [[VM-Isolation-and-Introspection]] — VM 隔离与内省：隔离边界重划与观察者自身放在哪
+- [[eBPF]] — eBPF 内核扩展与可观测性：从一等调度对象到多租户虚拟化
 
 ## Entities（系统、框架与 Benchmark，共 30 篇）
 
-- [[CacheBlend]] — 已创建 CacheBlend 实体页，综合 ATC26 论文基准与批判。
-- [[Ceph]] — 已创建 Ceph 实体页，综合 ATC 2026 后端重构与架构对照。
-- [[DeepSpeed]] — 已创建 DeepSpeed 实体页并综合相关 ATC26 论文
-- [[ext4]] — 完成实体页 ext4 编写，综合 3 篇 ATC 2026 论文。
-- [[FaaSnap]] — 已撰写 FaaSnap 实体页，综合两篇 ATC 2026 论文对比与演进
-- [[Firecracker]] — 已创建 Firecracker 实体页并综合相关 ATC 2026 论文。
-- [[FlashAttention]] — 已创建 FlashAttention 实体页并关联相关论文
-- [[HDFS]] — 已完成 HDFS 实体页撰写，综合两篇 ATC 2026 论文。
-- [[Intel-Tofino]] — 已撰写 Intel-Tofino 实体页，综合 ATC 2026 相关论文硬件设计。
-- [[Kata-Containers]] — 已写入 Kata-Containers 实体页，汇总相关论文。
-- [[Kubernetes]] — 已创建 Kubernetes 实体页并综合 ATC 2026 相关论文
-- [[Linux]] — 已完成 Linux 实体页编写，综合 6 篇 ATC 2026 论文。
-- [[LLVM]] — 已综合 6 篇 ATC 2026 论文并生成 LLVM 实体页
-- [[MCP]] — 已综合 ATC 2026 相关论文并创建 MCP 实体页。
-- [[Memtis]] — 已新建 Memtis 实体页，汇总 ATC 2026 对比与批判。
-- [[Mooncake]] — 已综合ATC 2026相关论文并创建Mooncake实体页
-- [[NCCL]] — 已创建 NCCL 实体页并综合 ATC 2026 相关论文。
-- [[P4]] — 已创建 P4 实体页，综合多篇 ATC 2026 论文。
-- [[QEMU]] — 已编写 QEMU 实体页，综合 UniMM 与 FM2 等 ATC26 扩展与评测。
-- [[Redis]] — 已综合 ATC 2026 论文并编写 Redis 实体页。
-- [[RocksDB]] — 已创建 RocksDB 实体页，综合 ATC 2026 相关研究。
-- [[RULER]] — 已创建并综合完成基准实体页 [[RULER]]，关联 Mosaic、HACK 与 DittoCache。
-- [[SeBS]] — 已综合 4 篇 ATC 2026 论文并生成 SeBS 实体页
-- [[ServerlessLLM]] — 已新建 ServerlessLLM 实体页并综合 ATC 2026 对比结果
-- [[SGLang]] — 已综合10篇ATC26论文并创建SGLang实体页
-- [[SurfaceFlinger]] — 已综合 ATC 2026 两篇论文撰写 SurfaceFlinger 实体页。
-- [[TensorRT-LLM]] — 已完成实体页 TensorRT-LLM.md 编写。
-- [[Triton]] — 已撰写 Triton 实体页并关联 6 篇 ATC 2026 论文。
-- [[vLLM]] — 已综合 23 篇 ATC26 论文撰写 vLLM 实体页
-- [[WebRTC]] — 已合成并写入 WebRTC 实体页，关联 3 篇 ATC 2026 论文。
+- [[CacheBlend]] — CacheBlend：KV 复用与位置移动后的重算代价，在 OSDI 2026 中退为坐标系上的一点
+- [[Ceph]] — Ceph：ATC 的「被重构对象」→ OSDI 的「纠删码插件宿主」
+- [[DeepSpeed]] — DeepSpeed：ZeRO 在异构 SPMD 消融中成为代价来源
+- [[ext4]] — ext4：退化为吞吐下限、CPU 效率上限与「内核免费品」保有者三重角色
+- [[FaaSnap]] — FaaSnap：从「被适配的基线」到「被否定的边界」
+- [[Firecracker]] — Firecracker：讨论重心从「恢复得多快」转向「该不该用 VM 做恢复边界」
+- [[FlashAttention]] — FlashAttention：warp 特化求解器的对齐基准
+- [[HDFS]] — HDFS：块粒度与张量粒度的错配成为新瓶颈
+- [[Intel-Tofino]] — Intel Tofino：从「被编程对象」退化为「可信互连」
+- [[Kata-Containers]] — Kata Containers：嵌套税被拆成内存翻译、机密性传递与可观测性三笔账
+- [[Kubernetes]] — Kubernetes：角色降级为部署外壳，暴露出四个结构性缺口
+- [[LLVM]] — LLVM：编译器补丁规模与版本迁移成本的新基线
+- [[Linux]] — Linux：从「策略写错了」升级为「某些抽象本身不该被继承」
+- [[MCP]] — Model Context Protocol：抽象上移到编排器算子与接口类型
+- [[Memtis]] — Memtis：从基线到「被增强的底座 / 被替换的机制」
+- [[Mooncake]] — Mooncake：跨节点 KV 池范式的适用域被带宽与 KV-to-compute 比封定
+- [[NCCL]] — NCCL：集合通信的所有权与 RCCL/NCCL 生态分裂
+- [[P4]] — P4：可编程性外溢到内存控制器，且「可编程 ≠ 可迭代」
+- [[QEMU]] — QEMU：收缩为「外科手术式修改的控制面 + 设备模型」
+- [[RULER]] — RULER：长上下文评测基准
+- [[Redis]] — Redis：从「被重写对象」到「尾延迟标尺」
+- [[RocksDB]] — RocksDB：瓶颈层级整体上移，评测口径出现分裂
+- [[SGLang]] — SGLang：从「被改写的调度器」到「被包裹的运行时」
+- [[SeBS]] — SeBS：使用维度从语言/隔离迁移到数据局部性与负载合成
+- [[ServerlessLLM]] — ServerlessLLM：从「冷启动基线」退化为「一个组件」
+- [[SurfaceFlinger]] — SurfaceFlinger：从优化对象变成延迟常数
+- [[TensorRT-LLM]] — TensorRT-LLM：KV 缓存粒度成为新软肋，评价轴转移
+- [[Triton]] — Triton：内核 DSL 的生成目标与性能对标物
+- [[WebRTC]] — WebRTC：实时通信协议栈与带宽估计基准
+- [[vLLM]] — vLLM：执行模型被 runtime 下沉、编译期上移与整体替换三面包夹
 
-## Syntheses（对比、综述与专题沉淀，共 1 篇）
+## Syntheses（对比、综述与专题沉淀，共 2 篇）
 
 - [[ATC-2026]] — ATC 2026 会议全景综述：135 篇论文的方向分布、八大领域技术脉络、关键共识与开放争议。
+- [[OSDI-2026]] — OSDI 2026 会议全景综述：136 篇论文的方向分布、十一大领域技术脉络、跨会议反转与开放争议。

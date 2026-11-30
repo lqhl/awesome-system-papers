@@ -13,6 +13,8 @@ updated: 2026-11-30
 
 在 ATC 2026 论文集合中，DeepSpeed 既在消费级 PCIe 拓扑与百万上下文激活驻留场景下被作为核心基线与瓶颈剖析对象（[[RoundPipe-ATC26]]、[[HeadFlow-ATC26]]），也在大模型多卡及多智能体强化学习训练中承担参数、梯度与优化器状态切分底座（[[HeadFlow-ATC26]]、[[FlexMARL-ATC26]]）。
 
+OSDI 2026 评估的是另一面：DeepSpeed 不再主要作为「组件」被复用，而是作为**整包机制**（ZeRO 式 DP + checkpoint-restart + 隐式初始化）被检验，结论是它把模型「放下」的能力仍不可替代，而把集群「用满」与「快速恢复」的能力已被 [[Hetu-v2-OSDI26]] 与 [[TrainMover-OSDI26]] 从结构上超越。
+
 ---
 
 ## ATC 2026 论文中的使用、对比与剖析
@@ -50,9 +52,49 @@ updated: 2026-11-30
 | [[HeadFlow-ATC26\|HeadFlow]] | ZeRO-Offload、ZeRO-3、Ulysses SP、ZeRO | 对比基线 + 组合底座 | ZeRO-Offload 32K OOM、Ulysses 4B 24K 吞吐降 26.9%；24B 1M 训练与 4-way ZeRO 组合 |
 | [[FlexMARL-ATC26\|FlexMARL]] | DeepSpeed v0.16.9（ZeRO-3） | 训练引擎底座 | 配合进程组按需重建与 `Set/Get` 状态换入换出支撑大规模 MARL 稀疏训练 |
 
+## 在 OSDI 2026 论文中的角色总览
+
+| 论文 | 关系 | 涉及组件 | 核心发现与量化结果 |
+|---|---|---|---|
+| [[Hetu-v2-OSDI26]] | 性能基线（三类场景均最慢） | ZeRO-1（弹性场景禁用）、offload、checkpoint-restart | 同构 16×H800 上 32B 每步 **11.41 s**（Megatron 9.54、HSPMD 9.82）；70B 异构 **29.59 s** vs HSPMD 15.13；混合长度 32K **36.52 s** vs 12.56；checkpoint-restart **69.63–95.37 s** |
+| 同上（消融） | ZeRO 代价的首次单独定价 | 禁用 ZeRO-1 | 为支持免重启恢复，HSPMD 与 Oobleck 均禁用 ZeRO-1：32B 每步由 **6.05 s 退化到 6.91 s**（约 **15%**，附录 C.3） |
+| [[TrainMover-OSDI26]] | 恢复路径上的结构负债 | 隐式初始化 + ZeRO 无冗余 | 初始化分散在 PyTorch/NCCL/CUDA 各层且无法单独调用；ZeRO 类分布式优化器无冗余，非预期故障必须回落远端 checkpoint；框架初始化 4.45 分钟中 checkpoint 加载占 **35.1%** |
+| [[GraCE-OSDI26]] | 与编译器优化存在显存预算冲突 | CGCT（把 CPU 张量搬到 GPU）、Parameter Indirection | CGCT 永久增加显存占用，作者明确警告对依赖 ZeRO-Offload / weight offloading 的模型可能直接 OOM；PI 虽使重放期峰值显存降低 **15%**，但无受限场景回退策略 |
+| [[BatchGen-OSDI26]] | 卸载基线之一 | ZeRO 式状态卸载作为对照 | 卸载对照中最强基线为 FlexGen/MoE-Lightning，DeepSpeed 未被列为最强项；BatchGen 单张 A5000（24 GB）上相对最强卸载基线最高 **9.6×** |
+| [[OpGuard-OSDI26]] | 跨栈对齐的检验床 | DeepSpeed 作为开源评测对象 | 10 个真实 issue（Megatron-LM、DeepSpeed、GPT-NeoX、HuggingFace）中 **8/10** 精确定位，含 4 个长期未解；生产 20 起故障全部定位到责任算子 |
+| [[Kareus-OSDI26]] | 谱系前驱（概念引用） | DeepSpeed Domino（nanobatching） | 将 Domino 归入「缩短迭代时间以降静态能耗」的 nanobatching 谱系，与 Perseus 的频率缩放正交，二者叠加仍有剩余空间 |
+| [[Cocoon-OSDI26]] | 同源思想的延伸对象 | ZeRO / ZeRO-Offload / ZeRO-Infinity | 把「挤出 GPU」的对象从优化器状态换为噪声历史，与 checkpointing 共享「按带宽与容量剖面划分」的方法论（§8） |
+| [[Wang-Hybrid-MoE-Serving-OSDI26]] | 组件复用（SP） | DeepSpeed-Ulysses | 作为 zigzag context parallel 的实现基础之一，与 StripedAttention/ring-flash-attention 并列（§3） |
+| [[Tessera-OSDI26]] | 谱系对照（概念引用） | DeepSpeed-MoE | 被归为「系统级自适应负载均衡」路线，与 Tessera「不精确均衡 token、而是吸收空洞」的立场对立（§5） |
+
+## 核心机制演进：从可组合底座到结构不适配
+
+### 1. 端到端地位下降：ATC 的「瓶颈但可组合」变成 OSDI 的「三场景均最慢」
+
+ATC 2026 对 DeepSpeed 的判断是双面的：[[RoundPipe-ATC26]] 证明 ZeRO-Offload/Infinity 在消费级 PCIe 上使 DP All-Gather 占训练总时间约 **70%**，但 [[HeadFlow-ATC26]] 同时把它当作**正交组合底座**（Mistral-24B 1M 上下文靠 SP2 + 4-way ZeRO 才跑得起来），[[FlexMARL-ATC26]] 则直接以 ZeRO-3 为训练引擎。OSDI [[Hetu-v2-OSDI26]] 给出的三个场景里，DeepSpeed 均为最慢：同构 32B **11.41 s**（比 Megatron 9.54 慢 **19.6%**）、70B 异构 **29.59 s**（HSPMD 15.13，约 **2×**）、32K 混合长度 **36.52 s**（HSPMD 12.56，约 **2.9×**）。
+
+口径警告：Hetu v2 为支持免重启恢复而在所有对比系统中**禁用了 ZeRO-1**，因此这组数字不能读作「DeepSpeed 比 HSPMD 慢 2–3×」，而应读作「ZeRO 式 DP + checkpoint-restart 这一整包机制与异构/弹性场景结构性不匹配」。反过来 Hetu v2 也承认同构下自己比 Megatron 慢约 **3%**，说明基线并非被刻意弱化。
+
+### 2. ZeRO 的代价被首次单独定价
+
+ATC 中 ZeRO 的代价是隐式的（[[RoundPipe-ATC26]] 的 70% 通信占比、[[HeadFlow-ATC26]] 的 32K OOM 与 66.4 GiB 粗粒度卸载）。OSDI 给出一个可直接引用的数字：为与 Oobleck 对齐弹性能力而**禁用 ZeRO-1**，32B 模型每步从 **6.05 s 退化到 6.91 s（约 15%）**（[[Hetu-v2-OSDI26]] 附录 C.3）。这是本届唯一把「ZeRO 换来的显存节省」反过来标成「弹性税」的度量，且它与 ATC [[HeadFlow-ATC26]] 的结论互补：ZeRO 的价值随**显存紧张程度**上升，弹性价值随**故障频率**上升，两者在同一集群里互相抵消。
+
+### 3. 恢复路径上的结构负债
+
+[[TrainMover-OSDI26]] 对 DeepSpeed 的批评不是性能而是**可拆分性**：(a) 初始化步骤分散在 PyTorch、NCCL、CUDA 各层且隐式触发（内存布局特化与 fused kernel 只在真数据到来时生效），PP 训练下还因 stage 间 P2P 依赖而串行，无法单独调用；(b) ZeRO 类分布式优化器无冗余，非预期故障只能回落到远端 checkpoint，把延迟推回 [[Chen-Pretrain-DataPipeline-OSDI26]] 讨论的 I/O 慢路径。这两点直接反转了 ATC「ZeRO 与上层系统正交兼容」的判断：**稳态正交，故障态串行**——正交兼容的前提是「只增显存收益、不增恢复成本」，而后者在 OSDI 被证实不成立。
+
+### 4. 与编译器侧优化的显存预算冲突
+
+[[GraCE-OSDI26]] 的 CGCT 会把 CPU 张量/标量迁到 GPU 以使其可被 CUDA Graph 捕获，作者自己指出这会**永久增加显存占用**，对依赖 ZeRO-Offload 或 weight offloading 才能放下的模型可能直接 OOM，且未给出回退策略；Parameter Indirection 虽使重放期峰值显存降低 **15%**，但前提是不再为输入保留静态占位符。两篇 OSDI 工作因此构成一个未被实验验证的张力：**发射开销优化与状态卸载在显存预算上互斥**，而两边都没在对方的测试床上跑过。
+
+### 5. 仍然不可替代的部分
+
+DeepSpeed 在 OSDI 2026 的价值集中在**组件而非整机**：Ulysses SP 仍是 [[Wang-Hybrid-MoE-Serving-OSDI26]] zigzag CP 的基础；ZeRO 作为「把状态挤出 GPU」的思想母体被 [[Cocoon-OSDI26]] 延伸到噪声历史；[[OpGuard-OSDI26]] 把它当作跨栈对齐能力的检验床（10 个开源 issue 定位 8 个）；[[DrsNAS-OSDI26]] 甚至只用它统计 #FLOPs。这与 ATC 的 [[FlexMARL-ATC26]]（直接以 v0.16.9 ZeRO-3 为引擎）一致：**当目标是「把模型放下」时 DeepSpeed 仍是默认选项；当目标是「把集群用满」时它已不是**。
+
 ---
 
 ## 关联脉络
 
 - **核心技术概念**：[[Model-Parallelism]]、[[GPU-Memory-Management]]、[[Compute-IO-Overlap]]、[[Long-Context-Inference]]、[[Pipeline-Parallelism]]、[[CPU-Offloading]]、[[Activation-Offloading]]、[[Sequence-Parallelism]]
 - **相关系统与框架**：[[PyTorch-FSDP]]、[[Megatron-LM]]、[[Ulysses]]、[[RingAttention]]、[[Mobius]]、[[vLLM]]、[[FlashAttention]]
+- **OSDI 2026 相关论文**：[[Hetu-v2-OSDI26]]、[[TrainMover-OSDI26]]、[[GraCE-OSDI26]]、[[BatchGen-OSDI26]]、[[OpGuard-OSDI26]]、[[Kareus-OSDI26]]、[[Cocoon-OSDI26]]、[[Tessera-OSDI26]]、[[Wang-Hybrid-MoE-Serving-OSDI26]]、[[DrsNAS-OSDI26]]

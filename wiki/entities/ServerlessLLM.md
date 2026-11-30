@@ -13,6 +13,8 @@ updated: 2026-11-30
 
 在 **ATC 2026** 收录的多篇 Serverless LLM 推理与基础设施论文中，ServerlessLLM 既被广泛用作冷启动加载优化与权重局部性调度的**标准对比基线**，也作为揭示「权重加载之后/之外新瓶颈」的**参照系与互补对象**。
 
+在 **OSDI 2026** 的 7 篇引用中，ServerlessLLM 的角色再次位移：它不再是「被比较的系统」，而是**被吸收的组件**（[[BatchGen-OSDI26|BatchGen]] 直接复用其内存映射检查点格式）与**被加速的对象**（[[Umap-OSDI26|Umap]] 把权重加载推到存储原语层），且唯一给出直接对比的[[Prism-OSDI26|Prism]] 判定它在四个基线中 **TTFT SLO 达成率最差**。
+
 ---
 
 ## ATC 2026 论文中的对比、批判与演进
@@ -48,8 +50,37 @@ updated: 2026-11-30
 
 ---
 
+## OSDI 2026 论文中的角色总览
+
+| 论文 | 与 ServerlessLLM 的关系 | 涉及机制 | 核心发现与关键数据 |
+|---|---|---|---|
+| [[Prism-OSDI26\|Prism]] | **唯一直接对比基线**（时间共享/换入换出路线代表） | 无服务器式换入换出 + 按 checkpoint 局部性选择最快启动节点 | 四基线中 **TTFT SLO 达成率最差**，因为「完整冷启动仍主导请求延迟」；且允许无界 batch 使 P99 TPOT 最差。Prism 在 18 个 1B–8B 模型场景只用 **4/5 张 GPU** 就达 99% TTFT+TPOT，而所有基线 8 卡仍不达 99% TTFT（§7.2） |
+| [[BatchGen-OSDI26\|BatchGen]] | **组件复用（非基线）** | 复用其内存映射检查点格式以适配 spot 实例寿命，另加 2 MB 大页 | TB 级 KV 池初始化从**分钟降到秒**；该组合仅作为工程积木出现，不再是被批判对象（§5.6） |
+| [[Umap-OSDI26\|Umap]] | **上游加速对象（正向）** | 文件后端矩阵 mmap（vLLM 权重初始化的默认姿势） | vLLM 权重加载比 mmap-IO 快 **2.3×**、接近纯内存；作者明确点出这正是 ServerlessLLM 那类冷启动优化的落地场景 |
+| [[Nixie-OSDI26\|Nixie]] | 互补关系（非对抗） | 应用感知的组件卸载 | Nixie 明确二者互补：ServerlessLLM/Prism/Aegaeon 走 KV 级选择性重载，Nixie 覆盖无 KV cache 的扩散/修图/视频负载 |
+| [[RollArt-OSDI26\|RollArt]] | 只作为血缘引用 | — | 仅被引为「serverless 推理的低延迟先例」，**无任何量化对比** |
+| [[Murakkab-OSDI26\|Murakkab]] | 只作为血缘引用 | 单模型弹性与抢占 | 被列为其动态资源可用性实验的相关工作，**无直接对比** |
+| [[GraCE-OSDI26\|GraCE]] | 谱系参照 | 预捕获图 + 物化/恢复 | 关注 CUDA Graph 的**持久性**，与 GraCE 的「更广、更高效地部署」互补，无量化对比 |
+
+### 4. OSDI 2026：从「冷启动基线」退化为「一个组件」
+
+ATC 2026 对 ServerlessLLM 的使用方式是「给出百分比」（gKSM：服务率 26.9% vs 99.97%；IgniteServe：启动延迟 −65.4%；Festina：能耗 1.56×）。OSDI 2026 把这个模式拆成了三件不同的事：
+
+- **被吸收为格式**：[[BatchGen-OSDI26]] 直接复用它的内存映射检查点格式（并配 2 MB 大页把 TB 级池初始化从分钟降到秒），说明「权重 mmap + 快速加载」已经从系统卖点沉淀为通用积木。
+- **被下推到存储原语**：[[Umap-OSDI26]] 在分离式存储上重建 mmap，令 vLLM 权重加载比 mmap-IO 快 **2.3×**；作者本人把「ServerlessLLM 的 vLLM 权重加载冷启动优化」列为该 2.3× 的落地场景。即 ATC 2026 的瓶颈层在 OSDI 2026 又被向下推开了一层。
+- **被判定为错误的时间共享**：[[Prism-OSDI26]] 唯一的直接对比结论是「因为完整冷启动仍主导延迟」，ServerlessLLM 的 TTFT 达成率在四基线中最差，且无界 batch 抬高 P99 TPOT。它与 ATC 2026 的 [[IgniteServe-ATC26]] 结论互为补充：IgniteServe 证明权重加载被压低后，编译与 CUDA Graph 捕获会成为启动新主项；Prism 则证明即使只看「换入换出」本身，在 TTFT SLO 低至 **0.04–0.13 s** 的场景下也根本不可行。
+
+### 5. 与 ATC 2026 结论的印证与反转
+
+ATC 2026 对 ServerlessLLM 的三条批判在 OSDI 2026 全部**未被反驳**（跨框架显存不可共享、加载后仍有优化阶段瓶颈、能耗不感知），但**问题域被绕开了**：Prism 用显存气球（kvcached）把「是否换出模型」从一个调度决策降为一个物理页回收动作，模型本身常驻引擎池的虚拟地址空间与分布式上下文，激活 1B–8B 只需 **0.7 s**；BatchGen 则把加载降级成格式问题。
+
+由此出现一个值得记录的反转：ServerlessLLM 的两大核心机制——**权重局部性调度**与**实时迁移**——在 OSDI 2026 没有任何一篇论文复用或与之对比；真正被继承的是最不起眼的一项（检查点文件格式）。对照 ATC 2026 中 gKSM 对「实时迁移损害隔离与尾延迟」的批判，可以给出一个较强的解读：**调度层的权重局部性假设已被 runtime 层的显存虚拟化取代**。但需保留两点限定：（1）Prism 的评测是 58 个 ≤70B 模型、全部可装入单卡或 TP=4/8 的集合，未覆盖 cross-node 模型迁移；（2）ServerlessLLM 在真实 serverless 平台（函数级、无状态、请求稀疏）仍可能是更自然的形态，而 OSDI 2026 的 Prism/BatchGen 都是常驻服务场景。
+
+---
+
 ## 关联概念与系统
 
 - **领域概念**：[[Serverless-Computing]]、[[CUDA-Graph]]、[[LLM-Serving]]
 - **底层引擎与相关系统**：[[vLLM]]、[[SGLang]]
 - **ATC 2026 相关论文**：[[gKSM-ATC26]]、[[IgniteServe-ATC26]]、[[Festina-ATC26]]、[[HybridFaaS-ATC26]]、[[CacheFS-ATC26]]
+- **OSDI 2026 相关论文**：[[Prism-OSDI26]]、[[BatchGen-OSDI26]]、[[Umap-OSDI26]]、[[Nixie-OSDI26]]

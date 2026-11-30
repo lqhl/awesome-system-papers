@@ -11,6 +11,8 @@ updated: 2026-11-30
 
 **vLLM** 是开源的高吞吐大语言模型（LLM）与多模态大语言模型（MLLM）推理服务框架，围绕 **PagedAttention** 分页式 [[KV-Cache]] 显存管理、连续批处理（Continuous Batching）、[[Chunked-Prefill]]、[[Prefix-Caching]] 与分布式执行构建。在 USENIX ATC 2026 的系统研究中，vLLM 扮演了绝对主流的**实验底座、扩展宿主与核心对比基线**：共有 23 篇论文直接在其上实现系统原型、对其进行透明驱动/存储层优化或将其作为核心对比基准（涵盖从 `v0.8.5` 到 `v0.21.1` / V1 引擎的多代演进，并横跨 NVIDIA CUDA、AMD ROCm、Ascend NPU 与机密 GPU TEE 等异构硬件平台）。
 
+在 **OSDI 2026** 的 22 篇论文页（共 23 处 `[[vLLM]]` 引用，含 1 处概念页链接）中，vLLM 的角色发生了一次不易察觉但重要的迁移：它依然是最常见的基线（NoDG 共置的默认代表、纯 TP 的性能上界、纯负载均衡调度的代名词），但**不再是主要的改造宿主**——ATC 2026 时期「在 vLLM 调度器内注入策略」的主流范式，在 OSDI 2026 被三条外力包夹：下沉到 GPU runtime 的 shim（[[Prism-OSDI26|Prism]] 的 `kvcached`，在 SGLang 上只需 22 行）、上移到编译期与 GPU 常驻调度（[[MPK-OSDI26|MPK]]）、以及直接替换执行模型（[[BatchGen-OSDI26|BatchGen]] 的序列协程）。与此同时，vLLM 在 **RL 后训练 rollout** 场景获得了新的规模化角色（[[Seer-OSDI26|Seer]]、[[RLinf-OSDI26|RLinf]]、[[RollArt-OSDI26|RollArt]]、[[DynaRL-OSDI26|DynaRL]]、[[Weave-OSDI26|Weave]]）。
+
 ---
 
 ## 一、在 ATC 2026 中的角色定位
@@ -54,7 +56,28 @@ updated: 2026-11-30
 
 ---
 
-## 三、跨论文技术主题与结构性局限剖析
+## 三、在 OSDI 2026 论文中的角色总览
+
+| 论文 | 与 vLLM 的关系 | 涉及版本 / 组件 | 关键量化结果 |
+|---|---|---|---|
+| [[EcoServe-OSDI26\|EcoServe]] | **NoDG 代表基线 + macro instance 内的单机运行时底座** | vLLM 0.7.3（单机执行），跨设备用 Ray | L20 以太网 32 卡上 P90 goodput 超 vLLM **2.01×**（吞吐口径 1.96×）、H100 上 **1.34×**；SLO 收紧到 (1 s,50 ms) 时 vLLM P99 吞吐 16→**6.4 rps（−60.0%）** |
+| [[Hwang-PipelineServing-OSDI26\|Hwang]] | TP 路线的默认实现，且是「请求归属终身固定」的批判对象 | PCIe 4.0、4×A100 | 真实 AzureConv trace 上 **TP（vLLM 式）SLO 达成率仅 1.9%**，离线搜出的 PP_static 达 **92.5%**；但按 MLPerf 预算 TP 仍可支撑比 PP 高约 **1.2×** 的请求率 |
+| [[ECHO-OSDI26\|ECHO]] | 纯 TP 基线，亦是被 MLA 显存布局反噬的对象 | vLLM v0.11.1 TP8（**不支持 DP+TP 组合**） | 最大吞吐 ECHO 超 vLLM **4.1×**；vLLM 因 MLA 的 KV 无法按 TP 切分，8 卡总池仅 **180K token**、有效批约 **1.5** |
+| [[Strata-OSDI26\|Strata]] | 分层 KV 缓存基线 | vLLM v0.8.5 + LMCache v0.2.1，页 32 | 同 TTFT 下吞吐超 vLLM-LMCache **2.6×/2.1×/5×**（8B/14B/70B）；页 1→512 使平均 TTFT 涨 **2×**、P90 涨 2.9× |
+| [[DirectKV-OSDI26\|DirectKV]] | 上游 KV allocator 的整合目标；swap 式卸载的代表 | 不改调度，只替换 attention 执行路径 | HBM 常驻（SGLang/vLLM 式）平均 **92 GB** vs DirectKV **47 GB**（−43%）；swap 的 `cudaMemcpyAsync` 地址变化会**强制 CUDA Graph 重捕获** |
+| [[Prism-OSDI26\|Prism]] | 生态被「下沉改造」的直接证据 | 原版 MuxServe 构建于 vLLM 且只支持 Llama-2，Prism 后端改为 SGLang | 用 `kvcached` 把 MuxServe 迁到 SGLang（MuxServe++）后性能相当或更好（表 2）；58 模型/32×H100 上 Prism 用 **16 卡**达 99% TTFT，MuxServe++ 需 32 卡 |
+| [[BatchGen-OSDI26\|BatchGen]] | 「延迟优先 + 一次前向原子」执行模型的同罪基线 | vLLM v0.11.2 | 128×H20 上 BatchGen 超 SGLang-Optimized **2.2–2.3×**；即便相对 TensorRT-LLM 仍优 **10%**，说明协程调度的收益与 kernel 优化**正交** |
+| [[Zhang-SimpleScheduler-OSDI26\|LMETRIC]] | 生产调度器基线 + router 重实现对象 | vLLM-v1 v0.12.0（含 chunked prefill），16×H20 | LMETRIC 相对 vLLM 平均 TTFT 降 **92%**、TPOT 降 **24%**；**仅给 vLLM 加 KV 感知**即 TTFT −84%、TPOT −17%；但在 BAILIAN 一个 thinking 热点窗口内 LMETRIC **反输给 vLLM** |
+| [[MPK-OSDI26\|MPK]] | 直接对标基线，且被视为「CPU 侧调度」范式的代表 | FlashInfer/FlashAttention + cuBLAS/CUTLASS，开 paged attention 与 continuous batching | Qwen3-8B/A100 每 token 解码 **14.5 ms → 12.5 ms**（按 16 GB/1.6 TB/s 估算的硬件下界约 10 ms）；8 卡相对 SGLang/vLLM **1.1–1.4×** |
+| [[MoonBright-OSDI26\|MoonBright]] | PagedAttention「软件分页」路线的正面竞争对象 | block table 元数据在 CPU 上 `deepcopy` | beam width 2/4 时每请求 **452/780 次 fork**；batch 128 下吞吐 **2.5×（w=2）/3.6×（w=4）** |
+| [[UEP-OSDI26\|UEP]] | EP 通信后端的 drop-in 接入面（非基线） | 以 20.8K 行 C++ 扩展 DeepEP，API 兼容 | 可 drop-in 接入 vLLM/SGLang/Megatron-LM；SGLang 实测 CPU 利用率仅由 8% 升至 22% |
+| [[StriaTrace-OSDI26\|StriaTrace]] | 被观测的生产服务栈 | vLLM EngineCore / GPUWorker 分层与异步调度 | 单推理步 **10,000+ 次函数调用**；粗粒度插桩把点从 O(1000) 降到 **O(10)**、不到总函数 1%；内置 OpenTelemetry 导出因 GIL 争抢阻塞可 **>100 ms** |
+| RL 后训练族：[[Seer-OSDI26\|Seer]]、[[RLinf-OSDI26\|RLinf]]、[[RollArt-OSDI26\|RollArt]]、[[DynaRL-OSDI26\|DynaRL]]、[[Weave-OSDI26\|Weave]] | **rollout 引擎**（vLLM 0.8.4 及内部衍生版，prefix caching 与 CUDA graphs 常开） | `max_running_requests`、KV 驱逐语义 | RollArt 以 vLLM 0.8.4 rollout + Mooncake 0.3.7 做跨集群权重中转，隐藏 **67–78%** 拉取开销、暴露开销 38.6–157.0 s → ≤**9.6 s**、端到端 1.10–1.16×；RLinf 中 rollout 与训练争显存迫使 `max_running_requests` 从 256 下调 |
+| [[Kairox-OSDI26\|Kairox]]、[[Murakkab-OSDI26\|Murakkab]] | 语义边界与云端参照系 | — | Kairox 指出 vLLM/Mooncake 假设**基座模型全量驻留 GPU**，不适用于消费级神经元级 offload；Murakkab 用 vLLM v0.9 承载全部自托管模型 |
+
+---
+
+## 四、跨论文技术主题与结构性局限剖析
 
 尽管 vLLM 已成为系统研究的基础设施共识，ATC 2026 的多篇论文从不同切面暴露了其默认机制在新型工作负载与大规模集群下的结构性局限：
 
@@ -75,9 +98,41 @@ updated: 2026-11-30
 - **分离式架构下的粒度与网络瓶颈**：[[ATP-ATC26]] 绕过运行期重组 TP 通信域的高代价，在调度层协调固定 TP 的异构 vLLM 实例池；[[ELDR-ATC26]] 补齐了 vLLM 在 PD 分离式 MoE 服务中 Decode 路由缺乏专家局部性感知的问题；[[HACK-ATC26]] 则针对低带宽云实例（10–50 Gbps）扩展其分离式 KV 传输与同态压缩计算，同时缓解了 Decode 阶段 HBM 显存与访存瓶颈。
 - **SSD 卸载碎片与高能效控制缺失**：[[ShaperIO-ATC26]] 展示了 vLLM KV-Cache NVMe 卸载在高并发写交织下的 FTL 碎片退化；[[Festina-ATC26]] 指出依赖默认硬件频率调控会使多模型共置下的推理系统产生显著的频率偏斜与高功耗浪费。
 
+### 5. 执行模型与放置粒度：ATC 的「改调度器」被 OSDI 的「换执行模型」包夹
+
+ATC 2026 的主流范式是在 vLLM 内部注入或替换调度策略（[[Feather-ATC26]]、[[HYPIC-ATC26]]、[[TwinCache-ATC26]]、[[RPS-Serve-ATC26]]），单点收益普遍在 2–4×。OSDI 2026 从三条互不重叠的路径否定了「继续在 vLLM 调度器内部加策略」这一前提：
+
+- **下沉到 GPU runtime**：[[Prism-OSDI26]] 把显存管理放到引擎与驱动之间（`kvcached`），权重与 KV 可跨模型互相挪用，集成只需 **22 行**（§5.2、§7），并顺手把 MuxServe 从 vLLM 移植到 SGLang。
+- **上移到编译期与 GPU 常驻调度**：[[MPK-OSDI26]] 把 continuous batching 与 paged attention 搬进 mega-kernel，用一个 task 完成「移除完成请求、接纳新请求、更新 KV 元数据」，消掉 host–device 同步（14.5 → 12.5 ms）。
+- **直接替换执行模型**：[[BatchGen-OSDI26]] 把 vLLM/SGLang/TensorRT-LLM 归为「序列静态绑定固定 GPU + 一次前向原子」的继承性错误，改用序列协程后在 128 卡上取得 2.2–2.3×。
+
+**反向证据**：[[StriaTrace-OSDI26]] 恰恰依赖 vLLM 的 CPU 侧分层（EngineCore ↔ GPUWorker ↔ 前端）来定位关键同步点，把插桩点从 O(1000) 降到 O(10)。被 MPK/BatchGen 判为性能税的结构，同时是可运维性的唯一锚点——这是本届会议内未被调和的张力。
+
+### 6. KV 归属：四条互斥路线共用同一个基线
+
+OSDI 2026 在「KV 该放在哪」上同时给出四条互斥答案，共同参照点都是 vLLM 式「KV 常驻 HBM 的 NoDG 实例」：
+
+| 路线 | 代表 | 相对 vLLM 的量级 | 失效条件 |
+|---|---|---|---|
+| 不搬（分时扮演 P/D） | [[EcoServe-OSDI26]] | P90 goodput **2.01×**（L20 以太网）/ **1.34×**（H100 IB） | 超大模型或极紧 SLO；作者自述甜区仅 30B–130B |
+| 搬到 CPU 但零拷贝 | [[DirectKV-OSDI26]] | 显存 −**43%**，延迟 1.55–3.95 s → **0.75 s** | 纯 PCIe 上「只是容量扩展机制」；MLA/稀疏注意力需重写 tiling |
+| 搬到 host + graph 化 + 无损预取 | [[ECHO-OSDI26]] | **2.15×**（vs SGLang）/ **4.1×**（vs vLLM） | GPU 池命中率 0.97–0.99 时预取只值 4% |
+| 分层缓存 + 带宽感知调度 | [[Strata-OSDI26]] | **2.6×/2.1×/5×**（同 TTFT 吞吐） | 仅在 prefill 主导时成立（ReviewMT 上 8B 降到 1.7×） |
+
+量级差异几乎完全由**互联带宽**决定：EcoServe 在 10 Gbps 以太网得 2.01×、在 8×400 Gbps IB + NVLink 只 1.34×；DirectKV 在 NVLink-C2C 上比 PCIe 快最多 4.2×。因此 vLLM 的「KV 全在 HBM」不是缺陷而是**硬件前提**，OSDI 2026 的价值在于把这个前提显式化成一张决策表。
+
+### 7. 调度智能的边际收益衰减（对 ATC 2026 的一处反证）
+
+ATC 2026 的显学是「更精细的建模」：性能模型驱动的批匹配（[[CacheSched-ATC26]]）、$O(\log W)$ 哈希前缀树（[[Feather-ATC26]]）、模拟器辅助放置（[[ATP-ATC26]]）。OSDI 2026 给出两条反证：[[Zhang-SimpleScheduler-OSDI26|LMETRIC]] 用 4 行乘法取代全部超参调优，并指出把一个为 Qwen2-7B 调好的模拟器直接用于 Qwen3-30B，TTFT/TPOT 尾延迟相差 **75.6%/79.7%**；[[Prism-OSDI26]] 把 $N^M$ 量级的联合优化收敛成单一标量 **KVPR**。但两者都有硬边界：LMETRIC 只在**同构单模型单集群**成立，且在 BAILIAN 一个 thinking 热点窗口内反输给 vLLM；Prism 的跨节点迁移只能退化为「驱逐+重激活」。分歧点不在算法优劣，而在**部署异构度的假设**。
+
+### 8. 生产化门槛：CUDA Graph 从「成本」升级为「可行性前提」
+
+ATC 2026 把 CUDA Graph 当作启动成本（[[IgniteServe-ATC26]]：V1 全冷启动中编译与 graph 捕获占优化阶段 48.6%–83.7%）。OSDI 2026 把它升级为系统是否可行的判据：[[ECHO-OSDI26]] 指出 SGLang allocator 的动态 slicing 使**整条解码路径无法进图**，[[DirectKV-OSDI26]] 指出 swap 式 memcpy 的地址变化会强制重捕获，[[MPK-OSDI26]] 则以按 batch size 2 的幂预生成多张 tGraph 规避。换言之，引擎的可扩展面不只取决于调度接口，还取决于**其显存分配器能否被图捕获**。
+
 ---
 
-## 四、关联概念与脉络
+## 五、关联概念与脉络
 
+- **OSDI 2026 直接交互**：[[EcoServe-OSDI26]]、[[ECHO-OSDI26]]、[[Strata-OSDI26]]、[[DirectKV-OSDI26]]、[[Prism-OSDI26]]、[[BatchGen-OSDI26]]、[[Hwang-PipelineServing-OSDI26]]、[[Zhang-SimpleScheduler-OSDI26]]、[[MPK-OSDI26]]、[[MoonBright-OSDI26]]、[[StriaTrace-OSDI26]]、[[UEP-OSDI26]]
 - **核心技术概念**：[[LLM-Serving]]、[[KV-Cache]]、[[Prefix-Caching]]、[[Chunked-Prefill]]、[[Disaggregated-Serving]]、[[GPU-Memory-Management]]、[[CUDA-Graph]]、[[Quantization]]、[[MoE]]、[[Long-Context-Inference]]、[[Memory-Tiering]]
 - **新兴交叉领域**：[[AI-Agent-Systems]]、[[RAG]]、[[Serverless-Computing]]、[[Confidential-Computing]]、[[Snapshot-Restore]]、[[LLM-RL-Training]]、[[RDMA]]

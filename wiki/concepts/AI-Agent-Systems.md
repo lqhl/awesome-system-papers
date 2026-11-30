@@ -2,13 +2,15 @@
 type: concept
 title: AI Agent 系统与编排
 aliases: ["AI Agent Systems", "LLM Agents", "Agentic Systems"]
-tags: [ai-agent-systems, multi-agent-systems, llm-serving, mcp, agent-infra, kv-cache]
-updated: 2026-11-29
+tags: [ai-agent-systems, multi-agent-systems, llm-serving, mcp, agent-infra, kv-cache, agentic-rl, workflow-orchestration]
+updated: 2026-11-30
 ---
 
 # AI Agent 系统与编排 (AI-Agent-Systems)
 
 **AI Agent 系统与编排**研究如何围绕大语言模型（LLM）构建高吞吐、低延迟、可状态回溯、安全可控且可观测的智能体运行时与基础设施栈。基于 USENIX ATC 2026 集中涌现的 11 项系统研究，该领域已从早期的「ReAct 提示词循环 + 黑盒模型 API」演进为跨越**运行时控制流、工具网关与分页记忆、分布式 KV 推理调度、有状态沙箱与强化学习后训练、以及机密隔离与结构化故障归因**的全栈系统工程问题。
+
+OSDI 2026 沿三个新方向补上 ATC 2026 留下的空白：**工作流级的声明式编译与资源联合优化**（[[Murakkab-OSDI26]]）、**agentic RL 的子阶段硬件亲和**（[[RollArt-OSDI26]]）、**推理期搜索的推测式并发**（[[Zhong-SpecToT-OSDI26]]）。共同点是把调度单元再往下推一层：不再只是请求，而是**子图与子阶段**。
 
 ---
 
@@ -21,6 +23,8 @@ updated: 2026-11-29
 3. **上下文膨胀、工具规模天花板与确定性控制权错配**：随着接入工具迈向数千量级，将全部 Schema 塞入 Prompt 不仅使 1M 上下文模型在 627–774 个工具处触及上限，内联 120 个工具即带来超 166k tokens 消耗与突破 100 s 的推理延迟，并因注意力稀释使工具拒调率从 8.0% 升至 19.0%（[[MCPGateway-ATC26]]）。在运维场景中，单次物理故障可在 10 分钟内触发 28,247 条异常项淹没模型注意力，而固定 SOP 仅能覆盖约 30% 的故障恢复场景（[[Dasheng-ATC26]]）。另一方面，大量跨任务复现的工具转移规则本可由运行时直接推进（TauBench Retail 中 44.7%–69.4% 的任务共享至少一个三工具局部片段），却仍交由 LLM 逐轮重复决策（[[MotifAgent-ATC26]]）。
 4. **有状态探索与多智能体强化学习的强态开销及资源倾斜**：测试时搜索（MCTS / SWE-Search）与树形 RL（GRPO）需要高频保存与回滚沙箱状态，但基于 VM 快照或拷贝的传统方案导致恢复耗时达数百毫秒至十余秒，吞噬逾四成端到端时间（[[DeltaBox-ATC26]]）。在规模化多智能体 RL 训练中，关键路径核心 Agent 承担超 76% 的 Rollout 请求、最长 Query 达近 170 s，且稀疏子图训练激活使静态硬件利用率低至 18.8%（[[FlexMARL-ATC26]]）。
 5. **动态代码风险与非结构化长轨迹排障盲区**：Agent 在运行期动态生成代码或串联闭源第三方服务，使传统 TEE 依赖的静态启动度量失效（[[Mica-ATC26]]）；而完全依靠非结构化自然语言交互的多智能体系统一旦轨迹超过 10 步，整体式 LLM-as-a-Judge 便因「症状邻近偏见」与故障类别混淆导致 Step 级归因准确率从 0.600 骤降至 0.231（[[TraJudger-ATC26]]）。
+6. **工作流旋钮爆炸与 agentic RL 的异构阶段**：agent 应用同时暴露工作流级（STT 开关、帧数、轮数）、Agent 级（模型）与硬件级（加速器/并行度）旋钮，而精度对配置**非单调**（[[Murakkab-OSDI26]] 中 Code Gen 上 DeepSeek-Qwen-32B 中位生成约 20,000 tokens，同配置 Gemma-3-27B 仅约 2,500，§2.5）。[[RollArt-OSDI26]] 则指出一条 RL 流水线混着算力受限的 prefill、带宽受限的 decode、有状态的环境与无状态的奖励：SWE-bench 成功迭代平均 366 s，`env.reset` 超时时单步升到 513 s（§3）。
+7. **推理期搜索的奖励依赖屏障**：DFS 每次 rollout 结束才能选下一节点、BFS 每层要聚齐所有奖励，于是并发度掉进 memory-bound 区、跨分支前缀无法命中 [[Prefix-Caching]]（[[Zhong-SpecToT-OSDI26]] §3.1）。
 
 ---
 
@@ -41,6 +45,9 @@ updated: 2026-11-29
 | [[FlexMARL-ATC26]] | 多智能体强化学习 | 双视图多智能体执行图（`MEG Store`） | 依赖并行采样、Agent 内/间分层均衡、隐式权重冻结窗口、「挂起即销毁」状态换页 | 相对 `MAS-RL` 加速 4.5×–7.3×，相对 `MARTI` 加速 1.4× |
 | [[Mica-ATC26]] | 机密计算与安全流水线 | 半动态跨 TEE 策略图 + `Mica Group` | Arm CCA RMM 预标记受保护共享页、图遍历校验与 `TransChannels` 约束、群体远程证明 | 应用层 TCB 缩减 2–3×，跨 TEE 通信较加密内存快 2.5×–14.5× |
 | [[TraJudger-ATC26]] | 可观测性与故障归因 | 分层认知图（HCG）+ 传导步依赖图 $D$ | 先建结构再推理、4 类专家并行检测去重、传导步反向可达性与逆距离衰减评分 | D1 Agent/Step 准确率达 0.884/0.843，线上排查耗时从约 30 分钟压至 1 分钟内 |
+| [[Murakkab-OSDI26]] | 工作流级编排 | 声明式 DAG + 双 profile | orchestrator 选 executor 并类型检查；MILP 同解配置/模型/实例/路由 | 相对手调 LangGraph **2.8× GPU / 4.3× 成本** |
+| [[RollArt-OSDI26]] | agentic RL 训练 | 子阶段 + 轨迹 | `@hw_mapping` 按域路由；轨迹级异步 + 有界陈旧；奖励外溢 serverless | 相对 Sync **2.65–4.58×** 吞吐；奖励 GPU 利用率 **6%→88%** |
+| [[Zhong-SpecToT-OSDI26]] | 推理期搜索 | 树级推测 + 预算 | 模拟未来 $k$ 次 UCB 选择；BFS 用空闲槽位补推测；前缀可复用者优先 | DFS **1.8–3×**、BFS **1.2–1.9×**；叠加 token 级推测 **4.1×** |
 
 ### 2.1 运行时控制流重组：从「逐轮 LLM 决策」到「图/状态机驱动」
 - **结构—语义分离**：[[MotifAgent-ATC26]] 将工具参数流与护栏验证剥离出 Prompt，交由运行时 `Structure Engine` 确定性推进，仅对缺槽、指代歧义等节点向 `Semantic Engine` 发起局部有界调用，证明控制权转移本身（而非将经验写入 Prompt）是成本骤降的主因。
@@ -63,7 +70,12 @@ updated: 2026-11-29
 - **通道约束替代代码信任**：[[Mica-ATC26]] 通过固件层预分配与图遍历激活共享内存及控制流转换过滤，确保即使中游 Agent 或模型执行不可信动态代码，敏感数据也只能沿已验证拓扑经由可信网关流转。
 - **结构引导的多专家归因**：[[TraJudger-ATC26]] 通过 HCG 锚定任务约束、角色与工具调用，以四类专家并行检测打破类别混淆，并引入保留正常「传导步」的轨迹依赖图将根因溯源转化为确定性图遍历与加权评分。
 
----
+### 2.6 工作流级编译：把三层旋钮放进一个 MILP（[[Murakkab-OSDI26]]）
+- **声明式规格 + 类型检查**：开发者只写逻辑子任务与数据依赖，模型/帧数/资源全部省略；LLM orchestrator 把子任务映射到有限 executor 库，产出**与请求无关**的 logical DAG 并对边做类型检查，不匹配则带错误反馈重生成。
+- **MILP 同解四类决策**（旋钮、模型/工具、实例数、路由），关键取舍是**实例数按峰值定、路由按平均优化**（联合优化再省 **21.6% GPU / 20.2% 能耗**）。
+
+### 2.7 agentic RL 子阶段调度（[[RollArt-OSDI26]]）
+- **agentic RL 的硬件亲和与轨迹级异步**：`@hw_mapping` 按 task-domain 标签路由生成请求，成本对齐下混合集群比 H20-only 快 **1.30–1.68×**、比 H800-only 快 **1.12–1.37×**；轨迹级异步（`LLMProxy` 逐轨迹派发）在环境延迟 σ 从 1 s 到 10 s 时把相对 batch 级的优势从 **1.23×** 拉到 **2.27×**；奖励外溢 serverless 把奖励 GPU 利用率从 **6% 提到 88%**；有界陈旧默认 α = 1（切权重后对在途轨迹做 KV cache 重算），α = 2 已出现可测退化。
 
 ## 3. 跨论文对比、协同与核心张力
 
@@ -91,6 +103,13 @@ updated: 2026-11-29
 ### 3.5 图抽象（Graph as First-Class Citizen）与线上—线下闭环
 「显式执行图」是该批次系统的共同方法论底座：[[AgentMesh-ATC26]] 与 [[KVLite-ATC26]] 利用单请求内 DAG 压缩关键路径；[[FlexMARL-ATC26]] 将双视图 `MEG Store` 作为万级 Agent Rollout 与训练协同的中枢；[[TraJudger-ATC26]] 则在事后从非结构化轨迹重建 HCG 与依赖图完成归因。然而，[[TraJudger-ATC26]] 在生产中发现仍有 18.6% 的传播链因隐式上下文传递未被事后单次抽图捕获，表明上游编排层（如 [[AgentMesh-ATC26]]、[[MotifAgent-ATC26]]）与网关层（[[MCPGateway-ATC26]]）需要在运行期原生输出包含上游步引用与工具契约的结构化遥测日志，才能真正打通「执行—观测—归因—演进」闭环。
 
+### 3.6 控制权的三次转移与 KV 复用第四层
+ATC 2026 的 [[MotifAgent-ATC26]] 把工具子图固化进运行时状态机、[[MCPGateway-ATC26]] 把工具发现下沉到 L7 网关——两者都在**请求内部**拿走 LLM 的控制权。OSDI 2026 把它推出请求之外：**配置层**（[[Murakkab-OSDI26]]）拿走「选哪个模型、用几张卡」，**子阶段层**（[[RollArt-OSDI26]]）拿走「哪段跑在哪类 GPU 上」。与 [[FlexMARL-ATC26]] 对照：FlexMARL 优化 **Agent 之间**的并行并假设集群同构，RollArt 优化**单条轨迹内部**四段的亲和、把异构当资源。
+
+分歧也在这里显形：[[MotifAgent-ATC26]] 假设工作流可离线固化（TauBench 中 44.7%–69.4% 任务共享三工具局部片段），[[Murakkab-OSDI26]] 却依赖「多数已部署工作流基本静态」才能摊销 profile，并在动态 coding pipeline 上退化为只优化结构——**对「静态」的依赖一致，结论相反**。
+
+KV 复用因此多出第四层：ATC 2026 是跨实例全局视图（[[Axon-ATC26]]）、非前缀重算（[[KVLite-ATC26]]、[[AgentMesh-ATC26]]）与 Radix 前缀复用（[[MotifAgent-ATC26]]），[[Zhong-SpecToT-OSDI26]] 加上**同一查询的搜索树内**——存活节点前缀 KV 常驻、推测子节点只生成 fork 点之后的部分，且调度器优先选前缀可复用的推测节点。这把 [[Prefix-Caching]] 从「跨请求优化」变成「调度决策的输入」。
+
 ---
 
 ## 4. 开放挑战与未解问题
@@ -99,3 +118,4 @@ updated: 2026-11-29
 2. **多租户集群下的跨层资源联合调度**：[[AgentMesh-ATC26]] 聚焦单请求内部数据流，[[KVLite-ATC26]] 的层级卸载与 [[Axon-ATC26]] 的 MPS 双解码共置（极端 32K 序列下导致 Master ITL 退化 43.0%）在多租户高并发下的 PCIe、RDMA 与 HBM 带宽非线性争抢尚缺乏统一跨层调度器统筹；[[FlexMARL-ATC26]] 的固定队列差扩缩阈值与「挂起即销毁」在高交错切换下的冷启动延迟亦需结合工作负载特征动态建模。
 3. **可信边界「最后一公里」与外部副作用不可逆性**：[[Mica-ATC26]] 仍依赖极简网关 `RNet` 的绝对正确性，既未防住 Prompt Injection 诱导网关执行合法外连的语义滥用，也排除微架构时序侧信道且缺少 CCA 量产硅片实测；[[MCPGateway-ATC26]] 集中托管多租户高权限凭证使其成为高价值单点目标；[[WorkflowPage-ATC26]] 的跨端技能共享引入了潜在多租户投毒风险；[[Dasheng-ATC26]] 面对修改生产状态的操作类工具仍需人工二次确认；而 [[DeltaBox-ATC26]] 仅能毫秒级回滚本地 OS 沙箱，对远程数据库写入等非幂等外部副作用无能为力。
 4. **面向在线自愈与多根因并发的诊断闭环**：[[TraJudger-ATC26]] 依赖事后异步分析（单案 32–47 s）且主要针对单一主导根因轨迹验证，如何将结构引导归因低成本前移至运行期，实现多并发故障的在线拦截、精准回滚（结合 [[DeltaBox-ATC26]]）与自动修复仍属开放课题。
+5. **三个待检验假设**：[[Murakkab-OSDI26]] 的四档精度 SLO 取「全体配置中观测到的精度分位数」（P95/P80/P50），**不对应用户可理解的业务承诺**，且只在被 profile 的分布内成立，MILP 的求解时间随规模的增长亦未报；[[RollArt-OSDI26]] 的 `hw_mapping` 是**人工静态声明**，domain 内漂移即失配；[[Zhong-SpecToT-OSDI26]] 的自适应早终止是唯一改动搜索空间的机制（固定超参 $\alpha=0.5$），精度证据只有 pass@1 均值、无方差或分难度分析。
