@@ -1,6 +1,6 @@
 ---
 name: wiki-ingest
-description: Ingest one or more papers into the LLM Wiki: ensure MinerU markdown exists (via Colab GPU if needed), create the paper note, and compound knowledge by updating related concept, entity, overview, index, and log pages. Triggers on /wiki-ingest or requests to ingest/add a paper to the wiki.
+description: "Ingest one or more papers into the LLM Wiki: ensure MinerU markdown exists (via Colab GPU if needed), create the paper note, and compound knowledge by updating related concept, entity, overview, index, and log pages. Triggers on /wiki-ingest or requests to ingest/add a paper to the wiki."
 ---
 
 # wiki-ingest
