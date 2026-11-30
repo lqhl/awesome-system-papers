@@ -19,6 +19,7 @@ updated: 2026-11-30
 
 - **概念图谱**：[[Concepts-Index|全部 60 个核心概念与机制]]
 - **系统实体**：[[Entities-Index|全部 34 个系统、框架与 Benchmark]]
+- **研究提案**：[[Harness-Free-Agent-KV-Lifecycle|无 Harness 依赖自适应 KV 生命周期管理方案]]
 - **演化日志**：[[log|Ingest / Query / Lint 记录]]
 
 ## 核心技术主线

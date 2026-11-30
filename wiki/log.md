@@ -8,6 +8,9 @@ updated: 2026-11-30
 
 按时间倒序记录所有 `ingest`、`query`、`lint` 操作。
 
+## [2026-11-30] query | Harness-Free-Agent-KV-Lifecycle
+- 综合 [[Prefix-Caching]]、[[Cache-Eviction]]、[[AI-Agent-Systems]] 与 [[SGLang]] 等 2026 四大顶会实证，重构无 Harness 依赖的自适应 KV 生命周期管理研究提案，沉淀为 [[Harness-Free-Agent-KV-Lifecycle]]（`wiki/syntheses/`，`kind: research-proposal`），并更新 [[index]]
+
 ## [2026-11-30] ingest | NSDI26-Batch (150 papers)
 - 批量读入 USENIX NSDI 2026 全部 150 篇论文至 `wiki/papers/`（`*-NSDI26.md`，均为新建）；`git status` 显示本批共新建 157 个 wiki 文件、修改 65 个既有文件
 - 新建 5 个概念页：[[Traffic-Engineering]]、[[Datacenter-Network-Design]]、[[Real-Time-Media]]、[[Wireless-Networks]]、[[Microservice-Systems]]
