@@ -2,7 +2,7 @@
 type: concept
 title: 分离式推理服务（PD Disaggregation）
 aliases: ["Disaggregated Serving", "PD Disaggregation", "Prefill-Decode Disaggregation"]
-tags: [llm-serving, disaggregated-serving, pd-disaggregation, kv-cache, scheduling, moe, multimodal-llm, pipeline-parallelism, commodity-cluster]
+tags: [llm-serving, disaggregated-serving, pd-disaggregation, kv-cache, scheduling, moe, multimodal-llm, pipeline-parallelism, commodity-cluster, fault-tolerance]
 updated: 2026-11-30
 ---
 
@@ -10,7 +10,7 @@ updated: 2026-11-30
 
 **分离式推理服务（Disaggregated Serving）** 旨在通过将大模型推理中资源需求与延迟约束迥异的计算阶段或模型组件拆分至独立资源池，消除阶段间干扰并实现并行度、硬件选型与容量的独立扩缩。围绕经典 Prefill–Decode（PD）分离（如 `DistServe`、`Splitwise`、`Mooncake` 确立的 $xPyD$ 架构），ATC 2026 的七篇研究一方面在生产级实证与多模态场景中划定了其真实适用边界，另一方面将分离范式进一步拓展至动态配比调度、跨异构链路同态 KV 压缩、GPU–CPU 协同解码、解耦式多 LoRA 服务以及 MoE 专家局部性感知路由。
 
-OSDI 2026 把这条边界重新算了一遍，结论更保守：[[EcoServe-OSDI26]] 用「不搬 KV、只在时间维度分离」的 **PaDG** 同时击败 NoDG 与 FuDG；[[Hwang-PipelineServing-OSDI26]] 在 PCIe 节点上让 PP 反超 TP；[[BatchGen-OSDI26]] 用「序列协程」论证 PD 分离连 P/D 比例都不值得搜。三者把「阶段该不该拆」压缩成一个**带宽 / 容量 / SLO 三元约束**问题。
+OSDI 2026 把这条边界重新算了一遍，结论更保守：[[EcoServe-OSDI26]] 用「不搬 KV、只在时间维度分离」的 **PaDG** 同时击败 NoDG 与 FuDG；[[Hwang-PipelineServing-OSDI26]] 在 PCIe 节点上让 PP 反超 TP；[[BatchGen-OSDI26]] 用「序列协程」论证 PD 分离连 P/D 比例都不值得搜。三者把「阶段该不该拆」压缩成一个**带宽 / 容量 / SLO 三元约束**问题。MLSys 2026 的一批工作把这个三元约束继续展开成四类新代价：**容错**（分离后单卡故障的恢复面）、**配置搜索**（分离把搜索空间乘上两个池）、**阶段内再细分**（同一阶段还可再切 encode / 长预填 / 短预填）、以及**通信原语的完成语义**。
 
 ---
 
@@ -21,6 +21,7 @@ OSDI 2026 把这条边界重新算了一遍，结论更保守：[[EcoServe-OSDI2
 2. **队头阻塞与静态切分失配**：长上下文或长推理请求不仅在共置时阻塞短请求，即便采用传统静态 PD 分离，也会因真实负载的剧烈时变而失效——[[ATP-ATC26]] 显示在 1500 秒 Agent 轨迹下静态切分仍有 **20.7%** 的时间发生阶段性过载；[[xMaaS-ATC26]] 更观测到生产应用中 P/D GPU Time 配比从 **1:10 到 10:1** 高度分化（1:1 仅占约 20%）。
 3. **分离引入的新瓶颈与分离泛化**：阶段拆分解除了算力与显存干扰，却引入了**跨节点 KV 传输开销**（[[HACK-ATC26]] 指出低带宽云实例上 KV 传输最高占 JCT 的 **42.2%**）、**Decode 路由失明**（[[ELDR-ATC26]] 指出传统负载均衡忽略 MoE 批内激活专家并集膨胀）、**中等规模碎片化陷阱**（[[RPS-Serve-ATC26]]），以及向 **CPU 池**（[[Chorus-ATC26]]）和 **LoRA 适配器**（[[InfiniLoRA-ATC26]]）继续解耦的新需求。
 4. **搬运成本与配置搜索成本的「双重分离税」**：[[EcoServe-OSDI26]] 表 3 给出物理下界——LLaMA-30B 在 8×A800 上 Prefill 时 KV 生成速率即需 **39 GB/s 出向带宽**（≈400 Gbps），而商品集群只有 10–25 Gbps；[[BatchGen-OSDI26]] 则量化第二重税：128×H20 上 7 种 P/D 比例性能差 **3.6×**。ATC 的 [[xMaaS-ATC26]] 只把这两项定性为「运维复杂度」。
+5. **分离把故障面也一起放大**：单实例时一次卡故障只损失一个副本，分离后却可能中断整条链路并触发全局 KV 重算。[[RaidServe-MLSys26]] 指出 TP 推理中单卡失效会让负载平衡彻底失衡（LLaMA-3.1-70B 的最小可服务卡数降到 3 张），而重算成本让用户感知的 P90/P99 最大 TBT 从 10 秒以上升到不可接受；[[GhostServe-MLSys26]] 则指出流式 KV 缓存既大又持续变化，用副本保护会把显存与 I/O 一起推高。叠加 KV 卸载后更棘手：[[SuperInfer-MLSys26]] 实测 PCIe 逐 segment 拷贝只能跑到理想带宽的 **5.6%**，卸载本身就可能把 SLO 吃掉。
 
 ---
 
@@ -47,16 +48,36 @@ OSDI 2026 把这条边界重新算了一遍，结论更保守：[[EcoServe-OSDI2
 ### 5. 分离式 MoE 解码侧局部性感知路由
 - **Prefill 签名驱动的 Decode 路由（[[ELDR-ATC26]]）**：MoE Decode 延迟由批内请求激活的**去重专家并集大小**决定（激活专家数 16→128 使单层延迟暴增 **4.7×**）。ELDR 在 P–D 交接时以离散专家激活计数 × IDF 加权 × 贪心层掩码 × L2 归一化构建专家签名（与真实 Decode 激活秩相关性 $\rho$ 达 **0.764** 以上），并用 PagedAttention KV 块缓存做零重算签名合成以兼容 Prefix Caching；调度器以 **Hungarian 均衡 $K$-means**（每秒在线重拟合）与**局部性带路由**（$\sigma_k \ge \sigma^* - \tau$，$\tau=0.1$）折中专家重叠与实时并发，相对 Round-Robin 降低 P50 TPOT **8.6%–14.5%**（Task）/ **5.4%–9.8%**（Language），每步激活专家数减少 **22.0%**。
 
-### 6. OSDI 2026 的三条替代路线
-**对 ATC 的定位：演进（时间/并行/序列三种新分离轴）+ 冲突（BatchGen 否定阶段拆分）。** ATC 的框架是「物理分离 vs 共享池」，OSDI 2026 给出三种不按实例切角色的解法：
+### 6. 不按实例切角色的三条替代轴：时间 / 并行度 / 序列
+**对 ATC 的定位：演进（三种新分离轴）+ 冲突（序列级调度否定阶段拆分）。** ATC 的框架是「物理分离 vs 共享池」，OSDI 2026 给出三种不按实例切角色的解法：
 - **时间（[[EcoServe-OSDI26]]，PaDG）**：同实例分时扮演 P/D，KV 全程本地，多实例 Prefill 窗口循环错峰以保证随时可接纳新请求（§3.1）。32-GPU L20（10 Gbps 以太网）上相对 vLLM / Sarathi / DistServe / Mooncake 的 goodput 为 **1.96× / 1.99× / 2.51× / 2.40×**（§4.2.1）。自述边界：7B/13B 用 NoDG，**30B–130B 是 PaDG 甜区**，更大模型或更紧 SLO 才需 FuDG（§5 表 5）——比 ATC 的「>235B 才分离」多切出中间地带。其「saved TPOT 借贷」用**均值**做判据（算法 1），与 P90/P99 口径有系统性偏差。
 - **并行度（[[Hwang-PipelineServing-OSDI26]]）**：4×A100 PCIe 4.0 上 PP 反超 TP，气泡来自 P-P（长 2048 与 128 顺序发出约 **627 ms**）、P-D 与 D-D（batch 128→160 跳跃 **31%**）三类不平衡（§3.1）。真实 AzureConv trace 上 TP 仅 **1.9%** SLO 达成率、默认 chunk 的 PP 仅 **1.6%**，离线搜出的 PP_static 达 **92.5%**（§5.2.5）——与 [[ATP-ATC26]]「固定 TP 度」的前提直接冲突。
 - **序列（[[BatchGen-OSDI26]]）**：PD 分离只把绑定粒度从序列放宽到阶段，未触及 MoE per-expert 批大小与长尾失衡（P99 输出为 P95 的 **3.78×**）。128×H20 上 7 种 P/D 比例差 **3.6×**（38.6 → 137.9 分钟），而不调比例的 BatchGen 比最优 4:4 快 **2.2×**（§6.4 表 6）——**与 `DistServe`/[[Mooncake]] 谱系及同届 [[ECHO-OSDI26]] 正面冲突**；可调和点是它面向离线 BCT、允许 KV 全量下沉主机。
 
-### 7. 分离轴继续细分：单机双卡、器件级与平台级
-- **单机双卡 PD（[[Wang-Hybrid-MoE-Serving-OSDI26]]）**：一卡 prefill、一卡 decode，共享同一份 DRAM 权重并经专家环形缓冲零拷贝复用（§3.3.2）；绕开跨节点 KV 传输，但 1P+2D 时 TTFT 仍涨 **18%**（§4.5）。
+### 7. 分离轴的继续细分：从模态到 micro-batch
+- **多模态三段分离（[[TriInfer-MLSys26]]）**：把 MLLM 拆成 encode / prefill / decode 三段，由 SLO 反推预算（encode 与 prefill 实例限在 `0.5 × TTFT_max`，decode 限在 `TBT_max`），并允许请求在 EP/PD 之间迁移。四台 8×H20 上 goodput 相对 SGLang 高 **2.0–7.9×**；消融直接给出每一段的价值：**3.9** req/s → 关掉 hybrid 分离剩 **2.6** → 再关 stage-level 调度剩 **2.2**。它同时说明「三段均分也不行」，encode 的算力密度与 prefill 截然不同。
+- **同阶段内的长度解耦（[[LAPS-MLSys26]]）**：PD 分离后长短 prefill 仍互相干扰，于是只把预填池按 prompt 长度拆双队列并**互斥执行**（「分开但不要求配比」），配合等待窗口 W 与目标深度 D 两个自适应阈值。预填延迟降 **30%** 以上、多实例下 SLO 违规减 **28%**（8 实例空间分离降到 0）。重要的反例：只开 CUDA Graph 有时反而降低吞吐——图化收益要先靠分离把长度分布集中、把批攒大。
+- **流水级即分离粒度（[[SHIP-MLSys26]]）**：在 SRAM 片上构建数千芯片的同步流水（TP=16 / PP=95），QuadFour 拓扑下 72 颗 LPU 的 TP partition 直径只有 3 跳、每跳 **300 ns**；同步靠「传播式」——一个 partition 同步并计算，下一个加入同步域并接中间张量，前一个退出并开始下一次推理。它把分离轴推到**内存层次**：C2C 带宽只有 NVLink 的约 1/8，但在 32–256 KiB 这个推理主用的集合通信区间里延迟赢过一个量级。
+- **阶段内部的 micro-batch 级解耦（[[DynaFlow-MLSys26]]）**：不改变设备数，只把逻辑模型与物理执行调度解耦，让同一阶段内的算子流水交错（MoE 通信与计算重叠、AllReduce 与下一个算子融合）。作为 `torch.compile` 后端，接入 vLLM 只需在 `GPUModelRunner` 里加 **75 行**；NanoFlow 策略在 Llama-3-70B / Qwen-2.5-72B 上最高 **1.29×**。反例很鲜明：同样的策略若不判断运行时负载而「一律切批」，在 SGLang 上会跌到 **0.35×**。
+- **训练侧的注意力分离（[[DistCA-MLSys26]]）**：把无参数的 core attention 切成 token 级 CA-task 派到「就地 attention 服务器」（每张卡周期性在「算上下文层」与「当注意力服务器」间切角色，避免专用池显存闲置），再用 Ping/Pong 两半 micro-batch 交错把解耦通信完全藏起来。512×H200、512K 上下文上端到端训练吞吐最高 **1.35×**，且延迟几乎等于「通信只剩 1 字节」的理想对照。
+- **节点内全双工 KV 搬运（[[SuperInfer-MLSys26]]）**：在 GH200 的 NVLink-C2C 上做双向并发传（每方向 192 GB/s），把 KV 在 HBM 与 400 GB DRAM 之间高速轮转；完整 DuplexKV 把传输从下限的 **37.4×** 降到 **1.1×**。它是「分层而不分离」路线在强互联下的硬件上限展示。
+- **单机双卡与器件级（[[Wang-Hybrid-MoE-Serving-OSDI26]]）**：一卡 prefill、一卡 decode，共享同一份 DRAM 权重并经专家环形缓冲零拷贝复用（§3.3.2）；绕开跨节点 KV 传输，但 1P+2D 时 TTFT 仍涨 **18%**（§4.5）。
 - **关闭条件（[[ECHO-OSDI26]]）**：建议 PD 分离，却在 prefill 实例关闭 KV 卸载——prefill 选中集合是各 token 独立选择的并集，且回写与 recall 争抢同一条 PCIe（§3）。
 - **平台级（[[OpenTela-OSDI26]]）**：142 个模型跨 3 个 HPC 子集群服务 22 个月；其放置模拟器未建模 PD 分离与前缀缓存（§3.5），而生产推理前缀复用率 **>90%**（§7.2）。
+
+### 8. 分离拓扑下的容错与检查点
+分离把一次故障的影响面从「一个副本」扩到「一整条链路」，而 KV 的状态量又让重算异常昂贵。两条相反的技术路线在此分流：
+- **用几何结构换取降级可用性（[[RaidServe-MLSys26]]）**：叠加非均匀 TP（支持任意卡数）+ **循环 KV 放置**（每层轮转分配，任意连续 n 层总量均衡，容量利用率提升约 **50%**）+ Hybrid Attention（分片头与复制头共存，DP attention 只是其特例）。故障时只需重算放置而不必重算整条 KV：从主机恢复备份 KV 比重算快 **41.5×**，再加按需权重加载再快 **4.4×**，P99 最大 TBT 从 **572 ms** 降到 **229 ms**。离线吞吐相对标准 TP 为 **1.28×**（70B）/ **1.71×**（Mixtral），达到 fault-scaled 上界的 **95%**。
+- **用信息冗余换取恢复速度（[[GhostServe-MLSys26]]）**：不存副本，而在主机内存存**校验分片**（XOR / RDP / Reed-Solomon 三档容错）。关键一步是把 FP16 按 IEEE-754 重解释为等宽整数位模式（可逆、无损），使位运算编码器可直接作用于 KV；检查点粒度取 chunk 以对齐 chunked prefill，校验计算 round-robin 轮转避免单卡 straggler。prefill 检查点开销降 **2.7×**、对 decode 影响 **<10%**，1M token 的 prefill 检查点从 **2.6 分钟降到 9 秒**，恢复在 **5 秒**内完成。失效边界很硬：**TP=2 时纠删码收益消失**（编码开销抵掉了省下的 I/O）。
+两者给出同一条结论：**分离式服务的可靠性必须设计进放置与编码，事后加重算补不上**。
+
+### 9. 部署形态的搜索空间与通信原语
+分离把配置空间从「一套切分」变成「两套切分 × 一个配比」，于是「搜什么、怎么搜」本身成为技术轴：
+- **分离式 vs 共置不由习惯决定，由场景决定（[[LLM-Deployment-Configurations-MLSys26]]）**：在百万级配置上按 TTFT/TTIT 约束最大化集群 QPS，结论是严格在线延迟下分离式领先（70B **1.5–1.8×**、405B **1.8–2.2×**，机理是两池各自优化并行度且解码批能开得更大）；但**离线场景差距收窄，70B 在某类硬件上连续批处理甚至略优**。更关键的是双池卡数配比不是常量：405B 上同构方案为 **0.88**，换成异构组合就成了 **3.14**。
+- **CPP 承 FTL、TP 承 TTL（[[Pragmatic-PD-Disaggregation-MLSys26]]）**：两池分别搜 TP/EP/PP/CPP/TEP 再算速率匹配。长上下文下满足严格 FTL 的传统办法是加宽 TP，但 CPP 付的是 send-recv（流水级数远少于层数），通信开销明显低于 allreduce，因此能在压 FTL 的同时不塌吞吐；decode 池则相反，沿前沿向右（更严 TTL）向更小 batch 与更大 TP 迁移。动态速率匹配相对最佳静态部署好 **2×** goodput，相对低效比例部署好 **8×**。它也修正了一个直觉：现有互联带宽足以承载 KV 迁移，**瓶颈是拓扑与延迟而不是带宽**。
+- **两阶段的最优并行方式本来就该不同（[[MoE-Serving-Tax-MLSys26]]）**：TP 下 MoE 与稠密 FFN 的 AllReduce 完全同构，**没有通信税**；DP+EP 则要额外付 straggler 与 AllToAll（DeepSeek-V3 上扣除后仍约 **4.6×**）。所以 prefill 普遍 TP 更优、decode 反过来靠加宽 EP 压权重放大——这正是「分离两池要分别搜索」的微基准依据。
+- **通信原语的完成语义（[[fabric-lib-MLSys26]]）**：把所有操作都做成无顺序保证，用 `WRITEIMM` 携带的 32 位立即数加 `IMMCOUNTER` 计数器做统一完成通知（payload 先于立即数到达，再用 PCIe switch 的同设备定序论证可见性）。单张 ConnectX-7 或四张 EFA 聚合均达 **400 Gbps**；KV page 32 kB 的逐层传输虽打不满带宽，仍能被计算完全掩盖。它回答的是分离式系统的底层前提：**搬得动不等于搬得完**，完成语义与消息尺寸才决定能不能重叠。
+- **把两套工具合并成一套模拟器（[[Charon-MLSys26]]）**：用同一张 FX 图同时建模训练与推理，支持 prefill / decode 分开 trace 并映射到不同硬件集群；总体误差 **<5.35%**，推理侧部署搜索两分钟内完成。它把「分离 vs 共置」的比较从人工试配置变成可穷举的搜索问题。
 
 ---
 
@@ -75,14 +96,22 @@ OSDI 2026 把这条边界重新算了一遍，结论更保守：[[EcoServe-OSDI2
 | **[[Hwang-PipelineServing-OSDI26]]** | 单节点 PP 切层替代 TP，不拆阶段 | microbatch delay scheduling + 动态 chunk | 把 PP 气泡压到 SLO 之下 | 绑定 PCIe 4.0 / 4 卡；P99 TPOT 恶化 15% |
 | **[[BatchGen-OSDI26]]** | 序列级协程池，主机内存为唯一真源 | YIELD / COMBINE / PARTITION / MIGRATE | 离线批处理的 BCT 最小化 | 依赖 2 TB 主机内存；>64 GPU 收益趋平 |
 | **[[Wang-Hybrid-MoE-Serving-OSDI26]]** | 单机双卡 PD（一卡 P、一卡 D） | 共享 DRAM 权重 + 专家环形缓冲零拷贝 | 本地达到云端级 SLO | 权重仍走 PCIe；1P+2D 时 TTFT +18% |
+| **[[TriInfer-MLSys26]]** | encode / prefill / decode 三段 + EP/PD 迁移 | 页表随请求迁移（pull 模型，图像 cache 与 KV 分开） | 各阶段 SLO 匹配与 goodput | 每个请求至多各一次迁移；图像 cache 与 KV 块尺寸固定 |
+| **[[LAPS-MLSys26]]** | 预填池内按长度双队列、互斥执行 | 无状态迁移，只有队列隔离 + CUDA Graph 桶批 | 消除长短预填互相干扰 | 只优化预填侧；收益依赖 PD 架构，与解码混跑时下降 |
+| **[[SHIP-MLSys26]]** | 流水级即分离粒度（TP=16 / PP=95） | 传播式同步 + 片上 SRAM + mask 逐级转发 | 用低延迟 C2C 替代 HBM 带宽 | 低 P:D + 长上下文是失效区；峰值 FLOP/s 效率不及 GPU |
+| **[[RaidServe-MLSys26]]** | 任意卡数非均匀 TP + 循环 KV 放置 | 按 `(r + i) mod n` 重算放置，主机备份 KV 回填 | 单卡故障下的降级可用性 | 最小卡数 3（70B）/ 5（Mixtral）；重配置固定 10 秒 |
+| **[[GhostServe-MLSys26]]** | TP 组 + 主机内存校验分片 | chunk 级检查点 + 纠删码重构与部分重算混合 | 不复制 KV 也能快速恢复 | TP=2 时收益消失；可容忍失效数 = 校验分片数 |
+| **[[LLM-Deployment-Configurations-MLSys26]]** | 分离式 vs 连续批处理的全空间 | 两池分别搜索 + 速率匹配定卡数配比 | SLO 下的集群吞吐与 TCO | 结论全部来自模拟器；配比随硬件性价比变化，不可写死 |
+| **[[Pragmatic-PD-Disaggregation-MLSys26]]** | 两池分别搜 TP/EP/PP/CPP/TEP | CPP 承 FTL、TP 承 TTL + 动态速率匹配 | 大规模部署的搜索方法论 | 口径不一（数十万 vs 数百万设计点）；依赖模拟器 |
 
 ### 关键设计张力与演进脉络
-1. **「物理阶段分离」vs.「逻辑调度隔离」的规模拐点**：[[RPS-Serve-ATC26]] 与 [[xMaaS-ATC26]] 表明分离并非免费午餐——4 卡中小规模或小于 32B 场景中硬切分阶段池极易导致 **60%–80%** 算力空置；只有当模型足够大（[[xMaaS-ATC26]] 中 >235B）、节点池足够宽（[[ATP-ATC26]]、[[ELDR-ATC26]]），或存在显著资源维度失配（[[Chorus-ATC26]] 的 GPU HBM vs. 闲置 CPU DDR5、[[InfiniLoRA-ATC26]] 的百 GB 适配器工作集）时，分离收益才超越碎片化与通信代价。OSDI 2026 把曲线补成四段：**≤13B 用 NoDG**、**30B–130B 用 PaDG**、**跨节点才用 FuDG**、**离线批处理用序列协程**（[[BatchGen-OSDI26]] 在 64 卡平台上比最优 PD 配置快 2.2×）。EcoServe 与 RPS 并不矛盾：前者反对按实例切角色，后者反对按模态硬切分，共同指向**不要用静态物理边界购买隔离**。
+1. **「物理阶段分离」vs.「逻辑调度隔离」的规模拐点**：[[RPS-Serve-ATC26]] 与 [[xMaaS-ATC26]] 表明分离并非免费午餐——4 卡中小规模或小于 32B 场景中硬切分阶段池极易导致 **60%–80%** 算力空置；只有当模型足够大（[[xMaaS-ATC26]] 中 >235B）、节点池足够宽（[[ATP-ATC26]]、[[ELDR-ATC26]]），或存在显著资源维度失配（[[Chorus-ATC26]] 的 GPU HBM vs. 闲置 CPU DDR5、[[InfiniLoRA-ATC26]] 的百 GB 适配器工作集）时，分离收益才超越碎片化与通信代价。OSDI 2026 把曲线补成四段：**≤13B 用 NoDG**、**30B–130B 用 PaDG**、**跨节点才用 FuDG**、**离线批处理用序列协程**（[[BatchGen-OSDI26]] 在 64 卡平台上比最优 PD 配置快 2.2×）。EcoServe 与 RPS 并不矛盾：前者反对按实例切角色，后者反对按模态硬切分，共同指向**不要用静态物理边界购买隔离**。MLSys 2026 的 [[TriInfer-MLSys26]] 与 [[LAPS-MLSys26]] 补全了另一半：当阶段间的**资源画像差**足够大（encode 的算力密度与 prefill 截然不同）时，三段分离在 7B 模型上也能拿到 **2.0–7.9×**；而当差异只在**长度**维度时，双队列互斥比完整 PD 分离更划算。拐点由「阶段间差异 × 通信代价」共同决定，不由参数量单独决定。
 2. **「集群拓扑同构约束」vs.「异构分离理想」**：学术工作常假定 P 与 D 可分别部署在算力/带宽配比不同的加速卡上，但 [[xMaaS-ATC26]] 指出 ASW 域内普遍同构，跨域异构组合面临带宽墙。对此 [[HACK-ATC26]] 从数据表示层用 INT2 同态压缩适应 10–50 Gbps 弱链路，[[Chorus-ATC26]] 转向同机房侧的 CPU 异构内存与 AMX 算力。
 3. **「迁移代价规避」vs.「细粒度远程协同」的状态同步谱系**：[[ATP-ATC26]] 完全拒绝在线 KV 迁移，以 **2.62–15.62 s** 排空换零中断；[[Chorus-ATC26]] 限制每条请求**至多跨边界一次**；[[ELDR-ATC26]] 在交接时刻零迁移地一次性绑定 Worker；[[InfiniLoRA-ATC26]] 则用 **IBGDA 单边写 + 持久化内核 + 双层流水线**把**每层每步**的跨节点激活同步摊平于基座计算。
 4. **Prefill 缓存局部性与 Decode 局部性的协同**：[[ATP-ATC26]] 未将 Prefix Caching 纳入放置模型，假定 Prefill 全量重算；[[ELDR-ATC26]] 则验证 Prefill 侧 PrefixHash 与 Decode 侧专家局部性路由互补，且块粒度签名可与 PagedAttention KV 块同生命周期共索引，几乎零额外开销。
 5. **「不搬 / 压缩搬 / 零拷贝 / 分层搬」四条路线相撞**：[[EcoServe-OSDI26]] 用 39 GB/s 下界（≈400 Gbps）论证商品集群 FuDG 不可行；[[HACK-ATC26]] 用 INT2 同态压缩适配 10–50 Gbps；[[DirectKV-OSDI26]] 用 NVLink-C2C 900 GB/s + 零拷贝消掉 staging buffer；[[Strata-OSDI26]] 用 GPU 辅助 I/O 把 PCIe 持续带宽从 **40 提到 150 GB/s**。结论一致：**收益取决于互联带宽 / KV 体积比**，而非分离与否。
-6. **配置搜索成本成为隐性开销**：Hwang 的最优 chunk 随负载在 512 / 256 / 1024 间漂移，BatchGen 的 7 种 P/D 比例差 3.6×，EcoServe 的 $N_l / N_u$ 需按 SLO 设定——反衬 [[ATP-ATC26]] 快慢双路径与 [[RPS-Serve-ATC26]] 聚类准入的可迁移性，也解释了 [[Zhang-SimpleScheduler-OSDI26]]「一次乘法」在路由层的吸引力。
+6. **配置搜索成本成为隐性开销**：Hwang 的最优 chunk 随负载在 512 / 256 / 1024 间漂移，BatchGen 的 7 种 P/D 比例差 3.6×，EcoServe 的 $N_l / N_u$ 需按 SLO 设定——反衬 [[ATP-ATC26]] 快慢双路径与 [[RPS-Serve-ATC26]] 聚类准入的可迁移性，也解释了 [[Zhang-SimpleScheduler-OSDI26]]「一次乘法」在路由层的吸引力。[[Pragmatic-PD-Disaggregation-MLSys26]] 与 [[LLM-Deployment-Configurations-MLSys26]] 把这项搜索本身做成了研究对象，但它们一个依赖高保真模拟器、一个把结论限定在模拟器口径内——**分离的收益估计仍缺公共真值**。
+7. **「不搬 KV」与「可恢复」的正面冲突**：[[EcoServe-OSDI26]] 与 [[SuperInfer-MLSys26]] 都靠「不跨节点搬」或「只在本机 DRAM 里轮转」换延迟，代价是故障时无处回退；[[RaidServe-MLSys26]] 用循环放置把恢复变成重算放置，[[GhostServe-MLSys26]] 用纠删码把恢复变成重构，两者都在**主机内存**上买保险。这条轴的反面是 [[BatchGen-OSDI26]]——它本来就把主机内存当唯一真源，因而天然可恢复。如何在不牺牲稳态延迟的前提下把恢复时间压进 SLO，尚无统一答案。
 
 ---
 
@@ -92,4 +121,5 @@ OSDI 2026 把这条边界重新算了一遍，结论更保守：[[EcoServe-OSDI2
 2. **不可知输出长度对前瞻调度与一次路由的冲击**：[[ATP-ATC26]] 的 Decoding 风险信号与 [[ELDR-ATC26]] 的 Decode 路由都依赖提示词特征预测后续阶段行为，[[RPS-Serve-ATC26]] 亦未对输出长度建模；Long-CoT 下仅靠 Prefill 特征或静态阈值极易失效。
 3. **跨异构组件解耦的容错与组合复杂性**：PD 分离、GPU–CPU 协解码（[[Chorus-ATC26]]）、解耦 LoRA Server（[[InfiniLoRA-ATC26]]）与 INT2 压缩（[[HACK-ATC26]]）叠加时，静态故障域扩大、精度异构（BF16 / INT8 / FP8 / INT2）对生成质量的复合影响仍缺系统评估。
 4. **「阶段内并行度 × 阶段间配比」的联合优化**：Hwang 只调 chunk / microbatch、ATP 只换角色、EcoServe 完全不搬 KV；尚无工作把 PP/TP/EP 选择、P/D 配比、chunk 与实例数放进同一在线决策——这正是 [[OpenTela-OSDI26]] 模拟器与 [[Murakkab-OSDI26]] MILP 都未覆盖的交叉维度。
-5. **同一调度域内的带宽异构性**：真实集群混合 PCIe 商品节点与 IB 高端节点（[[OpenTela-OSDI26]] 三个子集群），需按节点带宽分别选择 PaDG / FuDG / 协程，并保持故障与扩缩容语义一致。
+5. **同一调度域内的带宽异构性**：真实集群混合 PCIe 商品节点与 IB 高端节点（[[OpenTela-OSDI26]] 三个子集群），需按节点带宽分别选择 PaDG / FuDG / 协程，并保持故障与扩缩容语义一致。[[fabric-lib-MLSys26]] 已把多网卡透明聚合做到 **400 Gbps**，但节点内（8 rank）仍比 DeepEP 慢约 **2 µs**，说明异构传输层的尾部差距仍在。
+6. **容错与 SLO 的联立求解**：[[RaidServe-MLSys26]] 与 [[GhostServe-MLSys26]] 分别把恢复时间压到 1 秒以下与 5 秒以内，但都以「故障后重配置」为外部前提；[[SHIP-MLSys26]] 给出另一种答案（故障时分区可跳过最多三个相邻故障节点继续跑）。三条路线都没有回答「故障率上升到 15% 时，分离的容量配比该如何重新求解」——而这正是长期运行集群的真实工况。

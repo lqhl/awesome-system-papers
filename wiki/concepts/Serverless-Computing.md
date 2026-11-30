@@ -2,7 +2,7 @@
 type: concept
 title: Serverless 计算与冷启动优化
 aliases: ["Serverless Computing", "FaaS", "Serverless Cold Start"]
-tags: [serverless, faas, cold-start, isolation, autoscaling, serverless-llm, hardware-heterogeneity, stateful-workflows]
+tags: [serverless, faas, cold-start, isolation, autoscaling, serverless-llm, hardware-heterogeneity, stateful-workflows, elastic-scaling]
 updated: 2026-11-30
 ---
 
@@ -12,7 +12,7 @@ updated: 2026-11-30
 
 围绕 USENIX ATC 2026 收录的 10 项代表性研究——[[Mosaic-Serverless-ATC26]]、[[Faastion-ATC26]]、[[Courier-ATC26]]、[[Unipool-ATC26]]、[[XCG-ATC26]]、[[fRAC-ATC26]]、[[FaaSRep-ATC26]]、[[gKSM-ATC26]]、[[Festina-ATC26]] 与 [[HybridFaaS-ATC26]]（并结合同届聚焦 LLM 引擎启动路径的 [[IgniteServe-ATC26]]）——可以看到，Serverless 系统正从单点“预热缓存（keep-warm）”修补，走向**重构内核/驱动/网络原语、打破栈层黑盒以及全栈软硬件协同调度**的深层演进。
 
-OSDI 2026 的四项工作把这一演进推向一个更根本的追问：**到底什么应该是 serverless 的“实例”**。[[Chai-Serverless-Batch-OSDI26]]（Quark）把 serverless 供需下沉到批处理的**单个 task**，[[Holmes-ProcessSnapshot-OSDI26]]（Spice）证明**进程边界**足以支撑近热启动并主张把“沙箱边界”与“快照边界”解耦，[[Arca-OSDI26]] 干脆把**续延（continuation）**做成系统调用使快照粒度再降三个数量级，而 [[vBOIDs-OSDI26]] 从反方向证明容器需要把宿主可见的**调度单元粗化**才能获得 VM 级性能稳定性。四者共同指向一个新论断：**冷启动、隔离与调度粒度是三个本应正交、却被“VM/容器”这一单一抽象强行耦合的决策**。
+OSDI 2026 的四项工作把这一演进推向一个更根本的追问：**到底什么应该是 serverless 的“实例”**。[[Chai-Serverless-Batch-OSDI26]]（Quark）把 serverless 供需下沉到批处理的**单个 task**，[[Holmes-ProcessSnapshot-OSDI26]]（Spice）证明**进程边界**足以支撑近热启动并主张把“沙箱边界”与“快照边界”解耦，[[Arca-OSDI26]] 干脆把**续延（continuation）**做成系统调用使快照粒度再降三个数量级，而 [[vBOIDs-OSDI26]] 从反方向证明容器需要把宿主可见的**调度单元粗化**才能获得 VM 级性能稳定性。四者共同指向一个新论断：**冷启动、隔离与调度粒度是三个本应正交、却被“VM/容器”这一单一抽象强行耦合的决策**。MLSys 2026 的两项测量工作补上了长期被省略的两把尺子：引擎启动的六步分解（[[Breaking-the-Ice-MLSys26]]）与把权重送达新节点的组播路径（[[FaaScale-MLSys26]]）。
 
 ---
 
@@ -37,6 +37,7 @@ OSDI 2026 的四项工作把这一演进推向一个更根本的追问：**到�
 - **单卡显存墙与海量重复权重**：为避开加载冷启动而常驻模型权重，导致单实例平均显存利用率约 **50%**、峰值计算仅约 **20%**；集群即便采用 ServerlessLLM 仍积累高达 **2000 GB（约 70%）**重复显存，SLInfer 合并相同模型后仍超 **50%**（[[gKSM-ATC26]] §2.1–§2.2）。现有调度层无法跨框架（`vLLM`、`SGLang`、`TensorRT-LLM`）或对共享 **15.2%–81.6%** 基座权重的微调衍生模型实现物理显存共享。
 - **纯副本扩缩容导致的模型换出风暴**：依赖纯数据并行（DP）副本扩缩容需 $O(NM)$ 显存，单卡容纳不下多模型时不得不频繁从主机内存换入换出，占 INFless 与 Torpor 总执行时间的 **32%** 与 **21%**（[[HybridFaaS-ATC26]] §3.3）。
 - **剧烈波峰波谷下的频率锁死与空间共置能耗冲突**：Serverless 推理流量呈极端波动（Azure Conversation 峰谷比 3.3×，Coding 达 **34.6×**），但现有系统将 GPU 频率锁在 TDP 上限（H100 1635 MHz），白白浪费 **24%–52%** 的 SLO 延迟裕量；而多模型空间共置共享单一设备级全局频点时，高频偏好模型会绑架低频偏好模型，造成额外 **10%–16%** 能耗浪费（[[Festina-ATC26]] §1–§2）。此外模型编译与 CUDA Graph 捕获已占现代 LLM 引擎冷启动的 **48.6%–83.7%**（[[IgniteServe-ATC26]] §2.1）。
+- **弹性扩张的第三段：把权重送到新节点本身就是瓶颈**：已有优化集中在「快加载 checkpoint、快初始化运行时、快物化状态、流水并行」四类，却把跨节点分发当成免费。[[FaaScale-MLSys26]] 指出组播才是弹性伸缩的临界路径，且分发尾延迟会直接变成尾部 TTFT；它用块化组播与跨节点流水把 TTFT 缩短 2×（对比 FaaSNet），代价是块大小 b 需离线 profiling 选定且依赖稳定 RDMA 网络。
 ### 6. 实例抽象粒度与调度可见单元的错配
 
 “serverless 的实例应该多大”仍是一个未解问题，四个方向分别暴露了同一根源：
@@ -70,6 +71,8 @@ OSDI 2026 的四项工作把这一演进推向一个更根本的追问：**到�
 - **CUDA 驱动层透明 2 MB 显存去重（[[gKSM-ATC26]]）**：拦截 `cudaMemcpy`，用主机侧缓存权重算 `xxHash3` 并精确校验，命中后 `cuMemMap` 重映射物理句柄实现**零拷贝加载去重**；周期性卸载稳定页哈希到 GPU CUDA kernel（A100 上 **167.70 GB/s**，比 CPU 快 16.9×），对连续多轮不变的 KV Cache/运行时页纳入 **2 MB** 共享，并在 UVM replayable fault 路径插入轻量钩子由用户态 COW 线程分配私有页。配单卡内复用感知放置（最小化 $\Delta M$）后，4 卡节省 **59.8%** 显存，单卡 4 实例吞吐达原生 vLLM 的 **2.05–2.15×**，2 节点仿真服务率 **99.97%**（vs. SLInfer 78.2%、ServerlessLLM 26.9%）（§3–§4）。
 - **DP/PP/TP 混合自动扩缩容（[[HybridFaaS-ATC26]]）**：在 Knative 上用最小 TP 度 $t^*$ 满足 SLO、用负载均衡 PP 压缩单卡显存消除模型换出、留 DP 副本吸收突发；PAController 以 $O(G^2)$ 动态规划在“新增完整副本”与“延长 PP”间求解，配基于剩余可持续吞吐的上限保护路由与三阶段缩容（空闲回收 → 流水线收缩 → 副本合并），底层靠主机常驻副本与 **CUDA IPC**/P2P 加速迁移。换出时间占比压至 **3.5%**，吞吐超 AlpaServe/Torpor/INFless **74%–97%**，P99 降 **99×–147×**（§4–§7）。
 - **多时间尺度能耗感知调度（[[Festina-ATC26]]）**：离线构建 `(频率, SM%, 输入长度)` 三维 LUT 并以 5% 缓冲预测输出长度；全局调度器以低于 1 ms 分发到满足 SLO 且预估能耗最低的 GPU，本地调度器以 **Slack Consumption Ratio** 联合无 HOL 乱序组批、每轮以 $O(|\mathcal{F}| \cdot N)$（约 0.1 ms）协同求解 MPS SM 划分与设备频点，集群级在 keep-alive 过期时按 **EWR** 做同频亲和替换与主动缩容。EWR 从 `Aegaeon` 的 5.18 降至 **0.71**（降幅超 85%），相对五种 SOTA 基线最高 **1.56×** 能耗比且维持相近 SLO（§3–§4）。
+- **把启动时间变成可预测白盒（[[Breaking-the-Ice-MLSys26]]）**：把 vLLM 启动切成框架自举、tokenizer 初始化、模型加载、`torch.compile`、KVCache profiling、CUDA graph capture 六步，逐项量出各自的标度律（tokenizer 与文件大小 PCC **0.99**、权重加载与模型体积 PCC **1**、CUDA graph 捕获与 batch size 数量 PCC **1**），再为每步单独拟合一个线性回归相加。两个反直觉结论直接可用：Llama3.2-3B 启动 **20.32 s** 中**只有最后两步是 GPU-bound**，换 H100 相对 L40S 在绝大多数步无可测加速（仅图捕获 **1.2×**）；而权重加载只占 **7–10%**，强制从 SSD 读也只让端到端变 **1.04×**。容器化、PyTorch/Python 版本、`--max-model-len` 均未测出差异（负面结果）。
+- **把权重分发也纳入弹性路径（[[FaaScale-MLSys26]]）**：PipeCast 把模型切成细粒度 block，基于 binomial pipeline 在超立方体拓扑上组播，每个节点把收到的 block 转给邻居；核心抽象是**动态执行流水线**——节点集合在运行时才确定，凑齐完整模型的节点共同做流水并行，中间结果交换只发生在流水线内部，**完全不搬 KV cache**。k-way 传输顺序让各子组并发传互补 block，凑齐第一个完整模型只需 b/k 个时间步。30 分钟 BurstGPT 片段上累计 GPU 时间比 FaaSNet / NCCL / ServerlessLLM 少 **17.8% / 18.1% / 31.3%**，距「零加载开销」理想仅差 **4.3–18.6%**。
 
 ---
 
@@ -91,8 +94,10 @@ OSDI 2026 的四项工作把这一演进推向一个更根本的追问：**到�
 | **[[Holmes-ProcessSnapshot-OSDI26]]** | OS 原语（快照格式 + VMA + LibOS） | 进程边界 + **页级稀疏 overlay**（SHELF） | `reexec()` 并入地址空间；`spliceVMA` + 离线预平衡 B⁺ 区间树；replay 改为对象级批量重建 | 端到端 **0.6–18 ms**（比 FaaSnap\* 低 17%–96%）；元数据恢复 **0.9–7.5 ms**（CRIU\* 最差 **749 ms**） | 元数据批量恢复靠 Junction LibOS；file-backed 页依赖静态路径假定；并发只测到 25 |
 | **[[Arca-OSDI26]]** | OS 结构（过程导向内核） | **continuation**（唯一新增系统调用 `call_cc`） | 无 fd 表、只剩内存与寄存器的 Process；effect handler + 每云厂商一个 API adapter；functional-but-in-place 避免拷贝 | 捕获**恒定 2.55 µs**（与内存无关）；256 路创建 **30 µs**（Wasmtime **200 µs**）；局部性吞吐 **9.42 → 557.3 req/s** | 需复制时随内存线性增长；禁共享内存线程；socket 状态无法装进续延 |
 | **[[vBOIDs-OSDI26]]** | 内核调度器（CFS 补丁） | **BOID**：容器级 vCPU（同 BOID 内线程严格串行） | 差分聚合 PELT + 两阶段 lazy 迁移 + elephant BOID 委派；`cpu.boids` 运行时改 N | Social Network **5k RPS**（Firecracker 3k）；迁移减 **85%**；K8s 可见单元 **359 → 31** | N 需按容器并发手工选定；N=1 的容器遇 elephant 无法调；绑定 CFS 难维护 |
+| **[[Breaking-the-Ice-MLSys26]]** | 推理引擎内部（vLLM 启动路径） | 六个可独立标度的启动步骤 | 逐步线性回归的**白盒可加预测器**（而非黑盒端到端拟合） | Llama3.2-3B 启动 **20.32 s**，预测 MSE **2.42 s**；权重加载仅占 **7–10%** | 仅覆盖非 MoE 模型；需数小时采样；不提供加速手段只提供尺子 |
+| **[[FaaScale-MLSys26]]** | 无服务器视图的集群分发面 | 运行期才确定的**动态执行流水线** | 块化组播（binomial pipeline）+ k-way 传输顺序 + 跨节点流水并行 | 扩缩容比 FaaSNet 快 **2×**；累计 GPU 时间少 **17.8%–31.3%**；距零加载仅差 **4.3%–18.6%** | 块大小 b 需离线选定；依赖稳定 RDMA；只测了 Llama-2 7B/13B/70B |
 
-### 6. 实例抽象的四级下移与一次反向上移（OSDI 2026）
+### 6. 实例抽象的四级下移与一次反向上移
 
 ATC 2026 的十项工作几乎全部在**保留原有实例形态**（容器/microVM/函数/GPU 实例）的前提下优化栈内路径，而 OSDI 2026 的四项工作直接改写了“实例”本身，构成一条粒度谱系并末端出现一次**反向上移**：
 
@@ -145,3 +150,4 @@ ATC 2026 的十项工作几乎全部在**保留原有实例形态**（容器/mic
 4. **“显存去重 × 混合并行 × 能耗调频 × 引擎快启”四维一体的 GPU Serverless 调度平面**：当前 [[gKSM-ATC26]]、[[HybridFaaS-ATC26]]、[[Festina-ATC26]] 与 [[IgniteServe-ATC26]] 分别攻克了单卡页去重、跨卡 DP/PP/TP 扩缩容、MPS+DVFS 能耗调度与引擎启动 DAG 并行化。未来亟需统一控制平面，在感知长上下文动态 KV Cache 波动、跨节点 NVLink/网络拓扑以及 PD 分离链路的前提下，联合求解显存、算力、能耗与冷启动延迟的全局最优解。
 5. **把“隔离 / 快照 / 调度”三个决策真正拆开**：[[Holmes-ProcessSnapshot-OSDI26]] 已把进程边界恢复做到 **0.6–18 ms**，[[vBOIDs-OSDI26]] 已让容器获得 VM 级调度稳定性，但两者尚未组合——「进程边界快照 + 粗粒度调度单元 + 独立沙箱边界」在当前文献里仍是空白。具体障碍有三：Spice 的元数据批量恢复靠 Junction LibOS，在 runc/[[Firecracker]] 上需重写内核 per-process 数据结构的恢复路径；vBOIDs 的 N 需人工选定，而按需函数根本没有人来选；两者组合还需要一个能同时表达“这个函数要 2 个 BOID、一个进程快照、一个 microVM 隔离域”的部署接口。
 6. **小粒度化的负收益区间与自动调参**：[[Chai-Serverless-Batch-OSDI26]] 的 **3.4%** CU 回退与 [[Holmes-ProcessSnapshot-OSDI26]] 相对热调用仍慢 **1.01–6.34×** 共同说明粒度存在由负载特征决定的最优点；但 Quark 靠人工选定 1 核/3 GB 槽位、vBOIDs 靠“运维会像选 vCPU 那样选 N”、Spice 的预取 trace 靠迭代到稳定，都把调参留给了人。**如何从部署期负载轨迹自动推导实例粒度与快照策略**，是 serverless 平台下一个真正的控制面课题。
+7. **冷启动预算应如何跨层分配**：[[Breaking-the-Ice-MLSys26]] 把引擎启动拆成六步后发现 **90% 以上时间与 GPU 无关**（Llama3.2-3B 的 **20.32 s** 里只有 KV profiling 与 CUDA graph capture 是 GPU-bound），而 [[FaaScale-MLSys26]] 把分发压到了距「零加载」仅 **4.3%–18.6%**。两者叠加意味着优化重心应按层重排：先治引擎内部的 CPU 路径（编译、图捕获、框架自举），再治集群分发，最后才治权重 I/O；而目前只有单层测量，缺一张跨越内核/运行时/集群三层的启动预算表。

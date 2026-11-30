@@ -15,9 +15,11 @@ updated: 2026-11-30
 
 到 OSDI 2026，LLVM 的角色继续向下游漂移：它不再是「分析哪一层 IR 更精确」的取舍对象，而成为**目标层/ABI 层的可改造基座**（新增 triple、汇编输出重写、PTX 签名改写）、**自动插桩的默认入口**（SanitizerCoverage、自定义 Pass 注入探针）以及**可观测性的破坏者本身**（SROA、ThinLTO、BOLT 使 DWARF 劣化）。
 
+MLSys 2026 把一个更上游的位移摆到台面上：**MLIR 成了新方言与自定义语义的宿主，LLVM 则退成后端与对照物**。[[ApproxMLIR-MLSys26]] 直接论证「在 LLVM IR 层统一精度」这条路走不通——张量运算已经变成指针算术、矩阵乘退化成循环嵌套，高层可优化结构丢失；[[Wave-MLSys26]] 的产业级路径是 `torch.fx` 抓图 → MLIR（arith/vector/scf 与 amdgpu 方言）→ LLVM JIT，其可复用后端优化的资格来自 MLIR 而非 LLVM 本身。换句话说，LLVM 的价值越来越集中在**最后一段 lowering 的正确性与可维护性**上，而上游的表达力被 MLIR 接走。
+
 ---
 
-## 在 ATC 2026 论文中的角色总览
+## 角色总览：编译期分析与插桩载体
 
 | 论文 | 涉及版本 / 层级 | 角色定位 | 核心设计与关键结论 |
 |---|---|---|---|
@@ -28,7 +30,7 @@ updated: 2026-11-30
 | [[EBFuzz-ATC26]] | `libclang` + LLVM trunk / Clang 17 | 特征提取工具与被测编译器 | 借扩展内联汇编突破编译器隐含假设，在 SelectionDAG、Sema、LTO、IR verifier、SCEV、CodeGenPrepare 发现 **6** 个唯一缺陷，LLVM 整体分支覆盖率提升 **5.6** 个百分点（§3–§4） |
 | [[NosRacer-ATC26]] | Clang AST 匹配器 | 源码级轻量分析与插桩前端 | 放弃重型 IR/指针分析，通过 Clang AST 筛选关键变量并插入追踪/延时钩子，扩展至 **1 亿+ 行**代码商用 NOS，确认修复 **21** 个竞争缺陷（§3.1.2、§4–§5） |
 
-## 在 OSDI 2026 论文中的角色总览
+## 角色总览：目标层、后端与多级 IR 的改造
 
 | 论文 | 关系 | 涉及组件 / 版本 | 核心发现与量化结果 |
 |---|---|---|---|
@@ -38,6 +40,9 @@ updated: 2026-11-30
 | [[OBASE-OSDI26]] | 三个 Clang/LLVM Pass 做指针→`Guide<T>` 改写与 IR 插桩 | Clang/LLVM Pass | 每类型只需人工标注 1–3 个字段；每次解引用一次原子 RMW 约 **4–5 ns**（§5.4） |
 | [[Hu-AppDefined-Resources-OSDI26]] | LLVM Pass 自动注入资源事件探针 | WAIT/ACQUIRE/USE/RELEASE | 无需手工标注即可把 MySQL buffer pool 四类操作映射到已验证位置（§4，图 8） |
 | [[vBPF-OSDI26]] | 插件化编译栈基座 | Linux 6.12 + **LLVM 20**，Clang 插件 1k LoC | 全部程序 JIT；路径扁平化与 BTF 预解析从热路径搬到 setup 阶段（§4） |
+| [[ApproxMLIR-MLSys26]] | 反面论证：为什么不在 LLVM IR 做近似 | `approx` 方言 + Polygeist 抬升 + LLVM / IREE 双后端 | 明确否定「在 LLVM IR 层统一近似」：张量运算已退化为指针算术，高层结构丢失；且把近似做成现有 op 的属性会被 tiling、bufferization 这类 pass **静默丢弃** |
+| [[Wave-MLSys26]] | 多级 IR 的中间站（MLIR → LLVM JIT） | `torch.fx` → MLIR（arith/vector/scf + amdgpu 方言）→ LLVM JIT | 符号表达式用 Sympy 编码，寻址在 lowering 期由 index sequence 推导；BHSD 下比 Triton 快 **6–152%**（调和平均 **37.8%**） |
+| [[TritorX-MLSys26]] | 两条编程路径之一的对照 | MTIA 的 C++ 路径经 LLVM 后端；TritorX 只赌 Triton DSL 一条 | 用「覆盖率而非性能」作目标，QEMU 模拟器上单次运行就拿到 **73.1%** 覆盖——即新硬件的后端可以早于流片存在 |
 | [[TypeCraft-OSDI26]] | 反面证据：优化 Pass 破坏可观测性 | `DW_OP_piece` ↔ SROA；BOLT/ThinLTO | 把 DWARF 变量位置碎片化归因为编译器优化，要求把类型标注到每条访存指令（§3–§4） |
 | [[TileLoom-OSDI26]] | MLIR（LLVM 子项目）承载数据流规划 | `affine+linalg+scf+arith` + `df` dialect | 前端吃 Triton/Helion，后端降 TT-Metalium；Tenstorrent 上 FlashAttention **1.88–2.06×** TTNN（§6） |
 | [[UCSan-OSDI26]] | LLVM Pass + 运行时把函数集变成自包含可执行体 | LLVM/Clang **12.0** | 把欠约束执行从解释器搬到编译器，与 concolic/fuzz/模型检查解耦（§3） |
@@ -88,18 +93,30 @@ OSDI 2026 把插桩接入成本压到「写一个 Pass」：[[kSTEP-OSDI26]]（S
 
 反向证据同样明确：[[TypeCraft-OSDI26]] 指出 SROA、ThinLTO、BOLT/Propeller/AutoFDO 本身就是 DWARF 劣化的来源，[[Blink-OSDI26]] 则把 XRay（Clang/LLVM 入口插桩）的 **20%–40%** 开销作为「插桩不可常态开启」的论据。两篇给出分层共识：**诊断期用 Pass 级插桩，常态期退回采样，归因时借编译器元数据**（如 [[StriaTrace-OSDI26]] 用 mangled name 中的模板参数定位 FlashAttention tile 回退）。
 
-### 6. 跨届印证、反转与证据缺口
+### 6. MLIR 成为语义的宿主，LLVM 退为后端
+
+ATC 与 OSDI 的改造都发生在**已有方言之内**（Clang AST、IR Pass、target triple、PTX）。新一批工作换了个位置：它们**新增方言**来承载原本无处安放的语义，再把 lowering 交给 LLVM 或别的后端。
+
+- **新增方言承载「何时/如何近似」**——[[ApproxMLIR-MLSys26]]：`approx` 方言只暴露四类 op（`approx.knob`、`approx.decision_tree`、`approx.transform`、`approx.try`），管理（何时近似）与实现（具体 rewrite）解耦；关键是这些 op 作为**显式操作**会一直活到被 `approx-opt` 主动 lowering，因此不会被中间的 tiling、bufferization pass 静默丢弃。作者对 LLVM 层的判断是结构性的：在 LLVM IR 上做近似「太低了」——张量运算已变成指针算术、矩阵乘退化成循环嵌套，高层可优化结构丢失；而 C/C++ 侧经 Polygeist 抬到 MLIR 后由 LLVM 后端落地。
+- **MLIR 承担符号与寻址**——[[Wave-MLSys26]]：`torch.fx` 抓图后进 MLIR（arith/vector/scf 与 amdgpu 方言），符号表达式用 Sympy 编码，地址由 index sequence 三元组在 lowering 期推导出来，最后一跳才是 LLVM JIT。作者把「能复用成熟后端优化而非自建 codegen」当作选这条路的主要收益——换句话说，LLVM 的贡献被压缩到只负责它最擅长的部分。
+- **LLVM 后端与 DSL 后端并存**——[[TritorX-MLSys26]]：MTIA 的 C++ 路径仍经 LLVM 后端编译，而论文只赌 Triton MTIA 方言这一条，并在 QEMU 模拟器上拿到 **73.1%** 的 OpInfo 覆盖率。这条证据的价值不在数字，而在时序：**后端可以早于流片存在**。
+
+三条合起来给出一个可检查的判据：**语义的持久载体是显式 op，而不是属性或元数据**。这与第 2 节的两条负面结论（Sanitizer 模式耦合、优化 pass 破坏 DWARF）方向一致，只是把结论从「哪一层 IR 更精确」换成了「哪一层 IR 拥有语义」。
+
+### 7. 印证、反转与证据缺口
 
 - **印证**：ATC 三篇安全分析工作（[[DeSan-ATC26]]、[[Paznikov-TSanOpt-ATC26]]、[[DVSR-ATC26]]）证明「IR 级改造可在低开销下改变运行时行为」；Mohabi 用同一条路径把整个 JS 引擎移出 TCB，并给出更硬的成本（SFI 5.9%、浏览器端 24.4%）。
 - **反转**：ATC 把 LLVM 的困难定位为**分析精度 vs 代码规模**；OSDI 的困难变成**物理约束**——可用寄存器只剩 r14/r15/r11、32 字节 bundle 对齐、JIT 与 SFI 共用 scratch、常量必须与代码分离否则成为 gadget（§6.1）。分析精度不再是主战场，ABI 与微架构约束才是。
 - **张力**：Mohabi 的 write-only 沙箱依赖「站点隔离已存在」这一外部前提，作者承认宿主形态一变（Node 式嵌入、单进程多站点）就必须退回读写皆限，而该情形的开销曲线无数据（§8）。这与 ATC [[DeSan-ATC26]]「静态消除 51.48% 检查但 ASan 仅降 11.55%」同构：**编译器层收益必须由运行时口径复核**。
-- **证据缺口**：本届没有以 LLVM 为超大型链接基准的工作（[[Fiddle-ATC26]] 的 149.2 GiB / `mold` 256.5 s → 2.1 s 无复现），也没有新的 LLVM ICE 模糊测试（[[EBFuzz-ATC26]] 的 6 个唯一缺陷仍是最新公开证据）。ECO 仅用 Clang 解析 + ThinLTO 做机队级效率优化，属于基础设施引用而非机制贡献。
+- **证据缺口**：没有以 LLVM 为超大型链接基准的复现（[[Fiddle-ATC26]] 的 149.2 GiB / `mold` 256.5 s → 2.1 s 无复现），也没有新的 LLVM ICE 模糊测试（[[EBFuzz-ATC26]] 的 6 个唯一缺陷仍是最新公开证据）。ECO 仅用 Clang 解析 + ThinLTO 做机队级效率优化，属于基础设施引用而非机制贡献。MLSys 2026 的三篇相关工作（[[ApproxMLIR-MLSys26]]、[[Wave-MLSys26]]、[[TritorX-MLSys26]]）**都不以 LLVM 为改造对象**，而是把它当后端或对照物——这本身是一条证据：LLVM 已经从「被优化的对象」变成「被依赖的基础设施」。
+- **新增印证**：[[ApproxMLIR-MLSys26]] 的「属性式近似会被 tiling、bufferization 静默丢弃」与 [[TypeCraft-OSDI26]] 的「SROA/BOLT 使 DWARF 劣化」是同一类事实的两次独立观测——前者发生在 IR 属性上，后者发生在调试元数据上，结论都指向同一个失效模式：**编译器 pass 会忠实执行它被要求做的变换，并顺手扔掉它不理解的东西。**
 
 ---
 
 ## 关联脉络
 
 - **ATC 2026 相关论文**：[[DeSan-ATC26]]、[[Paznikov-TSanOpt-ATC26]]、[[DVSR-ATC26]]、[[Fiddle-ATC26]]、[[EBFuzz-ATC26]]、[[NosRacer-ATC26]]
+- **MLSys 2026 相关论文**：[[ApproxMLIR-MLSys26]]、[[Wave-MLSys26]]、[[TritorX-MLSys26]]
 - **OSDI 2026 相关论文**：[[Mohabi-OSDI26]]、[[GraCE-OSDI26]]、[[kSTEP-OSDI26]]、[[OBASE-OSDI26]]、[[Hu-AppDefined-Resources-OSDI26]]、[[vBPF-OSDI26]]、[[TypeCraft-OSDI26]]、[[Blink-OSDI26]]、[[TileLoom-OSDI26]]、[[UCSan-OSDI26]]、[[ECO-OSDI26]]
 - **核心技术概念**：LLVM-IR-Optimization、Sanitizer-Check-Elimination、Compiler-Instrumentation、Compiler-Testing、Cold-Patching、[[Static-Program-Analysis]]、[[Memory-Safety]]、[[CUDA-Graph]]
 - **相关系统与工具**：GCC、AddressSanitizer、ThreadSanitizer、UndefinedBehaviorSanitizer、MemorySanitizer、SVF、mold、GNU-ld、[[Triton]]

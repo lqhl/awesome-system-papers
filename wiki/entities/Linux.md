@@ -13,13 +13,15 @@ updated: 2026-11-30
 
 在 **ATC 2026** 收录的系统论文中，Linux 既作为**经验审计与白盒诊断对象**（揭示策略碎片化、MGLRU 回收失衡、跨上下文驱动缺陷与历史架构包袱），也作为**深度改造与消融验证基座**（围绕 TCP 协议栈极速快路径、无磁盘税透明内存压缩与高并发 cgroup 扁平化展开内核扩展）。
 
-到 **OSDI 2026**，Linux 的语料规模从 6 篇扩到 **24 篇**，角色进一步分裂为四类：**被白盒测试/在线调优的对象**（CPU 调度器、性能常量、默认页分配器）、**被判定为错误抽象而需要替换的层次**（进程模型、`cfs_quota_us`、page cache、宏内核驱动复用）、**被当作可编程底座复用的子系统**（`sched_ext`/eBPF、LSM、namespace + OverlayFS + seccomp、KVM idle 路径）、以及**被继承的缺陷来源**（驱动与 LSM 带来的 TCB 与兼容性膨胀）。这条分裂线本身就是一个结论：本届会议对 Linux 的批评已从「某些策略写错了」升级为「某些抽象本身不该被上层系统继承」。
+更后一批工作中，Linux 的语料规模从 6 篇扩到 **24 篇**，角色进一步分裂为四类：**被白盒测试/在线调优的对象**（CPU 调度器、性能常量、默认页分配器）、**被判定为错误抽象而需要替换的层次**（进程模型、`cfs_quota_us`、page cache、宏内核驱动复用）、**被当作可编程底座复用的子系统**（`sched_ext`/eBPF、LSM、namespace + OverlayFS + seccomp、KVM idle 路径）、以及**被继承的缺陷来源**（驱动与 LSM 带来的 TCB 与兼容性膨胀）。这条分裂线本身就是一个结论：对 Linux 的批评已从「某些策略写错了」升级为「某些抽象本身不该被上层系统继承」。
+
+MLSys 2026 的四篇把对象从内核内部移到内核之上的**策略层**：调频器的跨资源协同（[[CORE-MLSys26]]）、VM 与 NUMA 的放置决策（[[Catur-MLSys26]]）、升级窗口的时长预测（[[Acela-MLSys26]]）与策略上线前的孪生验证（[[CSLE-MLSys26]]）。四者共享一个前提——Linux 及其虚拟化栈已经是稳定底座，真正坏掉的是坐在它上面的策略与控制回路。
 
 ---
 
-## 在 ATC 2026 论文中的研究、批判与改造全景
+## 策略与机制：六个子系统的白盒审计与改造
 
-| ATC 2026 论文 | 涉及版本与子系统 | 核心角色 | 关键发现或改造效果 |
+| 论文 | 涉及版本与子系统 | 核心角色 | 关键发现或改造效果 |
 |---|---|---|---|
 | **[[Qin-OS-Policies-ATC26]]** | Linux 6.6.42 LTS（调度、MM、块 I/O、电源、ext2/ext4） | 策略全景实证与 eBPF 化验证对象 | 审计收录 338 项策略（图 1 计 332 项）；超 200 项无法热替换；MM 占 192 项；THP eBPF 接口开销约 0.7%–1% |
 | **[[A2-ATC26]]** | Linux 6.6 源码模型；5.15–6.12 现网验证 | MGLRU 回收失衡诊断与改造对象 | 定位 `in_lru_fault` 放置不对称与 `swappiness` 双门控旁路；主动老化使 8 GB 手机保活 +15.4%、动画卡顿归零 |
@@ -30,9 +32,9 @@ updated: 2026-11-30
 
 ---
 
-## 在 OSDI 2026 论文中的角色总览
+## 抽象层检验：进程模型、配额、页缓存与驱动复用
 
-| OSDI 2026 论文 | 关系 | 涉及组件/版本 | 核心发现与量化结果 |
+| 论文 | 关系 | 涉及组件/版本 | 核心发现与量化结果 |
 |---|---|---|---|
 | **[[kSTEP-OSDI26]]** | 内核调度器白盒测试对象 | `kernel/sched/`；v5.15/v6.1/v6.6/v6.12/v6.18/v7.0，x86_64 + arm64 | 调度器 15 年从 15k 涨到 50k LoC，而 LTP 的 CFS 类别只有 **3 个**测试；审计 2020 年以来 **232 个** bug-fix commit：仅 15% 崩溃/挂起、47% 策略错位、**73% 无任何 warning**、45% 潜伏超一年；7 个 bug 各用 ≤20 个事件 / ≤47 LoC 复现，fuzz 多数 1 小时内触发，另发现 4 个未知 bug（含证明 Bug #1 上游修复不完整） |
 | **[[Xkernel-OSDI26]]** | 性能常量在线调优对象 | 4 个子系统 **140 个** perf-const（`BLK_MAX_REQUEST_COUNT`、`SHRINK_BATCH`、`MAX_SOFTIRQ_RESTART` 等） | 145 个 sysctl 中 **96 个自 2005 年未变**、**20 个**曾引入 bug、**43 个**有潜在竞态；HDD 上 32→128 读 **7×**/写 **54×**，NVMe 上 32→1 省 **12%** I/O 等待 CPU、吞吐 **1.2×**；装载 **2.7 ms**（KLP 24 ms + 7 分钟生成），但端到端中位延迟 **30.4 ms vs KLP 2.8 ms** |
@@ -101,7 +103,7 @@ ATC 2026 对 Linux 内存管理的批评集中在**算法层**（MGLRU 的代际
 - **虚拟化可编程面（[[vBPF-OSDI26]]）**：原生 eBPF 的 hook 是全局的，一个租户的监控惩罚所有进程；vBPF 借鉴 Linux namespace 惯例做**与 cgroup 正交的层级化命名空间**，把高频操作从 0.258 µs 级的全局惩罚降到租户内可见，PostgreSQL 吞吐 +29%。它同时也给出了与 [[Firecracker]] 的清晰分工：MicroVM 提供「完全不可见」的硬隔离，vBPF 主张「效率 + 受控共享 + 层级审计」。
 - **拒绝复用代码（[[muUSB-OSDI26]]）**：面对 245K SLoC 的 Linux USB audio 驱动与 560K SLoC 依赖，μUSB 的判断是「不需要复用驱动代码，只需复用驱动与设备的低层交互事件」——record → lift → replay 三段式，4K SLoC 换来 15–400 KB 的模板（比内核模块小 1–2 个数量级）。这是对 ATC 2026 [[Fourier-CrossContextAPI-ATC26]]「在超大代码库里找 bug」路线的**反向选择**：不是修得更准，而是不让它进 TCB。
 
-### 7. OSDI 2026 对 ATC 2026 结论的印证、演进与冲突
+### 7. 跨批次的印证、演进与冲突
 
 - **印证（常量诊断 → 常量手术）**：[[Qin-OS-Policies-ATC26]] 统计出 MM 的 192/332 项策略中「超 40% 是硬编码常量」；[[Xkernel-OSDI26]] 用 145 个 sysctl 中 96 个 17 年未变、20 个引入过 bug 的独立统计复现了同一现象，并给出可运行的手术方案。两篇合起来把「策略-机制分离」从**结构性批评**推进到**可操作机制**。
 - **印证（内核并不必然慢）**：ATC 2026 [[Wang-KernelBypassTCP-ATC26]] 用 5 步特性裁剪 + 6 项设计嫁接把内核 TCP 追到 uTCP 的 3.0% 以内；OSDI 2026 [[Rakaia-OSDI26]] 在**完全不改 TCP 语义**的前提下（约 3,000 行模块 + 60 行补丁）用消息级调度消除连接间 HOL，[[PeeR-OSDI26]] 与 [[SBB-OSDI26]] 分别从 softirq 抢占与用户态中断直投两条路补上同类缺口。四篇共同否证了「内核路径必然慢于旁路」这一 2010 年代默认假设。
@@ -111,9 +113,47 @@ ATC 2026 对 Linux 内存管理的批评集中在**算法层**（MGLRU 的代际
 
 ---
 
+## 策略层：调频协同、放置漂移与运维窗口
+
+内核内部的批判集中在「路径与抽象」，而 MLSys 2026 的四篇指向另一层：**Linux 及其虚拟化栈之上的策略与控制回路**。它们共同发现的是同一件事——策略不是调得不好，而是**被切成了几个互不知情的局部回路**。
+
+### 1. 调频：三个 governor 的对抗性螺旋（[[CORE-MLSys26]]）
+
+Android 的三个调频器各管一段：CPU 走 Energy-Aware Scheduling（按频率无关的利用率估计挑最低可满足频率）、GPU 走 Quickstep（按厂商给的利用率上下阈值升降频）、内存走 interactive governor（按总线利用率调 MIF）。在 Pixel 7 / Pixel 7 Pro（Tensor G2 + Mali-G710 MP7）上共有 18 × 12 × 13 = **2808** 种频率组合。
+
+逐组件隔离实验定位到三处。decode 阶段即使 CPU 固定在 2850 MHz，GPU 平均利用率也只有 **70.9%**，够不到 Quickstep 的目标区间，于是有效频率被压在 424.4 / 411.0 MHz；固定在 848 MHz 能把 TinyLlama 的 TPOT 从 215.1 ms 降到 126.9 ms，而能耗基本不变（402.7 → 396.5 mJ）。最严重的形态是**对抗性螺旋**：降 CPU 频率拖慢 OpenCL runtime 派发，GPU 利用率随之下降、GPU governor 再降频，等待变长又让 CPU 利用率更低；实测 trace 中 GPU 在 250–338 ms 内从 848 分四步降到 510 MHz，最终在 821 ms 触底 151 MHz。
+
+CORE 的解法是离线两阶段搜索：先**钉住** GPU 频率看能耗-延迟真曲线，再在此频率上搜 CPU，内存 governor 保持默认。搜索从 2808 种组合压到平均 14.5 + 30.8 次推理（减少 **374×**）。结果：同等能耗下跨模型平均 TPOT 降 **41.0%**、TTFT 降 **24.8%**；同等延迟下 prefill 与 decode 的 energy-per-token 平均降 **6.9%** 与 **10.3%**；真实 trace 上 TinyLlama 的 TTFT 降 **14.6%**、TPOT 降 **27.8%**、E2E 降 **23.2%**。实现是 2K 行 Python 的 llama.cpp 扩展，作者明确把「进入 OS 原生支持」列为未来方向——也就是说**内核侧至今没有跨资源调频的接口**，这与本页前面「策略-机制边界清晰≠策略可部署」的判断在移动端得到另一侧印证。
+
+### 2. 放置：学习平均，屏蔽尾部（[[Catur-MLSys26]]）
+
+Catur 的对象是 hypervisor 的 NUMA 放置。放错的代价可测：把远程内存比例从 0% 扫到 100%、NUMA 节点 vCPU 过载从 0% 扫到 30%，五个应用（TeraSort、SPECjbb、SPTAG、DBApp、ObjectStore）端到端退化可超过 **30%**，且敏感方向不同——SPTAG 对远程内存敏感、DBApp 反过来。
+
+诊断结果比方法更值得记：生产里的放置决策 **55.03%** 是 no defect、**6.86%** 是 unavoidable defect，只有 **38.11%** 是可区分好坏样本，即超过一半的训练数据不携带梯度。做法因此是「learn the norm, shield the tail」：均值交给 RL（动作空间收缩到四个原语 CoreBestFit / CoreMostIdle / MemBestFit / MemMostIdle，实测覆盖 **98.5%** 的可达状态），尾部交给在状态转移树上做 1–3 步前瞻的投机屏蔽。结果：平均 resource defect 降到 **0.73%**（比最强 hypervisor 启发式低 34–50%），可纠正异常从 222K–383K 降到约 **17K**（13–23×）；而缺防护的 RL 会把 defective VM 率从 4.5% 推到 **19%**。漂移感知的持续学习把全集群重训 784 小时压到 **48 小时**（降 93.9%）。实现约 7,300 行，落点在宿主 hypervisor 而非内核调度器。
+
+### 3. 窗口：把「预测精度」换成「非对称分位数 + 系统目标打分」（[[Acela-MLSys26]]）
+
+Acela 处理软件升级调度：升级与具体服务器绑定，SLO 不是延迟而是「至少 **95%** 的升级要在窗口内完成」；而 Meta 16 个数据中心 5 个月的窗口利用率平均只有 **20–40%**。
+
+它的洞察是把误预测四类分别定价：极端欠预测要走维修与 overflow 流程，温和过预测反而对齐目标，**极端过预测退化成「假设最坏时长」**。于是用分位数梯度提升树而非均值回归，并用一个自定义评分挑模型（过预测率 OPR ≥ 95% 时只看 MAE，否则按 α = 10 惩罚）。结果：窗口利用率提升 **1.25×**，已排升级 +**33%**、已完成 +**41%**、取消率降 **2.4×**；而预测精度上 Acela 的 MAE 反而比对称损失差 **1.2–2.4×**，但**只有分位数损失把 OPR 做到 95%**（三种对称损失都停在约 50%，等于必然违约）。对本页的意义是方法论的：在这类运维决策里「更准的预测」是错的优化目标——它与 [[Xkernel-OSDI26]] 那类「把常量暴露成旋钮」构成两种不同的修补姿势，后者改机制，前者改目标函数。
+
+### 4. 验证：策略上线前必须先有孪生（[[CSLE-MLSys26]]）
+
+CSLE 直面另三篇各自绕开的问题：学到了策略，怎么证明它在真实系统上有效。答案是「仿真—孪生」这对设施：孪生用 Docker 容器（cgroups 限 CPU/内存）+ OVS + Linux bridge / network namespace + VXLAN + NetEm 复刻目标网络，仿真把同一动作压到毫秒级以便学习；平台自带 **15** 个孪生配置、**50** 个以上仿真环境、**34** 个 RL 算法、**4** 个系统辨识算法。监控开销约 **6%** CPU 与 **1%** 内存。
+
+它同时给出一个少见的诚实结论：模型误设会让仿真的**预测性能**敏感，但学到的策略在孪生里的**实际性能**变化很小（Prop. 8.1 与流控用例的实证）；而作者明确写「出于安全与运营原因未在生产环境评估学到的策略」。这与本页前面关于模拟器保真度的方法学批判是同一个问题的两面。
+
+| 论文 | 被改造的策略回路 | Linux 在其中的角色 | 关键量化结果 |
+|---|---|---|---|
+| [[CORE-MLSys26\|CORE]] | CPU / GPU / 内存三个调频器的跨资源协同 | EAS、Quickstep 与 interactive governor 是改造对象 | 同等能耗下 TPOT 降 41.0%、TTFT 降 24.8%；真实 trace E2E 降 23.2% |
+| [[Catur-MLSys26\|Catur]] | VM 到 NUMA 节点的放置决策 | NUMA 拓扑与内存亲和是约束条件 | resource defect 0.73%（低 34–50%）；可纠正异常 13–23× 改善 |
+| [[Acela-MLSys26\|Acela]] | 软件升级窗口的时长预算 | 升级对象就是 OS、内核与固件 | 窗口利用率 1.25×；已排 +33%、已完成 +41%、取消率降 2.4× |
+| [[CSLE-MLSys26\|CSLE]] | 安全策略的仿真与孪生验证 | 容器、cgroups、bridge/netns/VXLAN/NetEm 构成孪生物理层 | 15 个孪生 / 50+ 仿真 / 34 个 RL 算法；监控开销约 6% CPU、1% 内存 |
+
 ## 关联概念与系统
 
 - **核心技术概念**：[[Static-Program-Analysis]]、[[eBPF]]、[[Serverless-Computing]]、[[Fuzzing]]、OS-Policy-Mechanism-Separation、Kernel-Bypass-Networking、Memory-Management、[[Memory-Safety]]、[[Snapshot-Restore]]
 - **关键内核组件与相关系统**：MGLRU、ZRAM、Smatch、IX、mTCP、TAS、sched_ext、[[ext4]]、[[RocksDB]]
 - **ATC 2026 相关论文**：[[Qin-OS-Policies-ATC26]]、[[A2-ATC26]]、[[Fourier-CrossContextAPI-ATC26]]、[[Wang-KernelBypassTCP-ATC26]]、[[ZswapBoost-ATC26]]、[[XCG-ATC26]]
+- **MLSys 2026 相关论文**：[[CORE-MLSys26]]、[[Catur-MLSys26]]、[[Acela-MLSys26]]、[[CSLE-MLSys26]]
 - **OSDI 2026 相关论文**：[[kSTEP-OSDI26]]、[[Xkernel-OSDI26]]、[[Xiao-MobileCPUSched-OSDI26]]、[[vBOIDs-OSDI26]]、[[Sepia-OSDI26]]、[[MwaitSched-OSDI26]]、[[Ichnaea-OSDI26]]、[[Blowfish-OSDI26]]、[[USEC-OSDI26]]、[[vBPF-OSDI26]]、[[Arca-OSDI26]]、[[muUSB-OSDI26]]、[[Umap-OSDI26]]、[[TypeCraft-OSDI26]]

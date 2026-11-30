@@ -11,13 +11,15 @@ updated: 2026-11-30
 
 **NCCL（NVIDIA Collective Communications Library）** 是 NVIDIA 官方提供的 GPU 集合通信库，面向多 GPU 与多节点集群提供 `AllReduce`、`AllGather`、`ReduceScatter`、`All-to-All` 以及点对点（P2P）等通信原语，并围绕 NVLink/NVSwitch、PCIe 与 GPUDirect RDMA 等互联介质进行拓扑调度与内核执行，是分布式 LLM 训练与推理基础设施中的事实标准通信底座。
 
-在 OSDI 2026，它的角色从「被解剖的性能基线」升级为「被替换的结构层」：互不重叠的三条路线分别替换其发起者（[[UEP-OSDI26]]）、传输控制面（[[UCCL-Tran-OSDI26]]）与建立时序（[[TrainMover-OSDI26]]），而它自身则被首次当作可复现性噪声源与观测盲区来度量（[[Zheng-SDC-Wild-OSDI26]]、[[StriaTrace-OSDI26]]）。
+在 [[UEP-OSDI26]]、[[UCCL-Tran-OSDI26]]、[[TrainMover-OSDI26]] 三篇工作里，它的角色从「被解剖的性能基线」升级为「被替换的结构层」：三条互不重叠的路线分别替换其发起者、传输控制面与建立时序；与此同时它自身也第一次被当作可复现性噪声源与观测盲区来度量（[[Zheng-SDC-Wild-OSDI26]]、[[StriaTrace-OSDI26]]）。
+
+MLSys 2026 的九篇论文没有一篇主张替换 NCCL 的语义层，而是从更低处施压：**载荷形状**（[[BOOST-MLSys26]]、[[db-SP-MLSys26]]、[[SAKURAONE-MLSys26]]）、**传输机制与库级抽象税**（[[ParallelKittens-MLSys26]]、[[fabric-lib-MLSys26]]、[[veScale-FSDP-MLSys26]]）、**归约所在的物理层级**（[[DirectComputeAccess-MLSys26]]、[[SHIP-MLSys26]]）与**可靠性可见性**（[[Guard-MLSys26]]）。四条都与路径层、语义层不重叠，说明这套基线的可批评面仍在继续外扩。
 
 ---
 
-## 在 ATC 2026 论文中的使用、对比与批判
+## 路径层解剖：PCIe 拓扑失配、SM 争用与多路径协同
 
-在 ATC 2026 的多篇 AI 基础设施论文中，NCCL 既被直接用作底层通信原语与多路径聚合组件，也在纯 PCIe 集合通信、SM 资源隔离以及异步细粒度推理等场景中暴露出架构局限并成为核心对比基线。
+更早一批 AI 基础设施论文里，NCCL 既被直接用作底层通信原语与多路径聚合组件，也在纯 PCIe 集合通信、SM 资源隔离以及异步细粒度推理等场景中暴露出架构局限并成为核心对比基线。
 
 ### 1. 集合通信基线对比与结构性局限（[[HyLink-ATC26]]）
 
@@ -41,7 +43,9 @@ updated: 2026-11-30
 | [[InfiniLoRA-ATC26]] | 架构瓶颈与被替代对象 | 弃用 NCCL P2P，改用基于 **IBGDA** 的双向 Push-based GPU Kernel 直发单边 RDMA | 多 LLM 实例向共享 LoRA Server 异步发起细粒度激活请求时，无法适配需要发送/接收方 rendezvous 同步的 NCCL P2P 原语；IBGDA 方案配合流水线与缓存加载使 P95 TTFT 消融降 11× |
 | [[FlashCodec-ATC26]] | 底层跨卡张量通信组件 | 在约 12,000 行 C++ 解码引擎中集成 NCCL（配合 FFmpeg 与 NVIDIA Video Codec SDK） | 用于多卡间解码张量帧通信，串联异构视频解码与下游 [[vLLM]] MLLM 推理 |
 
-## 在 OSDI 2026 论文中的角色总览
+## 语义层解剖：成员、粒度、控制面与建立时序
+
+下表把「集合通信的哪一面可以被单独拆掉」逐项列出。四条语义路线彼此不重叠，且都不需要换网卡。
 
 | 论文 | 关系 | 涉及组件 / 版本 | 核心发现与量化结果 |
 |---|---|---|---|
@@ -54,24 +58,62 @@ updated: 2026-11-30
 | [[Kareus-OSDI26]] | 默认 NCCL kernel 成为能耗优化对象 | MSCCL++（grid size 控 SM）替代通信 kernel | 默认 NCCL kernel 为顺序执行优化、可能占过多 SM；能量最优调度相对 Megatron-LM 省 **24.3%** 能耗 / **12.3%** 时间 |
 | [[Zheng-SDC-Wild-OSDI26]] | 可复现性风险源 | NCCL 拓扑发现与算法选择 | NIC 故障/带宽波动改变拓扑 → channel 数与算法变化 → 浮点归约顺序变化；缩放引入的 loss 偏差「比故障 GPU 造成的偏差还大」（图 10–11） |
 
+## 载荷层与抽象层：四条并行的减压路线
+
+### 1. 载荷形状成为可裁剪的设计变量
+
+[[BOOST-MLSys26]] 是最干净的一例：不碰 NCCL，只改「通信作用在什么张量上」。低秩瓶颈架构按 Megatron 式 TP 切分时，线性层数量翻倍使集合通信次数翻倍，单步通信体积从全秩的 `2bsd` 涨到 attention 块 `4bsd`、MLP 块 `bsd + 2bs·d_ff`（`d_ff ≈ 2.5d` 时 5 倍、`≈ 4d` 时 6.5 倍）。Bottleneck-aware TP 把 TP chunk 边界整体右移一个线性层，载荷因此从 `bsd` 降到 `bsr`：通信体积比 vanilla 低秩 TP 减少超过 5.7 倍、甚至低于全秩基线，实测通信时间比全秩 TP 快最多 8%、比 vanilla 低秩 TP 快 5.3 倍。**NCCL 的常数开销不是问题，载荷形状才是**——这条结论与路径层「PCIe 带宽闲置」的批判互补：前者要换路由，后者只需改 chunk 边界。
+
+[[db-SP-MLSys26]] 保留一次 `all_to_all`（NCCL 2.21.5）用于稀疏注意力的块级重排，于是把「换不换」变成「换多少」：块级均衡贪心加一个 `Rb` 偏置奖励原地驻留，在均衡度与交换开销之间形成可调曲线，跨卡交换被压到端到端延迟的 5% 以内。[[SAKURAONE-MLSys26]] 给出拓扑如何反过来决定载荷形态的现场证据：PP=16、VP=6 使 NCCL 时间里 SendRecv 主导、TP 留在 NVLink 内；从 32 节点扩到 64 节点跨 pod 后通信占比由 16.4% 升到 19.3%、重叠率由 72.3% 降到 67.2%，而 MFU 仍从 38.3% 升到 41.2%——跨 pod 代价是被更大的 batch 摊薄的，不是被更好的通信掩盖的。
+
+### 2. 库级抽象税首次被单独定价
+
+[[ParallelKittens-MLSys26]] 把「库的固定成本」从性能杂音变成可测项：NCCL 对每次操作强制**双向同步**（收发双方都要就绪并确认），并用预分配的小 channel 缓冲做中转，在细粒度通信下额外搬运很贵；PK 改为预分配目标缓冲 + 单向写后，纯通信 all-reduce 内核最多快 **1.79×**。同源的还有两条：NCCL 无法沿内维直接做细粒度 all-to-all（Ulysses 场景），非连续布局只能重塑拷贝——这两条解释了 PK 为什么要在单内核里重写而不是调用库。
+
+[[fabric-lib-MLSys26]] 的批判更结构化：集体通信的四条约束恰好全部踩中分片推理、MoE 路由与异步 RL 的通信形状——成员固定（无法动态扩缩容）、初始化需全局同步（阻塞独立建连）、操作顺序必须全体一致（额外同步）、buffer shape 必须统一（点对点也被迫定长）。它的替代不是更快而是**更弱**：只要求「可靠但可乱序送达」，于是同一套 `WRITEIMM + IMMCOUNTER` 语义同时覆盖 ConnectX 的有序 RC 与 AWS EFA 的乱序 SRD，两种硬件上都跑到 400 Gbps。
+
+[[veScale-FSDP-MLSys26]] 补上第三类：NCCL 集合通信要求 buffer 等长且对齐，而 DeepSpeed 的元素级切分丢失张量形状与步长（非逐元素算子直接失效）、Megatron-FSDP 的行级切分需要 padding（MoE 上 buffer 膨胀 **33%**）、FSDP2 的交错布局还要 Copy-Out/Copy-In（GPT-OSS-120B / 64×H800 上一次迭代最多吃掉 **14%**）。RaggedShard 把分片粒度做成 DTensor placement 并配一个 NP-hard 布局规划（实测耗时少于 0.3 秒），MoE 上端到端高 **11–66%**、峰值显存降 **16–30%**。
+
+### 3. 归约所在的物理层级
+
+[[DirectComputeAccess-MLSys26]] 把「归约在哪里做」下移到了片上：它明确把 NCCL 与 NVIDIA SHARP 当作跨设备集合通信的参照系，然后在单 die 的 2D mesh 里用「地址 + 掩码」而非任意目的集合，并让互连直接驱动核心 FPU 完成归约（DCA）。片上原语级 geomean 加速为组播 2.9×、归约 2.5×，代价只有约 1% 的 cluster tile 面积。[[SHIP-MLSys26]] 则从延迟而非带宽切同一刀：LPU 的 C2C 单跳 300 ns，对 1–10 µs 量级的 GPU 集合通信（NCCL、NCCLX、UCCL）是一个数量级差；在 32–256 KiB 这个推理主用区间，64-LPU AllReduce 即使 C2C 带宽只有 8×B200 的约 1/8 也能反超 NCCL。
+
+### 4. 可靠性可见性
+
+反面一侧由 [[Guard-MLSys26]] 提供，且是本文最值得记的一条：**通信库的容错机制本身在掩盖故障**。某张卡的网卡失效后 NCCL 会把流量自动改道到另一张卡（通常是 GPU 0），任务继续跑、`NCCL test` 照样通过，但剩余网卡的流量翻倍、带宽已减半。这正是「灰节点能通过健康检查却持续偏慢」的隐藏机理，也是本页前文「NCCL 是观测盲区」这一判断在可靠性维度上的具体化。
+
+| 论文 | 施压点 | 与 NCCL 的关系 | 关键量化结果 |
+|---|---|---|---|
+| [[BOOST-MLSys26\|BOOST]] | 载荷形状 | 不改库，移动 TP chunk 边界使载荷从 `bsd` 降到 `bsr` | 通信体积比 vanilla 低秩 TP 少超过 5.7 倍；通信时间比全秩 TP 快最多 8%、比 vanilla 低秩 TP 快 5.3 倍 |
+| [[db-SP-MLSys26\|db-SP]] | 载荷次数 | 保留 `all_to_all`，用 `Rb` 偏置在均衡与交换间取点 | 跨卡交换压到端到端延迟 5% 以内；端到端 1.25× |
+| [[SAKURAONE-MLSys26\|SAKURAONE]] | 拓扑决定载荷 | 层级算法 + 轨优化拓扑，生产 fabric 上的行为样本 | 跨 pod 后通信占比 16.4%→19.3%、重叠率 72.3%→67.2%，MFU 38.3%→41.2% |
+| [[ParallelKittens-MLSys26\|ParallelKittens]] | 库级抽象税 | 双向同步与 channel 缓冲是具体实现选择，不是物理限制 | 纯通信 all-reduce 最多快 1.79×；细粒度 all-to-all 需重写而非调用 |
+| [[fabric-lib-MLSys26\|fabric-lib]] | 集体通信的四条约束 | 以「可靠但可乱序」为唯一前提重建点对点层 | ConnectX-7 与 AWS EFA 上都达 400 Gbps；Kimi-K2 量级权重同步单 rank 1.2 s |
+| [[veScale-FSDP-MLSys26\|veScale-FSDP]] | 分片格式与 buffer 对齐 | 元素级切分丢步长、行级切分需 padding、交错布局需拷贝 | FSDP2 拷贝占一次迭代 14%；MoE buffer 膨胀 33%；端到端高 11–66% |
+| [[DirectComputeAccess-MLSys26\|DirectComputeAccess]] | 归约层级 | 把 SHARP 式聚合搬到单 die 内，NCCL/SHARP 作参照 | 组播 2.9×、归约 2.5×；面积增加不到 1% |
+| [[SHIP-MLSys26\|SHIP]] | 延迟而非带宽 | 用 300 ns 单跳 C2C 在 32–256 KiB 区间反超 | 64-LPU AllReduce 反超 8×B200 + NCCL；C2C 带宽仅后者约 1/8 |
+| [[Guard-MLSys26\|Guard]] | 可靠性可见性 | 网卡失效后自动改道把故障变成静默降速 | 叠加在线监控与离线扫描后 MFU 10%→17%（1.7×），步时方差 20%→1% |
+
 ## 批判升级与替换路径
 
 ### 1. 从「拓扑失配」升级到「语义不可改」
 
-ATC 2026 批判的是**路径**：[[HyLink-ATC26]] 指出 NCCL 在层次化 PCIe 树上仍用扁平 GPU-to-GPU 通道与 Ring 调度，且常驻 CUDA kernel 与计算抢 SM（GEMM 使 NCCL 带宽降 **13.6%**，NCCL 使 GEMM 吞吐降 **9.4%**）。OSDI 2026 批判的是**语义**，三条互不重叠：**成员静态**使弹性伸缩与角色级容错不可能（[[RobustRL-OSDI26]] 改用 UCX、[[Weave-OSDI26]] 保留进程、[[RLinf-OSDI26]] 把它降为多后端之一）；**粒度粗且 CPU 发起**使 EP token 级流不可行（[[UEP-OSDI26]] 在 EP=32 让 NCCL 直接无法运行）；**控制路径固化在网卡**使协议不可演化（[[UCCL-Tran-OSDI26]] 在无拥塞 CX_IB 上与 ConnectX-7 相差 **<4%**、在拥塞与 all-to-all 上最高 **4.54×**）。结论比 ATC 更硬：NCCL 保住的是兼容性分母，被绕过的是弹性、粒度与可演化性——三项都不是调参能解决的。
+路径层的批判是：[[HyLink-ATC26]] 指出 NCCL 在层次化 PCIe 树上仍用扁平 GPU-to-GPU 通道与 Ring 调度，且常驻 CUDA kernel 与计算抢 SM（GEMM 使 NCCL 带宽降 **13.6%**，NCCL 使 GEMM 吞吐降 **9.4%**）。语义层的批判更进一步，三条互不重叠：**成员静态**使弹性伸缩与角色级容错不可能（[[RobustRL-OSDI26]] 改用 UCX、[[Weave-OSDI26]] 保留进程、[[RLinf-OSDI26]] 把它降为多后端之一）；**粒度粗且 CPU 发起**使 EP token 级流不可行（[[UEP-OSDI26]] 在 EP=32 让 NCCL 直接无法运行）；**控制路径固化在网卡**使协议不可演化（[[UCCL-Tran-OSDI26]] 在无拥塞 CX_IB 上与 ConnectX-7 相差 **<4%**、在拥塞与 all-to-all 上最高 **4.54×**）。结论比路径层更硬：NCCL 保住的是兼容性分母，被绕过的是弹性、粒度与可演化性——三项都不是调参能解决的。而载荷层（本文上一节）给出了第三种态度：既不改语义也不改路由，只把载荷从 `bsd` 换成 `bsr`，于是四类批判变成四个互不干扰的工程选项，代价与收益各自独立计价。
 
 ### 2. 软件控制路径的可行性被三类独立实现交叉验证
 
-ATC [[HyLink-ATC26]] 已证明 PCIe CCL（GPU Copy Engine + CPU 线程）在纯 PCIe 上快 **26.2%**；OSDI 把结论扩到三个正交层面，且都不换网卡、只依赖 `libibverbs` 既有 QP 语义：**传输控制面**（[[UCCL-Tran-OSDI26]] 把 CC/重传/多路径搬到 CPU，2 核饱和 400G，CC 决策 P99 **36 µs** 与数据中心 RTT 同量级）、**通信发起面**（[[UEP-OSDI26]] 用 CPU 代理替代 GPU 发起，代理开销 **3–5 µs**，CPU 利用率 8%→**22%**）、**通信建立面**（[[TrainMover-OSDI26]] 把 **44 s** 搬离关键路径，状态全在 CPU 内存、不占显存）。这与 ATC [[InfiniLoRA-ATC26]] 弃用 NCCL P2P 改用 IBGDA 构成互补：后者换低延迟，前者换可演化性。
+[[HyLink-ATC26]] 已证明 PCIe CCL（GPU Copy Engine + CPU 线程）在纯 PCIe 上快 **26.2%**；另外三项工作把结论扩到三个正交层面，且都不换网卡、只依赖 `libibverbs` 既有 QP 语义：**传输控制面**（[[UCCL-Tran-OSDI26]] 把 CC/重传/多路径搬到 CPU，2 核饱和 400G，CC 决策 P99 **36 µs** 与数据中心 RTT 同量级）、**通信发起面**（[[UEP-OSDI26]] 用 CPU 代理替代 GPU 发起，代理开销 **3–5 µs**，CPU 利用率 8%→**22%**）、**通信建立面**（[[TrainMover-OSDI26]] 把 **44 s** 搬离关键路径，状态全在 CPU 内存、不占显存）。这与 [[InfiniLoRA-ATC26]] 弃用 NCCL P2P 改用 IBGDA 构成互补：后者换低延迟，前者换可演化性。
 
 ### 3. 新的反面角色：正确性、可观测性与能耗
 
-OSDI 2026 首次把 NCCL 当作**非性能类风险源**度量：[[Zheng-SDC-Wild-OSDI26]] 显示拓扑发现会改变 channel 数与算法、进而改变浮点归约顺序，而「固定 NCCL 配置」的性能代价几乎为零（确定性训练 step time 差异 **<0.01%**），却是 bitwise 重放的前提；[[StriaTrace-OSDI26]] 承认对「NVLink/PCIe 争用与 NCCL 内部阻塞毫无可观测性」，其表 1 脚注以「集合通信都由 GPU kernel 发起」为由放弃通信语义；[[Lei-SDC-Detection-OSDI26]] 把 `NCCL test` 与厂商 EUD 并列为无法穷举 SDC 触发条件的手段；[[Kareus-OSDI26]] 则把「NCCL 默认 kernel 占过多 SM」换算成能耗账（省 **24.3%**）。四者叠加说明：NCCL 的黑盒常驻 kernel 形态同时使它成为性能瓶颈、可复现性噪声源与观测盲区——这正是 OSDI 通信工作几乎都选择「替换某一层」而非「改进 NCCL」的原因。
+另一组工作把 NCCL 当作**非性能类风险源**度量，四条互补：[[Zheng-SDC-Wild-OSDI26]] 显示拓扑发现会改变 channel 数与算法、进而改变浮点归约顺序，而「固定 NCCL 配置」的性能代价几乎为零（确定性训练 step time 差异 **<0.01%**），却是 bitwise 重放的前提；[[StriaTrace-OSDI26]] 承认对「NVLink/PCIe 争用与 NCCL 内部阻塞毫无可观测性」，其表 1 脚注以「集合通信都由 GPU kernel 发起」为由放弃通信语义；[[Lei-SDC-Detection-OSDI26]] 把 `NCCL test` 与厂商 EUD 并列为无法穷举 SDC 触发条件的手段；[[Kareus-OSDI26]] 则把「NCCL 默认 kernel 占过多 SM」换算成能耗账（省 **24.3%**）。四者叠加说明：NCCL 的黑盒常驻 kernel 形态同时使它成为性能瓶颈、可复现性噪声源与观测盲区——这正是近年通信工作几乎都选择「替换某一层」而非「改进 NCCL」的原因。[[Guard-MLSys26]] 把同一判断从正确性推到可用性：自动改道让故障隐形，于是「测试通过」不再是健康证书。
 
 ### 4. 冲突与未解张力
 
 - **QP 扩展性反例**：UCCL-Tran 测得集合通信下 QP 60→60k 仅掉约 **17%**，与 SRNIC 报告的「256→512 QP 掉 23%、16k 掉 46%」直接冲突；若成立，则「必须少 QP」这一设计前提在 ML 负载下不成立。
-- **两条替代路线未同台**：ATC 的**分流协同**（αS 走 PCIe、其余走 NCCL）未在 NVIDIA NVLink 节点实测，OSDI 的**整层替换**（net plugin / CPU 代理）未与分流方案对比。
+- **两条替代路线未同台**：分流协同（αS 走 PCIe、其余走 NCCL）未在 NVIDIA NVLink 节点实测，整层替换（net plugin / CPU 代理）也从未与分流方案对比。
+- **抽象税的归属不清**：[[ParallelKittens-MLSys26]] 的 1.79× 是对「NCCL 当前实现」而非物理限制的度量；同样手写、预分配缓冲、地址常驻寄存器的库内核会把这个差距吃掉多少，没有实验。
+- **载荷层与语义层的收益可能不可叠加**：[[BOOST-MLSys26]] 把载荷降到 `bsr` 后通信已不再是瓶颈，此时 UEP 式 CPU 代理或 UCCL-Tran 式软件控制面的边际收益会大幅缩小；而 BOOST 自己承认受限于 Nanotron 不支持细粒度重叠 all-reduce，这条栈约束也未被任何替代方案测过。
 - **CPU 预算假设不一致**：UEP 把 CPU 利用率抬到 22%，UCCL-Tran 称「2 核即可」但要求独占、关中断的绑核；每 GPU 仅 8–16 核的机型上两者 margin 均未实测。
 - **静态成员未被正面解决**：TrainMover 把重建从 51 s 压到 7 s，但仍不支持动态成员；弹性仍靠 UCX 或保留进程绕开。
 
@@ -80,5 +122,6 @@ OSDI 2026 首次把 NCCL 当作**非性能类风险源**度量：[[Zheng-SDC-Wil
 - **协同对比通信库与调度器**：HCCL、TCCL、MSCCLang、TACCL、SCCL
 - **多路径与旁路传输机制**：[[RDMA]]（GPUDirect RDMA / IBGDA）、[[Disaggregated-Serving]]、[[Congestion-Control]]
 - **上层集成框架**：[[vLLM]]、Megatron-LM、[[SGLang]]
+- **MLSys 2026 相关论文**：[[BOOST-MLSys26]]、[[db-SP-MLSys26]]、[[SAKURAONE-MLSys26]]、[[ParallelKittens-MLSys26]]、[[fabric-lib-MLSys26]]、[[veScale-FSDP-MLSys26]]、[[DirectComputeAccess-MLSys26]]、[[SHIP-MLSys26]]、[[Guard-MLSys26]]
 - **OSDI 2026 相关论文**：[[UEP-OSDI26]]、[[UCCL-Tran-OSDI26]]、[[TrainMover-OSDI26]]、[[RobustRL-OSDI26]]、[[Weave-OSDI26]]、[[RLinf-OSDI26]]、[[DynaRL-OSDI26]]、[[MPK-OSDI26]]、[[Kareus-OSDI26]]、[[Syncopate-OSDI26]]、[[Zheng-SDC-Wild-OSDI26]]、[[StriaTrace-OSDI26]]、[[Lei-SDC-Detection-OSDI26]]
 - **相关概念**：[[GPU-Collective-Communication]]、[[Model-Parallelism]]、[[MoE]]、[[Compute-IO-Overlap]]

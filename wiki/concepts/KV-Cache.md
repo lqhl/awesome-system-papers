@@ -12,16 +12,18 @@ updated: 2026-11-30
 
 OSDI 2026 则做了一次**方法论级分裂**：ATC 的卸载工作几乎都在「PCIe 约 64 GB/s + 稠密 KV」域内用**近似精度**换带宽；OSDI 的 [[ECHO-OSDI26]]、[[DirectKV-OSDI26]] 与 [[Strata-OSDI26]] 共同拒绝动精度，转向**控制面可图化、互联代际与数据布局**（详见 §三）。
 
+MLSys 2026 的一批工作则打开两条上述路线都没覆盖的边界：一是**解码侧重读的消除**——既不压缩字节也不丢 token，转而复用同一条解码流里相近 query 已算出的注意力结果（[[MAC-Attention-MLSys26]]）或直接跳过 softmax 贡献可忽略的块（[[BLASST-MLSys26]]）；二是**承载 KV 的硬件层级本身可以换**——片上 SRAM 流水线（[[SHIP-MLSys26]]）、C2C 紧耦合（[[SuperInfer-MLSys26]]）与消费级 PCIe x8 的显存预算（[[LocalityAware-BeamScheduling-MLSys26]]）三种平台把同一个「容量墙」换算成了完全不同的瓶颈（详见 §二.5、§三）。
+
 ---
 
 ## 一、问题空间与负载现实
 
 在自回归解码阶段，每生成一个新 token 都需扫描全部历史上下文的 KV 状态，使访存带宽与显存驻留成为主导约束，并在真实生产系统与新兴负载中表现为四重结构性矛盾：
 
-1. **HBM 容量爆炸与长度偏斜驻留**：KV Cache 体积随上下文长度、层数与批大小线性膨胀。[[DittoCache-ATC26]] 指出 Qwen2.5-14B-Instruct-1M 在 512K 输入下产生 93.75 GB KVCache，达到其 28 GB bf16 权重体积的 3.3 倍；[[JetFire-ATC26]] 测得 Llama-3.3-70B 在 2×H100（80GB）上仅 52.9K tokens 即耗尽 HBM；[[Octopus-ATC26]] 指出 326 GB 模型在 512K 序列下 KV Cache 可达 2.25 TB。同时，[[Chorus-ATC26]] 揭示在线长度偏斜负载下，少数长尾请求对 HBM 的核心杀伤并非单步算力，而是**「容量 × 持久驻留时间」**，使系统在带宽远未饱和前便因显存触发高水位而被迫挤压短请求准入。
+1. **HBM 容量爆炸与长度偏斜驻留**：KV Cache 体积随上下文长度、层数与批大小线性膨胀。[[DittoCache-ATC26]] 指出 Qwen2.5-14B-Instruct-1M 在 512K 输入下产生 93.75 GB KVCache，达到其 28 GB bf16 权重体积的 3.3 倍；[[JetFire-ATC26]] 测得 Llama-3.3-70B 在 2×H100（80GB）上仅 52.9K tokens 即耗尽 HBM；[[Octopus-ATC26]] 指出 326 GB 模型在 512K 序列下 KV Cache 可达 2.25 TB。同时，[[Chorus-ATC26]] 揭示在线长度偏斜负载下，少数长尾请求对 HBM 的核心杀伤并非单步算力，而是**「容量 × 持久驻留时间」**，使系统在带宽远未饱和前便因显存触发高水位而被迫挤压短请求准入。MLSys 2026 把同一矛盾换到三条新负载轴上：[[Kitty-MLSys26]] 测得 LLaMA3-70B 服务 32 条 128K 序列需超过 **1.2 TB** KV（约为权重的十倍），而 B200 只有 **192 GB**；[[LocalityAware-BeamScheduling-MLSys26]] 把 KV 的自变量从「长度」换成「路径数」——test-time compute 的 16 条 beam 已让 KV 占总显存 **55%** 以上、64 条超过 **80%**；[[SkipKV-MLSys26]] 指出推理模型的冗长 CoT 让 KV 成为一阶项，batch 10 时 KV 约为权重的 **2.5 倍**。
 2. **集群「高预留、低实占」与宿主机内存争用**：[[xMaaS-ATC26]] 对超 10 万卡生产集群（365.8M GPU-hours）的 6 个月追踪表明，线上显存长期被占满至 **80%–95%**（某 4B 模型近 99%），但 KV Cache 实际占用率多在**个位数**；在 PD 分离模式下，Decode 池 KV 实际占用率为 **30%–60%**，而 Prefill 池峰值仅 **约 7%**，凸显了静态预分配机制的严重空转。与此同时，在节点宿主机侧，[[CacheFS-ATC26]] 指出主机 DRAM 正日益由模型权重缓存与 KV Cache 卸载共享，双方静态切分缺乏协同。
-3. **跨层级传输与 CPU 协调成为关键路径瓶颈**：将 KV 卸载至 Host DRAM 或 NVMe SSD 后，传统以 CPU 为中心协调的稀疏解码方案（如 `RetroInfer`、`FreeKV`）受困于缓存管理延迟、小块 `cudaMemcpyAsync` DMA 启动开销以及 CUDA Graph 碎片化，有效 PCIe 带宽与 GPU 吞吐反被严重拖累（[[DittoCache-ATC26]]、[[Mosaic-ATC26]]）。在分级前缀缓存与 PD 分离场景下，非抢占式加载停顿占 SGLang GPU prefill 计算时间的 **9.8%–27.4%**（[[CacheSched-ATC26]]），低带宽云实例（10–50 Gbps）上的跨节点 KV 传输更可占作业完成时间（JCT）的 **42.2%**（[[HACK-ATC26]]）。OSDI 2026 把这一数字推向极端：长上下文分级缓存中 **74% 的 prefill 时间**阻塞在 KV 传输上、吞吐最多掉 **4×**（[[Strata-OSDI26]] §3）；SGLang 的 allocator 依赖 CPU 侧动态 slicing/concat，**无法被 CUDA graph 捕获**，使「几十微秒的分配」升级为「整条解码路径退出图执行」（[[ECHO-OSDI26]] §2.2）。
-4. **跨场景语义、安全与生命周期外溢**：约 65% 的生产编码智能体会话跨超 5 个推理实例（[[Axon-ATC26]]），复用片段常呈非前缀（[[KVLite-ATC26]]）、并发散射—聚集（[[AgentMesh-ATC26]]）、工具间歇驱逐（[[MotifAgent-ATC26]]）或结构化知识更新（[[DAG-KV-ATC26]]）形态；此外，投机解码产生了 **91.6%–96.3%** 被最终丢弃的无效验证 KV（[[BMV-ATC26]]），RL 后训练（[[PrefixFlow-ATC26]]）、机密 GPU 检查点（[[FLASH-ATC26]]）、端侧 TrustZone（[[RS-Infer-ATC26]]）与同态加密推理（[[STRIDE-ATC26]]）亦对 KV 生命周期与状态表示提出了全新要求。
+3. **跨层级传输与 CPU 协调成为关键路径瓶颈**：将 KV 卸载至 Host DRAM 或 NVMe SSD 后，传统以 CPU 为中心协调的稀疏解码方案（如 `RetroInfer`、`FreeKV`）受困于缓存管理延迟、小块 `cudaMemcpyAsync` DMA 启动开销以及 CUDA Graph 碎片化，有效 PCIe 带宽与 GPU 吞吐反被严重拖累（[[DittoCache-ATC26]]、[[Mosaic-ATC26]]）。在分级前缀缓存与 PD 分离场景下，非抢占式加载停顿占 SGLang GPU prefill 计算时间的 **9.8%–27.4%**（[[CacheSched-ATC26]]），低带宽云实例（10–50 Gbps）上的跨节点 KV 传输更可占作业完成时间（JCT）的 **42.2%**（[[HACK-ATC26]]）。OSDI 2026 把这一数字推向极端：长上下文分级缓存中 **74% 的 prefill 时间**阻塞在 KV 传输上、吞吐最多掉 **4×**（[[Strata-OSDI26]] §3）；SGLang 的 allocator 依赖 CPU 侧动态 slicing/concat，**无法被 CUDA graph 捕获**，使「几十微秒的分配」升级为「整条解码路径退出图执行」（[[ECHO-OSDI26]] §2.2）。MLSys 2026 从两端量化这件事：[[MAC-Attention-MLSys26]] 在 H100 上把 128K 解码的整条注意力路径压到 **63.6 µs**（同预算下 full attention 为 **234.2 µs**），说明该路径耗时几乎全部是 KV 重读；[[SuperInfer-MLSys26]] 则在 GH200 上暴露软件栈一侧的缺口——C2C 双向 900 GB/s、可达约 **200 GB/s**，而 vLLM 的卸载引擎实测只有约 **10 GB/s**（不足 5%），根因是 PagedAttention 把同一层的 KV 切成 **64 KB** segment，恰好落在「传输量低于 8 MB 就跑不满带宽」的低效区间。
+4. **跨场景语义、安全与生命周期外溢**：约 65% 的生产编码智能体会话跨超 5 个推理实例（[[Axon-ATC26]]），复用片段常呈非前缀（[[KVLite-ATC26]]）、并发散射—聚集（[[AgentMesh-ATC26]]）、工具间歇驱逐（[[MotifAgent-ATC26]]）或结构化知识更新（[[DAG-KV-ATC26]]）形态；此外，投机解码产生了 **91.6%–96.3%** 被最终丢弃的无效验证 KV（[[BMV-ATC26]]），RL 后训练（[[PrefixFlow-ATC26]]）、机密 GPU 检查点（[[FLASH-ATC26]]）、端侧 TrustZone（[[RS-Infer-ATC26]]）与同态加密推理（[[STRIDE-ATC26]]）亦对 KV 生命周期与状态表示提出了全新要求。批量与故障场景又添两条约束：[[RaidServe-MLSys26]] 实测 TP 域内单卡故障后重算丢失的 KV 需**超过 20 秒**，[[GhostServe-MLSys26]] 则指出流式 KV 无法从存储重载、只能就地打检查点（1M prefill 的检查点开销从 2.6 分钟降到 9 秒）。
 
 ---
 
@@ -29,7 +31,7 @@ OSDI 2026 则做了一次**方法论级分裂**：ATC 的卸载工作几乎都�
 
 ### 1. 分级存储卸载、异构协同与容错持久化
 
-围绕 GPU HBM、Host DRAM 与 NVMe SSD 三级存储介质，研究工作探索了「控制面下沉 GPU」「混合精度双副本」「CPU–GPU–SSD 任务/带宽协同」以及「长尾卸载与安全快照」四类机制：
+围绕 GPU HBM、Host DRAM 与 NVMe SSD 三级存储介质，研究工作探索了六类机制：「控制面下沉 GPU」「混合精度双副本」「输出贡献感知的 CPU–GPU 任务协同」「共激活聚类的多器件并行卸载」「请求级异构迁移与持久化快照」以及「页/头粒度的层次放置与插件化召回」：
 
 - **GPU 中心化稀疏缓存与零拷贝直写（[[DittoCache-ATC26]]）**：为消除 CPU 编排的管理开销（高达 619 µs）与 CUDA Graph 断裂，完整 KV 按 **token 粒度**存于 CPU 主存，GPU 侧按 **KV-head 粒度**建查询相似度近似缓存（QSAC + 64-token recent buffer），并用离线 GQA query-head 重要性画像为难复用头配置常驻缓存。miss 传输经 **GDRCopy PCIe BAR MMIO** 多线程零拷贝直写并发拼装，把 A40 有效 PCIe 推到 **20.97 GB/s**（峰值 26 GB/s 的 80.7%）；再配跨层查询预测预取与 UVA 双标志位流内轮询，消除 launch bubble 并把解码整步纳入单个 CUDA Graph，在 Hopper 上独家跑通 **1M token** 解码、相对最强卸载基线快 **2.87×**。
 - **混合内存「近似—修正」双副本（[[JetFire-ATC26]]）**：「定位主导 token」与「重构精确输出」对精度要求不对称——低比特 KV 难以重建输出，却足以稳定排序主导 token。JetFire 将 KV 解耦为 **GPU HBM 低精度副本（如 K3V2/K4V4）** 与 **Host DRAM 全精度副本**，共享同一套 PagedAttention 逻辑块映射。解码时 GPU 稠密扫描低精度副本得到近似输出与 Top-$k$（默认 256）索引，同时异步由 CPU 读取全精度副本计算修正项并与 GPU Value 阶段计算重叠，以 $O(kd)$ 通信与 $O(S)$ 压缩访存将 256K contexts 下 GPU KV 压缩至 **4.0 GiB**（Qwen3-30B-A3B），NIAH 保持 **96.5%–100.0%**，端到端较 `InfiniGen` 快 **13×–180.5×**。
@@ -38,6 +40,22 @@ OSDI 2026 则做了一次**方法论级分裂**：ATC 的卸载工作几乎都�
 - **一次性请求级异构计算卸载与持久化检查点**：
   - [[Chorus-ATC26]] 拒绝让 GPU 每步等待 **196.3%–215.9%** 的算子级 CPU 同步卸载，改在 Decode GPU 达 KV 高水位时经 `Mooncake` over RDMA 把精选长请求的 KV **一次性单向迁移**至 Intel AMX CPU 组独立解码并立即释放 GPU 页，配合 Adaptive SDM 与 ACAR AllReduce 使峰值 Goodput 较纯 GPU `SGLang` 提升 **1.07–1.26×**。
   - [[FLASH-ATC26]] 洞察 KV 脏速率低（$\le 1\text{ GB/s}$）且按 PagedAttention 连续块池化分配，在机密 GPU TEE 下用 `LD_PRELOAD` 拦截分配 + UVM 写错误把 **2 MB** 脏页追踪主动升级，直接在驱动 bounce buffer 封装已加密的 $K_{D2H}$ 密文做混合密钥并发检查点，stop-and-copy 停顿降到平均 **1.2 s**（较 `PhoenixOS` 快 **9.4×**）。
+- **页/头粒度的层次放置、插件化召回与可逆伸缩**：MLSys 2026 把「驻留还是卸载」的决策粒度下推到页与头。
+  - [[FlexiCache-MLSys26]] 按「每个 KV 头对 top-K 页选择的时间稳定性」把最低的 25% 头判为 unstable 并整份留在 GPU、其余 75% 只在 GPU 保留 top-K 页；由于 min–max 元数据与页解耦（页搬到主机后仍可评估），已卸载页能被重新拉回。单请求显存节省随序列长度趋于 **75%**（20k token 以上约 70%）、在线 TPOT 降 **2.1×**。
+  - [[OPKV-MLSys26]] 把「选择」与「召回」拆开：稀疏算法以五个回调（register/preprocess/select/fetch/recall）做成插件，框架侧用 Ordered Block + OP Block 两级聚合与页命中率阈值贪心，把 token 级选择与页级管理之间的 **4×** I/O 放大摊平，在 25% KV 预算下吞吐较 InfiniGen/OmniKV 原型高 **32.94%–77.39%**。
+  - [[MorphServe-MLSys26]] 走「只扩容、不压缩」的反向路线：换层省下的显存经扩展的 PagedAttention 块管理原地扩成 KV 块，饱和边界被推后，SLO 违规相对全精度下降 **92.45%**。
+  - [[SkipKV-MLSys26]] 则把淘汰粒度从 token 抬到句子：按句向量相似度（阈值 0.95–0.99）整句删除冗余思考，AIME-24 上以低 **6.7×** 的 KV 内存达到 FullKV 精度。
+
+### 5. 解码侧重读消除：不压缩字节、也不丢 token 的第三条路
+
+压缩与淘汰都在削 KV 的**字节数或覆盖范围**，代价是表示精度或可访问范围。MLSys 2026 有四项工作走第三条路——保持 KV 完整、保持注意力数值语义，只消除「已经算过的重复计算」：
+
+- **复用相近 query 的注意力 summary（[[MAC-Attention-MLSys26]]）**：单条解码流内的 query 高度相似，而 softmax 质量集中在解码游标附近。MAC 在 **pre-RoPE** 空间用 L2 距离在最近 K 个 query 的 ring 内找匹配点，复用其前缀 $(S,Z)$ summary，只在匹配边界附近宽度 $r$ 的窄带内重算；修正后前缀误差随带外残余质量快速衰减，$r \approx 8$ 即消掉大部分误差。$K \le 1024$、$r \le 256$ 时附加状态只占 KV 的约 **5%**，256K 上下文 batch 32 下 attention 阶段达 **46×**、端到端每 token 延迟降超 **60%**；小 batch 配低 skip 比会退回 full attention 以下，作者把这个区间显式留作回退判据。
+- **用 online softmax 的 running max 直接跳块（[[BLASST-MLSys26]]）**：FlashAttention 已在维护行最大值，若某块的局部最大值低于 running max 超过阈值 $\ln\lambda$，该块贡献可忽略。判据只加一次比较，却同时省掉 `exp`、`P·V` 与 Value 块的 HBM 加载——compute-bound 的 prefill 省算力（H200 上 74.7% 稀疏率下 **1.62×**），memory-bound 的 decode 省带宽（73.2% 稀疏率下 **1.48×**），而 0% 稀疏率时无惩罚（0.99–1.03×）。阈值必须随长度自适应（$\lambda = a/L$）：固定阈值会让实测稀疏率在 4K–64K 间从 23% 漂到 75%。
+- **把验证阶段已经算出的分数当下一轮稀疏模式（[[SparseSpec-MLSys26]]）**：投机解码的验证本来是全注意力，把其中的注意力分数在核内顺带 dump 成 Top-K，就是下一步稀疏 draft 的模式——识别开销为零，且更新频率恰好等于投机步数 $k$，天然跟得上语义漂移。$k = 8$ 时平均接受 **6.16** 个 token（NGram/EAGLE3 均不到 2），端到端较 vLLM 最高 **2.13×**；KV 降价比是 $(ks+1)/(k\alpha+1)$，收益前提是接受率远高于稀疏度。
+- **改注意力掩码让缓存从近似变精确（[[CDLM-MLSys26]]）**：扩散语言模型的双向注意力本来无法用标准 KV 缓存。CDLM 用一致性蒸馏 + 块因果掩码让学生只依赖 prompt 与已完成块，已完成部分的 KV 因而可**精确**复用（而非 `dLLM-Cache` 式周期性刷新），细化步数降 **3.4–7.9×**、延迟降 **3.6–14.5×**；对照显示缓存与减步是两份独立收益（`dLLM-Cache` 保持 256 步仍把延迟从 28.3 s 降到 12.3 s）。
+
+这一族的共同判据是：**只有当「复用结果与原计算的差值」被显式界定，它才不等于近似精度**。MAC 的界由修正带宽度与 softmax 质量分布给出，BLASST 的界由 running max 的单调性给出（不会误跳，代价是收益依赖高分块出现得早不早），SparseSpec 与 CDLM 则把近似挪到「接受率 / 训练目标」一侧。反之，界说不清的实现只能退回 §三 的两条可信度预算。
 
 ### 2. 前缀局部性调度、生命周期感知与集群全局 KV 路由
 
@@ -67,9 +85,9 @@ OSDI 2026 则做了一次**方法论级分裂**：ATC 的卸载工作几乎都�
 
 ---
 
-## 三、OSDI 2026：卸载路线三分与「三笔税」诊断
+## 三、卸载路线四分与「四笔税」诊断
 
-朴素卸载失败不是因为「PCIe 太慢」这一笼统理由，而可拆成三笔互不相同的税——**缓冲税**（staging buffer 白占 HBM 且同一份 KV 搬两次）、**管理税**（CPU 侧动态分配/DMA 启动开销及 CUDA graph 断裂）、**传输税**（互联带宽与并发度不足）。每篇系统只消一笔，因此硬件依赖与适用边界完全不同：
+朴素卸载失败不是因为「PCIe 太慢」这一笼统理由，而可拆成四笔互不相同的税——**缓冲税**（staging buffer 白占 HBM 且同一份 KV 搬两次）、**管理税**（CPU 侧动态分配/DMA 启动开销及 CUDA graph 断裂）、**传输税**（互联带宽与并发度不足）、**布局税**（存储切分使单次搬运行程低于满带宽一个数量级，见本节末）。每篇系统只消一笔，因此硬件依赖与适用边界完全不同：
 
 | 系统 | 攻哪笔税 | 朴素卸载失效的量化诊断 | 核心机制 | 硬件前提与适用边界 |
 |---|---|---|---|---|
@@ -78,6 +96,8 @@ OSDI 2026 则做了一次**方法论级分裂**：ATC 的卸载工作几乎都�
 | **[[Strata-OSDI26\|Strata]]** | 传输（按带宽利用率度量） | 页 32 传 8192 token 仅得 PCIe 5.0 理论带宽 **22%**，GH200 上 **5%**；**74%** prefill 阻塞、吞吐掉 **4×** | **GPU kernel 做搬运**（2 block×1024 线程 = **48 GB/s**，prefill 损失 <5%）+ layer-first/page-first 解耦 + delay-hit 调度 | H200（**64**）/ GH200（**384**）/ NVMe（7 GB/s）；dense KV、prefill 主导；带宽提升不自动变现 |
 
 **第四极是「不搬」。** [[EcoServe-OSDI26]] 指出 LLaMA-30B 单节点 prefill 的 KV 生成速率即需 **39 GB/s = 400 Gbps**，故商品以太网（10–25 Gbps）集群上应以「时间维度分离 + KV 全程本地」的 PaDG 取代 FuDG，相对 Mooncake 提升 **2.40×**。四条路线由**网络带宽 × 注意力形态**几乎唯一确定：≤25 Gbps → 不搬（PaDG）；PCIe + dense KV + prefill 主导 → Strata；PCIe + 原生稀疏 + 解码主导 → ECHO；C2C ≥450 GB/s + dense MHA/GQA → DirectKV。四者且**不共享指标**（吞吐与 ITL、延迟与显存、同 TTFT 下吞吐、goodput），跨论文比较前须先对齐口径。
+
+**第四笔税是布局。** [[SuperInfer-MLSys26]] 在 GH200 上给出了与 Strata 同量级、但归因不同的诊断：C2C 的可达带宽约 200 GB/s，而 vLLM 的卸载引擎实测只有约 10 GB/s（不足 5%），且与总传输量无关——因为 PagedAttention 按 (层, 页) 切成 64 KB 连续段，而 C2C 要 ≥ 8 MB 才接近满带宽。解法不是更快的 DMA，而是把 KV 存储从 layer-first 改成 block-first（同一块跨 64 层连续，64 KB 变 4 MB），再把同方向拷贝合并成批量提交；配合 dirty/synced 块分类让 H2D 与 D2H 真正全双工后，端到端时间从指标下限的 **37.4×** 收到 **1.1×**。这与 [[DittoCache-ATC26]] 的 GDRCopy 拼装、[[Strata-OSDI26]] 的 128 字节 I/O kernel 是同一病灶的第三种解：**搬运效率由并发度、传输尺寸与内存布局三者共同决定，缺一项就掉一个数量级**。
 
 ### 1. 三种「正确性契约」+ 互联代际决定瓶颈形态
 
@@ -91,6 +111,7 @@ ATC 2026 的卸载谱系基本是一条精度—带宽曲线（见 §四 表）�
 - **【演进】ATC 的「计算窗口预算 + 超限重算」只是半个解。** [[CacheSched-ATC26]] 以批量计算时间折算可加载上限、超出部分改由 GPU 重算，消除 9.8%–27.4% 停顿；Strata 的归因把它拆开：**仅调度**（等价思路）**1.8×**、**仅 I/O** **2.3×**、叠加 **3.2×–5×**，低请求率下调度收益更大、高请求率下 I/O 成主瓶颈——即「放弃加载改重算」只是把 I/O 暴露转成算力消耗。Strata 的 `loading_bound=100` 与 CacheSched 的 $L_{load}$ 是同一思想的两实现（先验比值 vs 在线模型）。
 - **【冲突/限定】ATC 的「精度/稀疏换带宽」在 C2C 域内被重新定价。** [[JetFire-ATC26]]、[[Octopus-ATC26]]、[[Mosaic-ATC26]]、[[DittoCache-ATC26]] 都以 PCIe 约 64 GB/s 为隐含前提，用复杂度换字节数。[[DirectKV-OSDI26]] 给出边界：互联升到 450 GB/s 后重复搬运的 20× 惩罚降到 2× 且可被 tiling 抹平——「压字节」的边际收益下降、「改访问顺序把压力搬回 HBM」上升。这不是推翻 ATC，而是补上定义域：**互联 ≤ 约 64 GB/s 时成立**。
 - **【冲突】「近似预取」与「无损预取」划出两条可信度预算。** [[ECHO-OSDI26]] 以 InfiniGen（跨层）、FreeKV（跨步）为反例，主张近似预取必引入精度损失；[[JetFire-ATC26]] 则用低比特全扫描 + 有限全精度修正保住 NIAH 96.5%–100%。场景因此分成「需逐位可复现质量审计的在线服务」与「可容忍 NIAH 掉分的吞吐场景」，混用两套口径得出「无损」结论是常见误读。
+- **【演进】「不做搬运优化」也可以是解。** [[LocalityAware-BeamScheduling-MLSys26]] 不动 KV 体积、不做量化与淘汰，只把执行顺序改成「组内一次推完再驱逐」（beam group + 贪心前缀重叠分组 + balanced grouping 预留预取空间），在消费级 RTX 4090/PCIe x8 上把 KV 搬运量压到基线的 **3.7%/1.8%/0.9%**（step 32/64/128）、I/O 时间占比从 **70%–90%** 降到 **15%** 以下，端到端 **3.39×–9.72×**。这从反面印证了本节开篇的判断：朴素卸载的病不只在带宽，更在「同一段 KV 在被驱逐前只用一次」。
 
 ## 四、跨论文对比与架构张力
 
@@ -115,21 +136,29 @@ ATC 2026 的卸载谱系基本是一条精度—带宽曲线（见 §四 表）�
 | **[[STRIDE-ATC26]]** | HE–MPC 安全自回归解码 | 跨头交错对角编码 CKKS 密文缓存 | 离线权重重排 + 掩码–旋转–合并增量更新融合 BSGS 偏移 | KV 旋转维护由 8,190 次降至 **127 次**、加速 **3.33×–3.83×**；仅适配标准 MHA 解码 |
 | **[[RS-Infer-ATC26]]** | 移动端 TEE 多模型推理 | EL2 `S2PT` 可回收安全内存 + 加密换出盘 | 访问/管理权限解耦、工作流预取、权重清零优先的两阶段回收 | 回收 128 MB 仅 **2.89 ms**、Agent 加速 **14.15×**；依赖内核/硬件 NPU 复位信任 |
 | **[[xMaaS-ATC26]]** & **[[CacheFS-ATC26]]** | 云集群资源刻画与协同 | 生产显存池与宿主机 DRAM 共享池 | 实证量化低 KV 实占、PD 失衡及权重 P2P 与 KV 卸载内存竞争 | 揭示 99% 预留 vs 个位数实占痛点；亟需跨服务/跨缓存类型弹性配额治理 |
+| **[[FlexiCache-MLSys26]]** | 单卡长上下文长生成解码 | GPU 只留稳定头 top-K 页 + 主机全量；不稳定头整份驻留 GPU | 头稳定性（RCO 重叠）划分 + 16 步周期重排 + per-head 块表与物理块改派 | 显存降约 **75%**、在线 TPOT 降 **2.1×**；前提是头稳定性跨任务可复用（不稳定头集合交集 **0.76–0.83**） |
+| **[[Kitty-MLSys26]]** | 单卡长上下文 2-bit KV | Sink 32 + Local 128 FP16；Key 按 12.5%/25% 通道抬到 INT4 | 通道幅值启发式选 top-$\kappa$ + 混合精度页拆两个 2-bit 张量统一合并访问 | KV 内存降近 **8×**、同显存 batch 8×、吞吐 **2.1–4.1×**；只试了一种启发式且 Value 未做通道级提升 |
+| **[[OPKV-MLSys26]]** | 单机可召回稀疏解码 | GPU 池 + Ordered/OP 双 CPU 池 | 五回调插件 + 页命中率阈值贪心聚合 + S3FIFO 淘汰 | 吞吐较 InfiniGen/OmniKV 原型高 **32.94%–77.39%**；收益依赖被选 token 的页内离散度与时间局部性 |
+| **[[SkipKV-MLSys26]]** | 推理模型长 CoT 解码 | 句子级淘汰 + 引导向量抑制冗长 | 句向量相似度去冗余 + 生成空间到缓存空间区间映射 + 批内按长度分组 | AIME-24 低 **6.7×** KV 同精度、生成长度降 **28%**；需离线引导向量与固定相似度阈值 |
+| **[[SuperInfer-MLSys26]]** | GH200 C2C 卸载与时间片轮转 | Grace DRAM 400 GB 作 KV 池 | block-first 布局 + dirty/synced 块分类 + VLT 驱动的 Largest-VLT-First 轮转 | 双向 16 GB 传输达理想全双工的 **1.1×**、TTFT 达标率 +**74.7%**；依赖 C2C ≥ 200 GB/s 与调度器–引擎配套 |
+| **[[SHIP-MLSys26]]** | 千卡 SRAM 流水线推理 | 片上 SRAM 页 + 每节点 DDR4 两级前缀缓存 | BlockTrie（块大小与页对齐）+ chunk 可小到 1 token + decode 优先的 capacity-filling prefill | DRAM 命中率 **50–75%**（跨组织严格隔离下）、功耗 **388 W**/LPU；容量仍受 SRAM 约束，低 P:D + 高 CL 是失效区 |
+| **[[MAC-Attention-MLSys26]]** | 单卡长上下文解码 | 不增存储层级，仅 GPU 侧 $O(K)$ 的 query/summary ring | pre-RoPE L2 匹配 + 窄带重算 + 三 kernel 微流水 | 256K/batch 32 下 attention **46×**、每 token 延迟降超 **60%**；小 batch 低 skip 比会回退 |
 
 ### 关键架构张力与演进脉络
 
-1. **「数据向计算移动」vs.「计算向数据移动」的设备边界重构**：在存储卸载谱系中，[[DittoCache-ATC26]] 与 [[Octopus-ATC26]] 坚守以 GPU 为计算核心，通过 GDRCopy 直写、多 SSD 并行条带与跨层预取加速「数据拉回 GPU」；[[Chorus-ATC26]] 与 [[Mosaic-ATC26]] 则突破设备边界，将长尾稠密解码或高性价比块稀疏任务主动卸载/动态调度至具备高容量 DDR5 或 AMX 算力的 CPU；而 [[Axon-ATC26]] 在集群尺度完成范式反转——不再跨网络搬运十余 GB 的会话 KV 碎片，而是只广播轻量的 Query 向量让注意力计算直接奔赴驻留节点，与单机端到端搬运形成鲜明代际对照。**OSDI 2026 推进到第三形态「计算下沉到访存路径」**：[[DirectKV-OSDI26]] 的 kernel 直接解引用 host-pinned KV（计算去找数据、数值不变），[[Strata-OSDI26]] 让 GPU 用小 kernel 承担 I/O 本身，而 [[ECHO-OSDI26|ECHO]] 保留「数据回 GPU」形态、把战斗转移到图执行与管理面。分野不再是「谁搬数据」，而是**哪一侧承担搬错的代价**。
-2. **「加载/传输」「局部重计算」与「近似—修正」的精度—延迟博弈**（OSDI 2026 新增第四条：**「无损但不能零成本」**——[[ECHO-OSDI26]] 的无损预取在 0.97–0.99 命中率下端到端只有 **4%** 收益，[[Strata-OSDI26]] 即便优化 I/O 后仍有 **24%** prefill 在等加载）：面对慢速介质恢复瓶颈，各系统展现出差异化的补偿哲学：[[CacheSched-ATC26]] 在严格数学等价前提下利用计算空窗决定放弃加载并由 GPU 重算；[[KVLite-ATC26]] 与 [[AgentMesh-ATC26]] 以可控精度假设换取数倍加速（仅重算关键头或屏蔽兄弟分支交叉注意力）；[[JetFire-ATC26]] 则敏锐区分排序精度与重构精度，用低比特全扫描加少量全精度异步修复规避硬驱逐不可逆的信息丢失；而 [[HACK-ATC26]] 直接将压缩格式同态贯通至计算内核，从源头消除格式转换损耗。
-3. **「严格前缀匹配（Prefix）」vs.「位置无关组装（Non-Prefix / Graph）」**：[[Feather-ATC26]]、[[CacheSched-ATC26]] 与 [[MotifAgent-ATC26]] 均在严格前缀树语义下深耕硬件 L2 局部性、成本路由或抗工具间隙逐出，保持与原生注意力绝对无损的数学等价；而面向多智能体交错拼装与知识图谱注入的 [[KVLite-ATC26]]、[[AgentMesh-ATC26]] 与 [[DAG-KV-ATC26]]，则依靠 RoPE 位置重对齐与受控注意力传播解除了前缀位置锁定，使复用单位下探至局部片段甚至单条三元组（2 个 KV token）。
-4. **「静态孤立预留」vs.「全系统资源与生命周期协同」**：[[xMaaS-ATC26]] 揭示的「个位数 KV 实占却占满 99% 显存」、[[CacheFS-ATC26]] 指出的「Host DRAM 权重缓存与 KV 卸载静态争用」、[[RS-Infer-ATC26]] 面临的「安全内存滞留挤压移动 OS 应用」以及 [[PrefixFlow-ATC26]] 解决的「训练图耦合阻塞激活卸载与并行策略」，共同印证 KV Cache 管理已不再是推理引擎内孤立的分配器问题，而演变为横跨 OS 内存管理、集群冷启权重分发、分布式并行调度与安全边界的全局资源协同问题。
+1. **「数据向计算移动」vs.「计算向数据移动」的设备边界重构**：在存储卸载谱系中，[[DittoCache-ATC26]] 与 [[Octopus-ATC26]] 坚守以 GPU 为计算核心，通过 GDRCopy 直写、多 SSD 并行条带与跨层预取加速「数据拉回 GPU」；[[Chorus-ATC26]] 与 [[Mosaic-ATC26]] 则突破设备边界，将长尾稠密解码或高性价比块稀疏任务主动卸载/动态调度至具备高容量 DDR5 或 AMX 算力的 CPU；而 [[Axon-ATC26]] 在集群尺度完成范式反转——不再跨网络搬运十余 GB 的会话 KV 碎片，而是只广播轻量的 Query 向量让注意力计算直接奔赴驻留节点，与单机端到端搬运形成鲜明代际对照。**OSDI 2026 推进到第三形态「计算下沉到访存路径」**：[[DirectKV-OSDI26]] 的 kernel 直接解引用 host-pinned KV（计算去找数据、数值不变），[[Strata-OSDI26]] 让 GPU 用小 kernel 承担 I/O 本身，而 [[ECHO-OSDI26|ECHO]] 保留「数据回 GPU」形态、把战斗转移到图执行与管理面。分野不再是「谁搬数据」，而是**哪一侧承担搬错的代价**。MLSys 2026 补上第四形态与一条正交轴：[[SHIP-MLSys26]] 干脆取消 HBM——权重与 KV 全部驻留片上 SRAM，用数千芯片的同步流水线换容量，于是「搬运」变成编译器静态调度的片间总线，低 batch 反而成了优势；[[LocalityAware-BeamScheduling-MLSys26]] 则证明在字节数、带宽、策略全不变的前提下，仅重排「谁先跑、和谁一起跑、何时预取」就能把搬运量降到基线的 **3.7%/1.8%/0.9%**；[[SuperInfer-MLSys26]] 又指出同一份 KV 在 block-first 与 layer-first 两种布局下的可达带宽差一个数量级——布局本身成了第五种「谁搬」的答案。
+2. **「加载/传输」「局部重计算」与「近似—修正」的精度—延迟博弈**（OSDI 2026 新增第四条：**「无损但不能零成本」**——[[ECHO-OSDI26]] 的无损预取在 0.97–0.99 命中率下端到端只有 **4%** 收益，[[Strata-OSDI26]] 即便优化 I/O 后仍有 **24%** prefill 在等加载）：面对慢速介质恢复瓶颈，各系统展现出差异化的补偿哲学：[[CacheSched-ATC26]] 在严格数学等价前提下利用计算空窗决定放弃加载并由 GPU 重算；[[KVLite-ATC26]] 与 [[AgentMesh-ATC26]] 以可控精度假设换取数倍加速（仅重算关键头或屏蔽兄弟分支交叉注意力）；[[JetFire-ATC26]] 则敏锐区分排序精度与重构精度，用低比特全扫描加少量全精度异步修复规避硬驱逐不可逆的信息丢失；而 [[HACK-ATC26]] 直接将压缩格式同态贯通至计算内核，从源头消除格式转换损耗。MLSys 2026 给这条谱系开了新口：[[MAC-Attention-MLSys26]]、[[BLASST-MLSys26]]、[[SparseSpec-MLSys26]] 与 [[CDLM-MLSys26]] 既不加载更多、也不全量重算，而是把「已算过的结果」或「可安全跳过的块」做成**有界判据**（见 §二.5）——它们的代价不是精度而是额外的匹配/元数据状态（MAC 为 KV 的约 **5%**，BLASST 为 0% 稀疏率下 0.99–1.03× 的常驻开销），因此修正了本条张力的前提：精度—延迟平面上还存在第四象——「表示与语义全不变，只删重复计算」。
+3. **「严格前缀匹配（Prefix）」vs.「位置无关组装（Non-Prefix / Graph）」**：[[Feather-ATC26]]、[[CacheSched-ATC26]] 与 [[MotifAgent-ATC26]] 均在严格前缀树语义下深耕硬件 L2 局部性、成本路由或抗工具间隙逐出，保持与原生注意力绝对无损的数学等价；而面向多智能体交错拼装与知识图谱注入的 [[KVLite-ATC26]]、[[AgentMesh-ATC26]] 与 [[DAG-KV-ATC26]]，则依靠 RoPE 位置重对齐与受控注意力传播解除了前缀位置锁定，使复用单位下探至局部片段甚至单条三元组（2 个 KV token）。MLSys 2026 把这条张力推到语义层：[[SpanQuery-MLSys26]] 用带交换性约束的表达式树（`✶` 不可交换 / `+` 可交换）把「哪些片段可以重排」变成客户端可声明的语法，块哈希遇到 `(` 就暂停累积、遇到 `)` 恢复，命中块只付 ReROPE 重定位成本（CIDRA 峰值 **500 token/ms**），于是「前缀」由唯一契约降为一个特例（详见 [[Prefix-Caching]]）。
+4. **「静态孤立预留」vs.「全系统资源与生命周期协同」**：[[xMaaS-ATC26]] 揭示的「个位数 KV 实占却占满 99% 显存」、[[CacheFS-ATC26]] 指出的「Host DRAM 权重缓存与 KV 卸载静态争用」、[[RS-Infer-ATC26]] 面临的「安全内存滞留挤压移动 OS 应用」以及 [[PrefixFlow-ATC26]] 解决的「训练图耦合阻塞激活卸载与并行策略」，共同印证 KV Cache 管理已不再是推理引擎内孤立的分配器问题，而演变为横跨 OS 内存管理、集群冷启权重分发、分布式并行调度与安全边界的全局资源协同问题。MLSys 2026 把其中两条从「推论」变成「可测量」：[[MorphServe-MLSys26]] 证明压缩决策可以做成运行时可逆的（只扩容不压缩，SLO 违规降 **92.45%**），[[Helios-MLSys26]] 则指出早退省下的显存最终换成了更多 KV 页——「省显存」本身不是目标，把显存重新分配到哪里才是。
 5. **硬件微架构与控制面协同的精细化**（OSDI 2026 追加：[[ECHO-OSDI26]] 把元数据改为 GPU 定长整型 tensor 以进入 CUDA graph，卸载专属开销降到 **1.15 ms = 全层解码延迟的 0.28%**；[[DirectKV-OSDI26]] 用 SMEM 分区复用把「无 buffer」的成本转嫁给 L1 容量与 tile 上限）：多个系统证明软件层数据结构必须贴合底层硬件边界——[[DittoCache-ATC26]] 借助流内双标志与双粒度彻底消除主机侧调度气泡；[[Feather-ATC26]] 用扁平哈希向量 CHT 替代高 CPU 消耗的基数树并对齐 GPU L2 预取特征；[[FLASH-ATC26]] 利用 PagedAttention 连续块分配特性以 2 MB 写错误摊销 512 倍缺页开销；[[STRIDE-ATC26]] 将增量 KV 维护与 FHE BSGS 旋转偏移合并，将密码学旋转开销压缩逾 60 倍。
+6. **「字节数」是唯一变量吗：容量墙正在被硬件层级与部署形态重写**：ATC 与 OSDI 的绝大部分结论都以「PCIe 带宽 × 稠密 KV × HBM 容量」为前提，而 MLSys 2026 的四类平台把这三个前提各自改了一角：[[SHIP-MLSys26]] 用 SRAM 取代 HBM，使限制从带宽变成容量（230 MB SRAM 逼出数千芯片流水线）；[[SuperInfer-MLSys26]] 用 C2C 取代 PCIe，使瓶颈从「搬运」退到「布局与软件栈」（可达 200 GB/s 只得 10 GB/s）；[[LocalityAware-BeamScheduling-MLSys26]] 用消费级 PCIe x8 与 24 GB 显存把 KV 的相对体量放大（16 beam 即占 55%）；[[MorphServe-MLSys26]] 则在突发负载的边缘实例上把可逆性本身当成资源。四者的共同含义是：**「多大的 KV 可以接受」不是一个常数，而是硬件层级、互联代际、部署规模与负载突发性的函数**，这也是跳代际引用加速比时最常见的偏差源。
 
 ---
 
 ## 五、开放挑战
 
 1. **宿主机 DRAM 与 PCIe 总线的多组件动态争用治理**：在现代推理节点中，P2P 权重缓存（[[CacheFS-ATC26]]）、分级前缀 KV（[[CacheSched-ATC26]]）、全精度或稀疏 KV 卸载（[[JetFire-ATC26]]、[[DittoCache-ATC26]]）、CPU 协同解码（[[Chorus-ATC26]]、[[Mosaic-ATC26]]）及 SSD 通道（[[Octopus-ATC26]]）同时共享同一片 Host DRAM、内存控制器与 PCIe 通道。如何建立统一、负载感知的跨子系统动态内存配额与 PCIe 带宽 QoS 调度（而非依赖静态手工上限），仍是生产落地的首要空白。OSDI 2026 把这条空白**变成硬约束**：[[BatchGen-OSDI26]] 稳态 decode 每 64 token 就把全批 KV 回写主机、[[Strata-OSDI26]] 的 I/O kernel 与 prefill 抢 SM（默认仅 2 个 block）、[[Prism-OSDI26]] 的权重加载占用同一 PCIe（每卡仅留约 30 MB 缓冲）、[[DirectKV-OSDI26]] 把全部 KV 放进**不可换出的 pinned** 内存。三者目前没有任何跨子系统仲裁。
-2. **面向新型注意力架构（MLA / 原生稀疏 / 线性注意力）的适配迁移**：当前多项高精度低成本优化高度依赖标准 MHA/GQA 头特征或二次 Prefill 开销假设——如 [[Mosaic-ATC26]] 在原生 token 级稀疏索引器（如 DeepSeek MLA/Lightning Indexer）上其输出感知预算机制不再直接适用；[[STRIDE-ATC26]] 仅适配标准 MHA 解码；[[CacheSched-ATC26]] 亦指出随着稀疏与线性注意力大幅压低 Prefill 访存计算比，依赖计算窗口掩盖加载的收益空间将被重塑。OSDI 2026 从两侧收窄了这一缺口：[[ECHO-OSDI26]] 首个把**原生稀疏（DSA）**卸载做完整（但明言 block-wise 稀疏 NSA/MoBA 与 GQA 需改元数据粒度与 kernel），[[DirectKV-OSDI26]] 坦承融合 kernel 要求显式 K/V 张量、MLA 与线性/稀疏注意力需重写 tiling。合起来说明：**可迁移的是控制面（元数据、调度、图兼容），数据面必须按注意力形态重写**——[[Strata-OSDI26]] 的「页」语义在 MLA latent cache 下同样需重定义，三家在同一处收口。
-3. **离线预处理摊销与高动态可变工作负载的矛盾**：[[Octopus-ATC26]]（平均 12.15 分钟构图）、[[DAG-KV-ATC26]]（1–26 小时三元组抽取与 17.5–19 小时适配器训练）、[[Mosaic-ATC26]]（约 8 小时偏差标注）及 [[BMV-ATC26]]（Tuned Lens 训练）均存在显著的离线准备开销；同时，[[Axon-ATC26]] 假定历史只读追加、[[MotifAgent-ATC26]] 依赖静态冻结 Motif 库、[[KVLite-ATC26]] 假定系统提示词决定关键头。面对上下文动态改写（如摘要压缩）、高频繁微调模型迭代与复杂动态分支 Agent 轨迹，仍缺乏免离线、低抖动的在线自适应 KV 演进机制。
+2. **面向新型注意力架构（MLA / 原生稀疏 / 线性注意力）的适配迁移**：当前多项高精度低成本优化高度依赖标准 MHA/GQA 头特征或二次 Prefill 开销假设——如 [[Mosaic-ATC26]] 在原生 token 级稀疏索引器（如 DeepSeek MLA/Lightning Indexer）上其输出感知预算机制不再直接适用；[[STRIDE-ATC26]] 仅适配标准 MHA 解码；[[CacheSched-ATC26]] 亦指出随着稀疏与线性注意力大幅压低 Prefill 访存计算比，依赖计算窗口掩盖加载的收益空间将被重塑。OSDI 2026 从两侧收窄了这一缺口：[[ECHO-OSDI26]] 首个把**原生稀疏（DSA）**卸载做完整（但明言 block-wise 稀疏 NSA/MoBA 与 GQA 需改元数据粒度与 kernel），[[DirectKV-OSDI26]] 坦承融合 kernel 要求显式 K/V 张量、MLA 与线性/稀疏注意力需重写 tiling。合起来说明：**可迁移的是控制面（元数据、调度、图兼容），数据面必须按注意力形态重写**——[[Strata-OSDI26]] 的「页」语义在 MLA latent cache 下同样需重定义，三家在同一处收口。MLSys 2026 在两侧各添一条边界：[[Kitty-MLSys26]] 的 2-bit KV 依赖「少数 Key 通道幅值偏高」这一观测，按通道幅值抬到 INT4，作者自陈只试了一种启发式与一个随机基线；[[FlexiCache-MLSys26]] 的稳定性划分则允许离线 profile 长期复用（不同任务的不稳定头集合平均交集 **0.76–0.83**），但划分类别只有「稳定 / 不稳定」两档。
+3. **离线预处理摊销与高动态可变工作负载的矛盾**：[[Octopus-ATC26]]（平均 12.15 分钟构图）、[[DAG-KV-ATC26]]（1–26 小时三元组抽取与 17.5–19 小时适配器训练）、[[Mosaic-ATC26]]（约 8 小时偏差标注）及 [[BMV-ATC26]]（Tuned Lens 训练）均存在显著的离线准备开销；同时，[[Axon-ATC26]] 假定历史只读追加、[[MotifAgent-ATC26]] 依赖静态冻结 Motif 库、[[KVLite-ATC26]] 假定系统提示词决定关键头。面对上下文动态改写（如摘要压缩）、高频繁微调模型迭代与复杂动态分支 Agent 轨迹，仍缺乏免离线、低抖动的在线自适应 KV 演进机制。MLSys 2026 给出了两条摊销证据：[[FlexiCache-MLSys26]] 用 GovReport 的 profile 去跑其他所有 LongBench 任务（交叉使用本身就是对「可复用」的检验）；[[OPKV-MLSys26]] 则把调参空间压到页大小一个维度，实测合理区间只有 16–32，超出则检索/元数据开销或 I/O 放大任一側恶化。
 4. **路线选择的硬件定义域尚未被系统化**：[[DirectKV-OSDI26]] 的结论只在 GH200 单机、8B–30B、dense KV 上成立，[[Strata-OSDI26]] 只在 H200/H20/GH200 三档互联上验证，[[ECHO-OSDI26]] 只有 8×H20 + 64 GB/s 一套平台，三家都缺**同一模型跨互联代际的对照曲线**。GB200 双 GPU 共享 C2C、Vera 预期 1.8 TB/s 与 CXL 内存池会同时改变三家的收益结构；建立「互联带宽 × 模型形态 → 卸载路线」的定量选择模型比在单一平台上微调更有价值。
 5. **异构集群拓扑约束下的弹性伸缩与安全演进**：[[xMaaS-ATC26]] 指出生产机房内接入交换机（ASW）域的同构 GPU 约束使跨卡型 PD 分离面临带宽墙，如何与 [[HACK-ATC26]] 的同态压缩、[[Chorus-ATC26]] 的本地 AMX 协同及 [[Axon-ATC26]] 的跨实例调度有机整合尚待探索；而在机密计算侧，随着 Intel TDX Connect、AMD SEV-TIO 与 NVIDIA Blackwell TEE-I/O 等硬件 Trusted I/O 消除软件 bounce buffer（[[FLASH-ATC26]]），如何在无中介拷贝的硬件加密直通路径下重建细粒度 KV 状态追踪、热迁移与防侧信道保护亦是下一步关键课题。

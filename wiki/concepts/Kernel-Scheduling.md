@@ -2,15 +2,15 @@
 type: concept
 title: 内核与系统调度 (Kernel & System Scheduling)
 aliases: ["Kernel Scheduling", "CPU Scheduling", "Scheduling Abstraction", "In-Kernel Scheduling"]
-tags: [cpu-scheduler, scheduling-abstraction, sched-ext, ebpf, tail-latency, virtualization, kernel-tuning]
+tags: [cpu-scheduler, scheduling-abstraction, sched-ext, ebpf, tail-latency, virtualization, kernel-tuning, gpu-kernel]
 updated: 2026-11-30
 ---
 
 # 内核与系统调度 (Kernel & System Scheduling)
 
-**内核与系统调度**是把有限的 CPU 时间与核分配给相互竞争的实体，并为此定义「什么算一个实体」「什么算一次分配」「不公平到什么程度可接受」。OSDI 2026 的七项工作共享一个诊断：**现代系统里的调度器认识的对象错了**——它看到线程与 tick，看不到交互会话、RPC 消息、eBPF 调用、内存停顿、空闲指令与它自己写死的性能常量。于是本届的核心动作不是换算法，而是**重新定义被调度对象与目标**。
+**内核与系统调度**是把有限的 CPU 时间与核分配给相互竞争的实体，并为此定义「什么算一个实体」「什么算一次分配」「不公平到什么程度可接受」。OSDI 2026 的七项工作共享一个诊断：**现代系统里的调度器认识的对象错了**——它看到线程与 tick，看不到交互会话、RPC 消息、eBPF 调用、内存停顿、空闲指令与它自己写死的性能常量。于是本届的核心动作不是换算法，而是**重新定义被调度对象与目标**。同一条诊断在 GPU 侧同样成立，只是对象换成了 kernel 与 tile：编译器看到的是 kernel 边界，看不到可重叠的细粒度事件、数据相关依赖，也看不到硬件实际能排多深的队列。
 
-本页与 [[eBPF]] 的分工：[[eBPF]] 讨论 eBPF 作为可编程基础设施的 verifier、安全与多租户治理，本页讨论**被 eBPF 承载的执行片段如何被调度**（[[PeeR-OSDI26]]、[[Xiao-MobileCPUSched-OSDI26]]）；与 [[Serverless-Computing]] 的分工：后者讨论冷启动与资源池化，本页讨论运行期的 CPU 分配与语义传播。
+本页与 [[eBPF]] 的分工：[[eBPF]] 讨论 eBPF 作为可编程基础设施的 verifier、安全与多租户治理，本页讨论**被 eBPF 承载的执行片段如何被调度**（[[PeeR-OSDI26]]、[[Xiao-MobileCPUSched-OSDI26]]）；与 [[Serverless-Computing]] 的分工：后者讨论冷启动与资源池化，本页讨论运行期的 CPU 分配与语义传播；与 [[ML-Compilers-and-Kernels]] 的分工：后者讨论内核生成与数据流优化本身，本页讨论**内核内部的调度单位与发射顺序**（[[Event-Tensor-MLSys26]]、[[FlashAttention-4-MLSys26]]）。
 
 ---
 
@@ -36,6 +36,9 @@ updated: 2026-11-30
 
 调度器自身也不可测、不可调。[[kSTEP-OSDI26]] §3 对 2020 年以来 `kernel/sched/` 的 **232 个 bug-fix commit** 分类：仅 **15%** 表现为崩溃或挂起，**47%** 是实现与策略错位，**73%** 不产生任何 warning；**90%** 需要特定负载行为，**45%** 在主线潜伏超过一年。[[Xkernel-OSDI26]] 则指出内核遍布性能常量：`BLK_MAX_REQUEST_COUNT` 从 32 抬到 **128** 使 HDD 读提升 **7×**、写提升 **54×**，而在 NVMe 上从 32 降到 **1** 减少 **12%** I/O 等待 CPU——**同一个常量两个方向都是最优**。
 
+### 5. kernel 边界：被强加的调度单位，与看不见的并行
+GPU 侧的错位是「kernel 与 tile」：宿主 CPU 顺序发射一次启动需 **5–10 µs**，而最快的 kernel 本身只需 2 µs，一个 decoder 层在 H100 上被切成 10 个 kernel、32 层就是 320 次调用（[[Dataflow-Is-All-You-Need-MLSys26]] 的对照组），启动开销直接主导；更关键的是 kernel 边界强加的隐式同步——后一个 kernel 往往只依赖前一个的部分结果，本该重叠却被边界挡住。已有三条缓解路径各留一半缺口：CUDA Graph 保留 kernel 边界、看不到 kernel 间并行；融合仍以 kernel 为单位；megakernel 方向正确但处理不了动态形状与 MoE 的数据相关控制流，且用全局内存计数器做依赖追踪时同步开销超过 **200 µs**，在亚毫秒推理里占延迟预算 **20% 以上**。这条瓶颈在最具体的运维数字上看得最清：[[Event-Tensor-MLSys26]] 实测同一模型预热需 vLLM **123 s** / SGLang **583 s**，而「编译一个形状通用的持久 megakernel」只需 **35 s** 加载。
+
 ---
 
 ## 核心机制与技术分类
@@ -49,6 +52,11 @@ updated: 2026-11-30
 | [[MwaitSched-OSDI26]] | pCPU 占用 → **空闲语义** | 超卖密度 | 双路径 + 双峰分类器 + mwait-proxy | 超卖 **1.0% → 20.3%**；告警 **−61.5%** |
 | [[kSTEP-OSDI26]] | 事件序列 → **带时间戳的事件序列** | 可测性 | `tick_until` + 三噪声源消除 | **≤20 事件/47 LoC**；发现 **4 个**新 bug |
 | [[Xkernel-OSDI26]] | 函数 → **临界跨度 CS** | 可调性 | 符号执行 + 合成状态更新 + 安全跨度 SS | 140 常量中 **99.3%** 可控；开销 **<1%** |
+| [[Event-Tensor-MLSys26]] | kernel 批次 → **tile 任务 + Event Tensor** | 细粒度并行 | 把 event 提升为编译器 IR 的一等张量（符号形状 + 索引表达式） | MoE 上动态调度比静态高 **4.0%**；预热 **35 s** 对 vLLM **123 s** / SGLang **583 s** |
+| [[Dataflow-Is-All-You-Need-MLSys26]] | 内核调用序列 → **外层循环 + 数据可用性** | 消除同步 | KernelLooping 折核 + BatchStreaming 拆层边界批同步 + 硬件图编排 | 几何平均 **1.6×**；每 token 内核调用降到 **4 次** |
+| [[DynaFlow-MLSys26]] | 算子 → **micro-batch 级就绪子图** | 通信/计算重叠 | `split` / `get_ready_ops` / `execute` 三原语 + 零拷贝预分配 | NanoFlow 最高 **1.29×**；用静态阈值取代运行时判断跌到 **0.35×** |
+| [[FlashAttention-4-MLSys26]] | 线程块 → **LPT 排序后的固定工作量单元** | 尾块负载均衡 | 按工作量排序发射 + 独立的 correction warpgroup | LPT 单独带来 **4%–14%** FLOPS；对 cuDNN 最高 **1.3×** |
+| [[SwiftGS-MLSys26]] | 排序 key → **按深度预排后免深度 key** | 冗余消除 | early-sorting + 离线一次自适应选择 + 轴共享光栅化 | 排序复杂度平均降 **28.90%**；整体 **1.11×–1.41×** |
 
 ### 1. 抬高抽象粒度以稳定局部性（[[vBOIDs-OSDI26]]）
 
@@ -74,17 +82,26 @@ kSTEP 论证调度器的输入不是「事件序列」而是「带时间戳的�
 
 Xkernel 把常量问题转化为**结构**问题：常量的影响在确定位置进入机器状态且只通过一小段指令体现，故可静态识别**临界跨度 CS**（单入口单出口），把「替换指令」变成「在 CS 末尾合成状态更新代码 + 间接跳转」——二进制一字未改；再用由传递数据依赖构成的**安全跨度 SS** 把「何时切换安全」从时间问题转成空间问题（§3.4–§3.5）。140 个常量映射到 **367 个 CS / 300 个 SS**，SS 中位 **10 条**指令、尾部最大约 **8K 条**。
 
+### 6. 越过 kernel 边界：event、tile 与数据流作为调度单位
+这是同一场「重定义被调度对象」在 GPU 内的展开：kernel 边界既太粗（藏不住并行）又太细（启动开销主导），于是新的调度单元被造在两者之间。
+- **event 作为一等 IR 对象（[[Event-Tensor-MLSys26]]）**：把并行系统里惯用的 event（SM 粒度上「一组任务已完成」）写成多维张量，与 data tensor 同构，于是能直接复用编译器的**符号形状**支持——一个张量紧凑表示成千上万个事件，同一份产物覆盖多形状（AOT 而非 JIT）；MoE 的数据相关依赖用**索引表达式**表达（每个专家的 event 计数初始化为路由到它的 token 数）。实现上每个 Event Tensor 下降成一个整型张量，`notify()` 是硬件原子减法、`wait()` 自旋等零。它同时提供**两种调度变换**：静态调度把每 SM 的执行队列物化、对动态性保守处理（未见形状向上采样、数据相关退化为全局屏障）；动态调度用一个片上集中式队列，事件触发即把消费者任务原子入队、空闲 SM 弹出就绪任务。
+- **用数据可用性替代调用序列（[[Dataflow-Is-All-You-Need-MLSys26]]）**：KernelLooping 把可融合的连续内核调用折成**外层循环**（H100 上一个 decoder 层 10 个 kernel、32 层 320 次调用，在 SN40-16 上开启后每个输出 token 只需 **4 次**调用）；BatchStreaming 在 decoder 层间插非阻塞通道，把「整批跑完上一层才能进下一层」的人工屏障拆成按样本的 read-after-write 依赖。关键对比不在算法而在**完成语义的实现位置**：软件 megakernel 用全局内存计数器追踪依赖需 **>200 µs**，而硬件握手是纳秒级且完全流水化。
+- **就绪子图作为调度单位（[[DynaFlow-MLSys26]]）**：不做新的 DSL，而是把「哪些 micro-batch 的哪些算子控制依赖已满」暴露成 `get_ready_ops(i)`，由用户写的几行策略决定 `execute` 顺序；切分粒度取在**逻辑粗粒度算子**（一个 RMSNorm、一个 Attention）而非其内部的 `sqrt`/`div`，因为重叠目标本来就是逻辑块。接入成本被压到「框架本来就支持 `torch.compile`」这一前提上（vLLM 侧 **75 行**）。
+- **把不变量移出关键路径（[[FlashAttention-4-MLSys26]]）**：Blackwell 的累加器在 TMEM、单个 tile 是 128×128，于是可以让两个各 128 线程的 softmax warpgroup **每个线程负责一整行**，既消掉跨 warp shuffle 归约，又把输出的 rescale 拆到独立的 correction warpgroup；再加上 LPT（最长处理时间优先）排序后固定每个线程块的工作量，尾巴块不再拖平构。LPT 单独贡献 **4%–14%** FLOPS，说明**排序本身就是调度**。
+- **把策略选择做成一次离线测量（[[SwiftGS-MLSys26]]）**：early-sorting 把排序 key 从 64 bit 压到 32 bit（复杂度从 `O(64m)` 变 `O(32(n+m))`），但间接寻址会丢失访存合并，在某些场景（RTX 3090 室外）反而慢 **28.39%**。作者的处理不是在线自适应，而是在训练最后一轮抽 20% 数据、一半跑新排序一半跑旧排序、**取快的那个写成配置**：把策略判断变成一次可复现的测量。同类做法是 [[PyLO-MLSys26]] 把「构造特征 → 归一化 → MLP → 更新」压成**两趟融合内核**，kernel 数从 74–252 降到 30–114、单步时间降 **86%–88%**；以及 [[MoEBlaze-MLSys26]] 用四个索引结构替掉 token 缓冲，把「物化后再排序」变成「按索引 on-the-fly gather」。
+- **调度权从编译器收回到开发者（[[HipKittens-MLSys26]]）**：AMD 侧 HIPCC 不允许 AGPR 作为矩阵指令输入，编译器会插冗余的 `v_accvgpr_read`；HK 提供**显式寄存器 pinning**，让开发者自己把 tile 绑到具体寄存器，同时保留编译器管理路径并存。GEMM 相对 Triton 快 **1.3–3.0×**、注意力反向快 **1.8–2.5×**。它与 [[PeeR-OSDI26]] 的“把控制粒度做细”同向，但手段相反：不换抽象，而是让上层能手写约束。
+
 ---
 
 ## 跨论文对比与演进张力
 
 ### 1. 共识：调度单元应当等于「语义上不可分的执行片段」
 
-七个系统各自独立地把被调度对象换了五次：线程 → BOID（[[vBOIDs-OSDI26]]）、线程 → 交互会话（[[Xiao-MobileCPUSched-OSDI26]]）、softirq 批次 → 单次 eBPF 调用（[[PeeR-OSDI26]]）、连接 → 消息（[[Rakaia-OSDI26]]）、pCPU 占用 → 空闲语义（[[MwaitSched-OSDI26]]）。统一表述：**调度单元应当是「中间不能被有意义地打断、也不应当被公平地切割」的最小片段**。这条原则解释了两个反面案例：`ksoftirqd` 只在**批次**粒度推迟而不在程序中途暂停，故救不了队头阻塞；`cfs_quota_us` 只做时间隔离不做空间隔离，一个 quota=2.0 CPU 的容器可以合法地在 **100 核上跑 20 ms** 再被 throttle（[[vBOIDs-OSDI26]] §3）。
+七个系统各自独立地把被调度对象换了五次：线程 → BOID（[[vBOIDs-OSDI26]]）、线程 → 交互会话（[[Xiao-MobileCPUSched-OSDI26]]）、softirq 批次 → 单次 eBPF 调用（[[PeeR-OSDI26]]）、连接 → 消息（[[Rakaia-OSDI26]]）、pCPU 占用 → 空闲语义（[[MwaitSched-OSDI26]]）。统一表述：**调度单元应当是「中间不能被有意义地打断、也不应当被公平地切割」的最小片段**。这条原则解释了两个反面案例：`ksoftirqd` 只在**批次**粒度推迟而不在程序中途暂停，故救不了队头阻塞；`cfs_quota_us` 只做时间隔离不做空间隔离，一个 quota=2.0 CPU 的容器可以合法地在 **100 核上跑 20 ms** 再被 throttle（[[vBOIDs-OSDI26]] §3）。同一条原则在 GPU 内部同样成立，只是换成了另一组对象：kernel 批 → tile 任务与 event（[[Event-Tensor-MLSys26]]）、内核调用序列 → 数据可用性（[[Dataflow-Is-All-You-Need-MLSys26]]）、算子 → micro-batch 就绪子图（[[DynaFlow-MLSys26]]）。
 
 ### 2. 印证：跨上下文交付成本 > 调度收益（本届最强的量化规律）
 
-所有成功案例都把决策放在**产生工作的那个上下文**里：PeeR 在 helper 边界就地 yield（**247 ns**）、Rakaia 在接收 softirq 内联调度、mwait-sched 把唤醒当**VM 内同步事件**（一次标记 48 个 vCPU 仅 **20 µs**）、vBOIDs 靠 `is_cpu_allowed()` 做到热路径零改动。反例同样量化：SkyByte 用设备中断抢占 CXL-SSD 停顿，交付路径约 **600 ns** 而可收割窗口只有 200 ns（[[LiteSwitch-OSDI26]] §2.2）；KCM 为每连接每线程各建 socket，$T\times C$ 个 socket 在高连接数下二次爆炸（[[Rakaia-OSDI26]] §2.4）；`hlt`-passthrough 要为每次唤醒付 IPI trap 与注入（[[MwaitSched-OSDI26]] §2.2）。
+所有成功案例都把决策放在**产生工作的那个上下文**里：PeeR 在 helper 边界就地 yield（**247 ns**）、Rakaia 在接收 softirq 内联调度、mwait-sched 把唤醒当**VM 内同步事件**（一次标记 48 个 vCPU 仅 **20 µs**）、vBOIDs 靠 `is_cpu_allowed()` 做到热路径零改动。反例同样量化：SkyByte 用设备中断抢占 CXL-SSD 停顿，交付路径约 **600 ns** 而可收割窗口只有 200 ns（[[LiteSwitch-OSDI26]] §2.2）；KCM 为每连接每线程各建 socket，$T\times C$ 个 socket 在高连接数下二次爆炸（[[Rakaia-OSDI26]] §2.4）；`hlt`-passthrough 要为每次唤醒付 IPI trap 与注入（[[MwaitSched-OSDI26]] §2.2）。GPU 侧把这条规律变成可测的量级差：软件 megakernel 用全局内存计数器做依赖追踪需 **>200 µs**，而 SN40 的硬件图编排把它压到纳秒级并完全流水化（[[Dataflow-Is-All-You-Need-MLSys26]]）；反面则是 [[DynaFlow-MLSys26]] 实测的 **0.35×**——同样的切批策略，只因用静态阈值代替运行时判断就从 **1.19×** 跌到 **0.35×**。
 
 ### 3. 张力一：抢占与语义原子性不可兼得
 
@@ -100,11 +117,18 @@ Xkernel 把常量问题转化为**结构**问题：常量的影响在确定位�
 
 ### 6. 张力四：魔法数字的大迁徙
 
-本组新增常量至少十余个：MUSCHED 的 3/4/20/10/120/20 ms，vBOIDs 的 θ（例 **500 µs**）与两个 cooldown，PeeR 的预算量子（**U 形最优在本例为 2 µs**，默认却是 5 µs），mwait-sched 的 20–400 µs 切片与阈值 T=100，kSTEP 的不变量判据。这与 [[Cache-Eviction]] 同构：**Xkernel 提供了「可安全在线调参」的机制，却不提供「调什么值」的策略；而所有策略型工作都把自己的常量写死。**
+本组新增常量至少十余个：MUSCHED 的 3/4/20/10/120/20 ms，vBOIDs 的 θ（例 **500 µs**）与两个 cooldown，PeeR 的预算量子（**U 形最优在本例为 2 µs**，默认却是 5 µs），mwait-sched 的 20–400 µs 切片与阈值 T=100，kSTEP 的不变量判据。这与 [[Cache-Eviction]] 同构：**Xkernel 提供了「可安全在线调参」的机制，却不提供「调什么值」的策略；而所有策略型工作都把自己的常量写死。** 新增两篇把「写常量的人」也换掉的例子：[[LLM-AutoTuner-Synthesis-MLSys26]] 用 LLM + 进化框架**生成**自动调优算法本身（以等时性能曲线为适应度），在 24 个搜索空间上最优两个生成算法比 Kernel Tuner 的 GA 高 **0.126**、比 SA 高 **0.282**，折算为「平均比人设计的算法好 **72.4%**」，但生成失败率约 **25%**；[[AccelOpt-MLSys26]] 用 planner–executor–summarizer 三体 + beam search 把人类调核经验蒸馏成可复用总结，使 Trainium 上的峰值吞吐占比从 **49% 提升到 61%**（Trainium 2 上 45%→59%），与 Claude Sonnet 4 持平而便宜 **26×**。
 
 ### 7. 演进：稳定性与利用率已经解耦
 
 [[vBOIDs-OSDI26]] 的「崩塌时 CPU 利用率不到 30%」与 [[MwaitSched-OSDI26]] 的「低利用率下超卖卡在 1%」是同一发现的两面：**平均利用率不是安全的调度信号**。
+
+### 8. 张力五：静态调度的可预测性 vs 动态调度的适应性
+GPU 侧的四篇工作把这对矛盾量化得很清楚，而且结论按工作负载的形状分裂：
+- **不规则性高时动态赢**。[[Event-Tensor-MLSys26]] 在 MoE 上动态调度除单 batch 外全面优于静态（batch 1024 时比静态高 **4.0%**、比未融合基线高 **8.1%**），因为片上调度器能对不规则路由做负载均衡。
+- **规则密集时静态赢**。同一个 kernel 在 dense transformer（TP=4）上静态调度稳定优 **6%–8%**，而动态调度因「往远端队列推任务」的开销变大而显著变差。这是少见的、在**同一抽象内部**给出的适用边界划分。
+- **静态化的代价是保守**。Event Tensor 的静态路径对未见形状只能向上采样、对数据相关依赖退化为全局屏障；而 [[SHIP-MLSys26]] 用硬件同步把这种保守性换成可预测的分区迁移。
+- **另一种解法是把选择本身离线化**。[[SwiftGS-MLSys26]] 用小规模抽样选排序策略、[[LocalityAware-BeamScheduling-MLSys26]] 每步向 runtime 查可用显存再定组大小——都不是「静态 vs 动态」二选一，而是「**把动态决策的频率降下来**」。
 
 ---
 
@@ -116,3 +140,4 @@ Xkernel 把常量问题转化为**结构**问题：常量的影响在确定位�
 4. **生产数字的可归因性**。[[Xiao-MobileCPUSched-OSDI26]] 的 24.9%–35.7% 异常下降没有对照组、置信区间或人群分层，在多机型滚动升级中可能与内存/IO/热策略优化混叠；[[MwaitSched-OSDI26]] 的「超卖 1.0% → 20.3%（约 **60 万**可售 vCPU）」是推算而非实测售出。两篇都属 Operational Systems，这类口径缺失在全届运营论文中普遍存在。
 5. **CPU 调度已无法孤立定义**。[[Lyu-DisaggregatedGC-OSDI26]]（GC 与应用的 CPU 争抢）、[[LiteSwitch-OSDI26]]（用内存停顿驱动核心复用）、[[kSTEP-OSDI26]]（调度器 bug 污染上层实验）共同说明：调度决策的正确性取决于内存、IO 与虚拟化的可见性。一个未被回答的问题是 **BOID/VIP 与 NUMA、内存带宽、CXL 延迟的交互**——vBOIDs 只限制同 NUMA 迁移，mwait-sched 把 guest 限制在单 NUMA 节点。
 6. **值得独立建页的主题**：① **sched_ext / 用户态调度**（ghOSt、Syrup、Caladan 与商用分发限制）；② **空闲语义与超卖**（mwait/hlt/C-state + steal time 计价）；③ **调度器差分测试**（kSTEP 式确定性重放，可服务 [[Firecracker]]、[[Kata-Containers]]、[[Kubernetes]] 的 CPU 配额语义验证）。
+7. **kernel 级调度的可测性与可信边界**。[[Event-Tensor-MLSys26]] 的静态/动态切换目前仍是人工选择，[[DynaFlow-MLSys26]] 的运行时判断条件也是手写的 `batch size` 检查；而 [[LLM-AutoTuner-Synthesis-MLSys26]] 与 [[AccelOpt-MLSys26]] 已开始自动生成策略与内核，但**生成失败率约 25%**、且没有任何工作给出“生成的调度策略为什么对”的验证手段。这与开放问题 2 是同一个缺口：策略能自动写出来，却没有对应的 oracle。

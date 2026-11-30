@@ -8,6 +8,15 @@ updated: 2026-11-30
 
 按时间倒序记录所有 `ingest`、`query`、`lint` 操作。
 
+## [2026-11-30] ingest | MLSys26-Batch (135 papers)
+- 批量读入 MLSys 2026 全部 135 篇论文至 `wiki/papers/`（`*-MLSys26.md`，均为新建，`git status` 新建 149 个 wiki 文件）
+- 新建 8 个概念页：[[Agent-Memory]]、[[Diffusion-LLM]]、[[Federated-Learning]]、[[LLM-Agentic-Optimization]]、[[ML-Hardware-Codesign]]、[[ML-Performance-Modeling]]、[[On-Device-Inference]]、[[Generative-Media-Systems]]
+- 新建 4 个实体页：[[AMD-CDNA]]、[[Megatron-LM]]、[[PyTorch]]、[[TPU]]
+- 融合更新 41 个既有概念页（[[KV-Cache]]、[[LLM-Serving]]、[[Model-Parallelism]]、[[ML-Compilers-and-Kernels]]、[[GPU-Collective-Communication]]、[[Quantization]]、[[MoE]]、[[Speculative-Execution]]、[[Cloud-Production-Operations]] 等）与 17 个实体页（[[vLLM]]、[[SGLang]]、[[FlashAttention]]、[[Triton]]、[[NCCL]]、[[DeepSpeed]]、[[CacheBlend]] 等），按技术维度合入而非外挂会议小节
+- 新建 [[MLSys-2026]] 会议全景综述（13 个方向、各方向标注篇数与正文引用篇数闭环，135/135 篇无遗漏）与 [[MLSys-2026-Index]] 全量目录
+- 同步更新 [[Concepts-Index]]（47→55 篇）、[[Entities-Index]]（30→34 篇）与 [[index]]（新增 MLSys 2026 一行，收录 406 篇论文）
+- `uv run scripts/lint_wiki.py --base HEAD`：0 error（16 条 bolt-on 警告均为本批未触及的 ATC/OSDI 存量页面）
+
 ## [2026-11-30] lint | 重构首页与分层目录（catalog/）
 - 合并原 `overview.md` 进首页 [[index]]，保持一屏极简的领域地图与导航入口
 - 拆分全量索引至 `wiki/catalog/`（[[ATC-2026-Index]]、[[OSDI-2026-Index]]、[[Concepts-Index]]、[[Entities-Index]]），删除冗余的 `overview.md`

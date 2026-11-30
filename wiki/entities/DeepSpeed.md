@@ -11,13 +11,15 @@ updated: 2026-11-30
 
 **DeepSpeed** 是主流的大规模深度学习分布式训练优化框架，其核心能力围绕 **ZeRO（Zero Redundancy Optimizer）** 系列状态分片、CPU/NVMe 异构内存卸载（**ZeRO-Offload**、**ZeRO-Infinity**）以及长上下文序列并行（**Ulysses Sequence Parallelism**）构建，常作为大模型微调、长序列训练与强化学习后训练的底层参数/优化器管理底座与性能对比基线。
 
-在 ATC 2026 论文集合中，DeepSpeed 既在消费级 PCIe 拓扑与百万上下文激活驻留场景下被作为核心基线与瓶颈剖析对象（[[RoundPipe-ATC26]]、[[HeadFlow-ATC26]]），也在大模型多卡及多智能体强化学习训练中承担参数、梯度与优化器状态切分底座（[[HeadFlow-ATC26]]、[[FlexMARL-ATC26]]）。
+在消费级 PCIe 拓扑与百万上下文激活驻留场景下，它既是核心基线与瓶颈剖析对象（[[RoundPipe-ATC26]]、[[HeadFlow-ATC26]]），也在大模型多卡及多智能体强化学习训练中承担参数、梯度与优化器状态切分底座（[[FlexMARL-ATC26]]）。
 
-OSDI 2026 评估的是另一面：DeepSpeed 不再主要作为「组件」被复用，而是作为**整包机制**（ZeRO 式 DP + checkpoint-restart + 隐式初始化）被检验，结论是它把模型「放下」的能力仍不可替代，而把集群「用满」与「快速恢复」的能力已被 [[Hetu-v2-OSDI26]] 与 [[TrainMover-OSDI26]] 从结构上超越。
+之后一组工作评估的是另一面：DeepSpeed 不再主要作为「组件」被复用，而是作为**整包机制**（ZeRO 式 DP + checkpoint-restart + 隐式初始化）被检验，结论是它把模型「放下」的能力仍不可替代，而把集群「用满」与「快速恢复」的能力已被 [[Hetu-v2-OSDI26]] 与 [[TrainMover-OSDI26]] 从结构上超越。
+
+MLSys 2026 的七篇论文则把 DeepSpeed 当作**可逐个接管的子系统集合**：显存配置空间的搜索（[[ProTrain-MLSys26]]）、优化器步的非冗余化（[[PyLO-MLSys26]]）、分片格式与 buffer 布局（[[veScale-FSDP-MLSys26]]）、ZeRO 与 DP 的正交性（[[DP-ZeRO-MLSys26]]）、弹性维度里哪一维精度无损（[[FlexTrain-MLSys26]]）、异构下的 ZeRO-2/ZeRO-3 二选一（[[Zorse-MLSys26]]）以及低秩架构的 TP 边界（[[BOOST-MLSys26]]）。它们合起来指向同一个判断：**DeepSpeed 的「旋钮组合」与「固定分片」两层都正在被外部化**。
 
 ---
 
-## ATC 2026 论文中的使用、对比与剖析
+## 复用形态：分片底座、卸载基线与序列并行
 
 ### 1. [[RoundPipe-ATC26]]：消费级 PCIe 拓扑下的 DP Offloading 瓶颈剖析
 
@@ -44,7 +46,7 @@ OSDI 2026 评估的是另一面：DeepSpeed 不再主要作为「组件」被复
 
 ---
 
-## ATC 2026 交互模式总览
+## 集成位置对照：底座、基线、正交组合与谱系引用
 
 | 论文 | 涉及 DeepSpeed 组件 | 交互角色 | 核心发现或集成机制 |
 | :--- | :--- | :--- | :--- |
@@ -52,7 +54,7 @@ OSDI 2026 评估的是另一面：DeepSpeed 不再主要作为「组件」被复
 | [[HeadFlow-ATC26\|HeadFlow]] | ZeRO-Offload、ZeRO-3、Ulysses SP、ZeRO | 对比基线 + 组合底座 | ZeRO-Offload 32K OOM、Ulysses 4B 24K 吞吐降 26.9%；24B 1M 训练与 4-way ZeRO 组合 |
 | [[FlexMARL-ATC26\|FlexMARL]] | DeepSpeed v0.16.9（ZeRO-3） | 训练引擎底座 | 配合进程组按需重建与 `Set/Get` 状态换入换出支撑大规模 MARL 稀疏训练 |
 
-## 在 OSDI 2026 论文中的角色总览
+## 检验形态：整包机制在异构、弹性与恢复场景下的失配
 
 | 论文 | 关系 | 涉及组件 | 核心发现与量化结果 |
 |---|---|---|---|
@@ -67,21 +69,55 @@ OSDI 2026 评估的是另一面：DeepSpeed 不再主要作为「组件」被复
 | [[Wang-Hybrid-MoE-Serving-OSDI26]] | 组件复用（SP） | DeepSpeed-Ulysses | 作为 zigzag context parallel 的实现基础之一，与 StripedAttention/ring-flash-attention 并列（§3） |
 | [[Tessera-OSDI26]] | 谱系对照（概念引用） | DeepSpeed-MoE | 被归为「系统级自适应负载均衡」路线，与 Tessera「不精确均衡 token、而是吸收空洞」的立场对立（§5） |
 
+## 边界接管：自动内存、优化器步与分片格式
+
+### 1. 显存配置空间从「18 个以上旋钮」变成搜索问题（[[ProTrain-MLSys26]]）
+
+[[ProTrain-MLSys26]] 把批判落在参数面上：仅 DeepSpeed 就暴露 **18 个以上**可调参数，横跨 ZeRO 分片、tensor swapping 与梯度检查点，且彼此耦合——`stage3_max_reuse_distance` 会在 GPU 上缓存刚用过的参数，`stage3_max_live_parameters` 限制常驻参数总量，激进缓存吃掉参数预算后留给预取的余量不足，前向反被拖住（§1）。代价被量化得很具体：10B GPT-2 在 RTX 3090 上用默认配置只用到 **35.6%** 显存，且比调优后慢 **1.18×**；为 3090 调好的配置在 A100 上跑不满，为 A100 调好的在 3090 上直接 OOM。
+
+ProTrain 的做法是把 ZeRO 分片、张量换出、梯度检查点统一进一个结构化配置空间（8 个参数，其中 4 个预确定、4 个搜索），并用一次 profiling 建立的代价模型搜索。结果：单张 3090 训 34B、四张 37B，比 DeepSpeed 的最大可训规模大 **2.35×**；四张 3090 吞吐高 **1.77–2.71×**，四张 A100 相对 DeepSpeed 高 **1.85×**，175B GPT（4 节点 16×A100）高 **2.58×**。代价模型的运行时间与显存误差都在 **4%** 以内，profiling 3.09–5.38 s，搜索平均 0.06 s。这条把 DeepSpeed 的角色从「框架」变成「配置空间的超集」：ProTrain 的能力边界就是把它的旋钮全部打开再自动搜。
+
+### 2. 优化器步与分片状态的重新分摊（[[PyLO-MLSys26]]、[[DP-ZeRO-MLSys26]]）
+
+[[PyLO-MLSys26]] 捕捉了一个 ZeRO 没覆盖的角落：逐坐标优化器（Adam）让所有卡冗余算一遍优化器步是合理的，但学习型优化器每步计算很重，冗余就变成浪费。它把一次 all-reduce 拆成 **reduce-scatter 梯度 → 各卡非冗余地算自己那份优化器步 → all-gather 参数**，在 4×H100 / 125M transformer 上 small fc lopt 省 **31.86 ms**、VeLO 省 **18.96 ms**，相对 Adam 的单步开销降到 **9%** 与 **13%**。它同时指出：若将来做 ZeRO 式分片状态，昂贵的 all-to-all 可以用「只传 `d_feat` 个标量的分布式归一化」替代——这是对 ZeRO 通信模型的一个反向提案。
+
+[[DP-ZeRO-MLSys26]] 则利用一个正交性：**DP 只改反向传播，ZeRO 改的是模型状态的分布方式**，两者作用在不同维度上，因此可以不动 DP 数学而把 DP 嵌进 ZeRO 的每一段。它在 DeepSpeed（默认）与 FSDP 两种实现上验证，ViT-Gigantic（1.8B）上 DP-ZeRO1 的吞吐是标准 ZeRO 的 **83%**、DP-ZeRO3 升到 **95–97%**；对照物非隐私的 DataP 在 80 GB 显存下最多约 5B 参数且与卡数无关。最可操作的一条细节是：混合精度必须**关掉 loss scaling**，因为 DP 的 per-sample 裁剪因子本身就是缩放，再缩一次会过度缩小梯度（ViT-large + CIFAR100 的真例）。
+
+### 3. 分片格式：元素级与行级的两端都不够（[[veScale-FSDP-MLSys26]]）
+
+[[veScale-FSDP-MLSys26]] 把矛头对准格式本身：DeepSpeed 与 FSDP1 的元素级切分丢掉了张量的形状与步长，非逐元素算子（Muon、Shampoo 这类必须在原始 2D 矩阵上更新的优化器，以及块量化）直接失效；Megatron-FSDP 的行级均匀切分则无法保证与量化块边界对齐。此外 DeepSpeed 与 FSDP1 依赖 PyTorch 隐式的 `record_stream`，释放时机不确定、缓存分配器无法复用，峰值 reserved memory 因此膨胀约 **20%**。RaggedShard 把分片粒度做成新的 placement，块边界天然对齐，MoE 上端到端高 **11–66%**、峰值显存降 **16–30%**；消融里「关掉 RaggedShard」被记为 **N/A**——不是变慢，而是写不出 8-bit Adam。这是本页唯一一个「DeepSpeed 的抽象不是低效而是表达力不足」的证据。
+
+### 4. 弹性、异构与低秩：三种让 ZeRO 定价失真的外部条件
+
+- **弹性维度与浮点顺序（[[FlexTrain-MLSys26]]）**：现有弹性方案在卡数变化时按比例缩 DP 度，改变了浮点累加顺序，于是不同资源配比下精度不同；PP 是唯一「改并行度但不改单层算子顺序」的维度。FlexTrain 因此以 PP 为主弹性维度，插 No-Op 层使 PP 度可为任意整数，JCT 加速 **1.55–1.73×**（放宽一致性改用 DP+PP 时最高 **2.27×**），且非弹性作业的归一化队列时间仍为 **0.997**。它把「精度一致」与「数值一致但不保加法顺序」区分为两档（表 1 的三角符号），这恰好是 [[Hetu-v2-OSDI26]] 那组「禁用 ZeRO-1 换弹性」定价的上游解释。
+- **异构下的二选一被解耦（[[Zorse-MLSys26]]）**：`PP + ZeRO-3` 每 microbatch 每层 AllGather 一次参数、通信量随 microbatch 数线性放大；`PP + ZeRO-2` 每层每趟只取一次参数但参数常驻显存，于是 V100 算力是 T4 的三倍多却因显存相同而卡住整条流水线。Zorse 把取参数的频次与 microbatch 数解耦（ministage 交织），使通信量贴近 ZeRO-2、显存随 ministage 数趋近 ZeRO-3；最大交错下显存降 **40%** 而吞吐只降 **20%**，相对 baseline 最高 **3×**。实现细节上有一条值得记：跨 group 的 PP 必须用非阻塞 GLOO P2P，因为 NCCL 的阻塞式 P2P 在异构 PP 的环形依赖下会死锁。
+- **低秩架构的 TP 边界（[[BOOST-MLSys26]]）**：它明确把 ZeRO/FSDP 一类冗余消除工作划为「互补」，只动 TP；同时也记录了 vanilla 低秩 TP 的反常：到 3B 且用 2 卡以上时，**全秩 TP 反而比 vanilla 低秩 TP 快约 25%**，低秩省下的 FLOPs 被额外集合通信与低算术强度吃掉。
+
+| 论文 | 接管的子系统 | 与 DeepSpeed 的关系 | 关键量化结果 |
+|---|---|---|---|
+| [[ProTrain-MLSys26\|ProTrain]] | 显存配置空间的搜索 | 把 18 个以上旋钮收成 8 个参数并自动搜 | 单卡 3090 训 34B，最大规模比 DeepSpeed 大 2.35×；吞吐 1.77–2.71×；175B 多节点高 2.58× |
+| [[PyLO-MLSys26\|PyLO]] | 优化器步的非冗余化 | 用 reduce-scatter + all-gather 替代冗余步 | 单步开销降到 Adam 的 9%（small fc lopt）与 13%（VeLO） |
+| [[DP-ZeRO-MLSys26\|DP-ZeRO]] | DP 与 ZeRO 的正交组合 | 在 DeepSpeed 与 FSDP 上各插一层反向钩子 | ViT-Gigantic 上 ZeRO1 83% → ZeRO3 95–97%；需关掉 loss scaling |
+| [[veScale-FSDP-MLSys26\|veScale-FSDP]] | 分片格式与 buffer 布局 | 判定元素级切分丢失语义、`record_stream` 抬高显存 | MoE 端到端高 11–66%；峰值显存降 16–30%；关掉 RaggedShard 则写不出 8-bit Adam |
+| [[FlexTrain-MLSys26\|FlexTrain]] | 弹性维度选择 | DP 度变化必改浮点累加顺序，PP 不改 | JCT 1.55–1.73×（DP+PP 最高 2.27×）；非弹性作业队列时间 0.997 |
+| [[Zorse-MLSys26\|Zorse]] | 参数取用频次与显存占用 | 解耦 ZeRO-2 与 ZeRO-3 的取舍 | 最大交错显存降 40%、吞吐降 20%；相对 baseline 最高 3× |
+| [[BOOST-MLSys26\|BOOST]] | 低秩架构的 TP 边界 | 明确划为互补，只动 TP | 通信时间比全秩 TP 快最多 8%；3B+2 卡上全秩反比 vanilla 低秩快约 25% |
+
 ## 核心机制演进：从可组合底座到结构不适配
 
-### 1. 端到端地位下降：ATC 的「瓶颈但可组合」变成 OSDI 的「三场景均最慢」
+### 1. 端到端地位：从「瓶颈但可组合」到「三场景均最慢」
 
-ATC 2026 对 DeepSpeed 的判断是双面的：[[RoundPipe-ATC26]] 证明 ZeRO-Offload/Infinity 在消费级 PCIe 上使 DP All-Gather 占训练总时间约 **70%**，但 [[HeadFlow-ATC26]] 同时把它当作**正交组合底座**（Mistral-24B 1M 上下文靠 SP2 + 4-way ZeRO 才跑得起来），[[FlexMARL-ATC26]] 则直接以 ZeRO-3 为训练引擎。OSDI [[Hetu-v2-OSDI26]] 给出的三个场景里，DeepSpeed 均为最慢：同构 32B **11.41 s**（比 Megatron 9.54 慢 **19.6%**）、70B 异构 **29.59 s**（HSPMD 15.13，约 **2×**）、32K 混合长度 **36.52 s**（HSPMD 12.56，约 **2.9×**）。
+这一层判断是双面的：[[RoundPipe-ATC26]] 证明 ZeRO-Offload/Infinity 在消费级 PCIe 上使 DP All-Gather 占训练总时间约 **70%**，但 [[HeadFlow-ATC26]] 同时把它当作**正交组合底座**（Mistral-24B 1M 上下文靠 SP2 + 4-way ZeRO 才跑得起来），[[FlexMARL-ATC26]] 则直接以 ZeRO-3 为训练引擎。[[Hetu-v2-OSDI26]] 给出的三个场景里，DeepSpeed 均为最慢：同构 32B **11.41 s**（比 Megatron 9.54 慢 **19.6%**）、70B 异构 **29.59 s**（HSPMD 15.13，约 **2×**）、32K 混合长度 **36.52 s**（HSPMD 12.56，约 **2.9×**）。
 
 口径警告：Hetu v2 为支持免重启恢复而在所有对比系统中**禁用了 ZeRO-1**，因此这组数字不能读作「DeepSpeed 比 HSPMD 慢 2–3×」，而应读作「ZeRO 式 DP + checkpoint-restart 这一整包机制与异构/弹性场景结构性不匹配」。反过来 Hetu v2 也承认同构下自己比 Megatron 慢约 **3%**，说明基线并非被刻意弱化。
 
 ### 2. ZeRO 的代价被首次单独定价
 
-ATC 中 ZeRO 的代价是隐式的（[[RoundPipe-ATC26]] 的 70% 通信占比、[[HeadFlow-ATC26]] 的 32K OOM 与 66.4 GiB 粗粒度卸载）。OSDI 给出一个可直接引用的数字：为与 Oobleck 对齐弹性能力而**禁用 ZeRO-1**，32B 模型每步从 **6.05 s 退化到 6.91 s（约 15%）**（[[Hetu-v2-OSDI26]] 附录 C.3）。这是本届唯一把「ZeRO 换来的显存节省」反过来标成「弹性税」的度量，且它与 ATC [[HeadFlow-ATC26]] 的结论互补：ZeRO 的价值随**显存紧张程度**上升，弹性价值随**故障频率**上升，两者在同一集群里互相抵消。
+ATC 期间 ZeRO 的代价是隐式的（[[RoundPipe-ATC26]] 的 70% 通信占比、[[HeadFlow-ATC26]] 的 32K OOM 与 66.4 GiB 粗粒度卸载）。之后有一个可直接引用的数字：为与 Oobleck 对齐弹性能力而**禁用 ZeRO-1**，32B 模型每步从 **6.05 s 退化到 6.91 s（约 15%）**（[[Hetu-v2-OSDI26]] 附录 C.3）。这是目前唯一把「ZeRO 换来的显存节省」反过来标成「弹性税」的度量，且它与 [[HeadFlow-ATC26]] 的结论互补：ZeRO 的价值随**显存紧张程度**上升，弹性价值随**故障频率**上升，两者在同一集群里互相抵消。[[FlexTrain-MLSys26]] 把这笔账往上提了一层：它还不仅是性能损失，而是**改变浮点累加顺序**带来的精度不可比（DP 度一变就会发生），因此弹性实际上只有 PP 一个无损维度。
 
 ### 3. 恢复路径上的结构负债
 
-[[TrainMover-OSDI26]] 对 DeepSpeed 的批评不是性能而是**可拆分性**：(a) 初始化步骤分散在 PyTorch、NCCL、CUDA 各层且隐式触发（内存布局特化与 fused kernel 只在真数据到来时生效），PP 训练下还因 stage 间 P2P 依赖而串行，无法单独调用；(b) ZeRO 类分布式优化器无冗余，非预期故障只能回落到远端 checkpoint，把延迟推回 [[Chen-Pretrain-DataPipeline-OSDI26]] 讨论的 I/O 慢路径。这两点直接反转了 ATC「ZeRO 与上层系统正交兼容」的判断：**稳态正交，故障态串行**——正交兼容的前提是「只增显存收益、不增恢复成本」，而后者在 OSDI 被证实不成立。
+[[TrainMover-OSDI26]] 对 DeepSpeed 的批评不是性能而是**可拆分性**：(a) 初始化步骤分散在 PyTorch、NCCL、CUDA 各层且隐式触发（内存布局特化与 fused kernel 只在真数据到来时生效），PP 训练下还因 stage 间 P2P 依赖而串行，无法单独调用；(b) ZeRO 类分布式优化器无冗余，非预期故障只能回落到远端 checkpoint，把延迟推回 [[Chen-Pretrain-DataPipeline-OSDI26]] 讨论的 I/O 慢路径。这两点直接反转了「ZeRO 与上层系统正交兼容」的判断：**稳态正交，故障态串行**——正交兼容的前提是「只增显存收益、不增恢复成本」，而后者被证实不成立。[[Zorse-MLSys26]] 从另一侧提出同一个问题的可解版本：参数取用频次不必与 microbatch 数绑定，于是 ZeRO-2 的通信量与 ZeRO-3 的显存占用可以在同一个调度里按 ministage 数连续调节。
 
 ### 4. 与编译器侧优化的显存预算冲突
 
@@ -89,7 +125,7 @@ ATC 中 ZeRO 的代价是隐式的（[[RoundPipe-ATC26]] 的 70% 通信占比、
 
 ### 5. 仍然不可替代的部分
 
-DeepSpeed 在 OSDI 2026 的价值集中在**组件而非整机**：Ulysses SP 仍是 [[Wang-Hybrid-MoE-Serving-OSDI26]] zigzag CP 的基础；ZeRO 作为「把状态挤出 GPU」的思想母体被 [[Cocoon-OSDI26]] 延伸到噪声历史；[[OpGuard-OSDI26]] 把它当作跨栈对齐能力的检验床（10 个开源 issue 定位 8 个）；[[DrsNAS-OSDI26]] 甚至只用它统计 #FLOPs。这与 ATC 的 [[FlexMARL-ATC26]]（直接以 v0.16.9 ZeRO-3 为引擎）一致：**当目标是「把模型放下」时 DeepSpeed 仍是默认选项；当目标是「把集群用满」时它已不是**。
+DeepSpeed 在成熟栈上的价值集中在**组件而非整机**：Ulysses SP 仍是 [[Wang-Hybrid-MoE-Serving-OSDI26]] zigzag CP 的基础；ZeRO 作为「把状态挤出 GPU」的思想母体被 [[Cocoon-OSDI26]] 延伸到噪声历史；[[OpGuard-OSDI26]] 把它当作跨栈对齐能力的检验床（10 个开源 issue 定位 8 个）；[[DrsNAS-OSDI26]] 甚至只用它统计 #FLOPs。这与 [[FlexMARL-ATC26]]（直接以 v0.16.9 ZeRO-3 为引擎）一致：**当目标是「把模型放下」时 DeepSpeed 仍是默认选项；当目标是「把集群用满」时它已不是**。MLSys 2026 的七篇进一步缩小了这个边界：连「把模型放下」这层也出现了外部化的竞争者——[[ProTrain-MLSys26]] 把旋钮搜索搬走，[[veScale-FSDP-MLSys26]] 把分片格式换掉，[[DP-ZeRO-MLSys26]] 则证明 ZeRO 的分片机制可以被另一条正交需求（DP）直接嵌合而不损失效率。
 
 ---
 
@@ -97,4 +133,5 @@ DeepSpeed 在 OSDI 2026 的价值集中在**组件而非整机**：Ulysses SP �
 
 - **核心技术概念**：[[Model-Parallelism]]、[[GPU-Memory-Management]]、[[Compute-IO-Overlap]]、[[Long-Context-Inference]]、Pipeline-Parallelism、CPU-Offloading、Activation-Offloading、Sequence-Parallelism
 - **相关系统与框架**：PyTorch-FSDP、Megatron-LM、Ulysses、RingAttention、Mobius、[[vLLM]]、[[FlashAttention]]
+- **MLSys 2026 相关论文**：[[ProTrain-MLSys26]]、[[PyLO-MLSys26]]、[[DP-ZeRO-MLSys26]]、[[veScale-FSDP-MLSys26]]、[[FlexTrain-MLSys26]]、[[Zorse-MLSys26]]、[[BOOST-MLSys26]]
 - **OSDI 2026 相关论文**：[[Hetu-v2-OSDI26]]、[[TrainMover-OSDI26]]、[[GraCE-OSDI26]]、[[BatchGen-OSDI26]]、[[OpGuard-OSDI26]]、[[Kareus-OSDI26]]、[[Cocoon-OSDI26]]、[[Tessera-OSDI26]]、[[Wang-Hybrid-MoE-Serving-OSDI26]]、[[DrsNAS-OSDI26]]
