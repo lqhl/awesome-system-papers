@@ -5,7 +5,7 @@
 特性：
 - 自动跳过本地已存在 `{output_dir}/{stem}/{stem}.md` 的 PDF（天然支持断点续跑）
 - 支持三种输入模式：
-  1. 单篇 PDF：    uv run scripts/run_mineru_colab.py papers/ai-infra/foo.pdf markdowns/ai-infra
+  1. 单篇 PDF：    uv run scripts/run_mineru_colab.py papers/curated/foo.pdf markdowns/curated
   2. 单个目录：    uv run scripts/run_mineru_colab.py papers/osdi-2024 markdowns/osdi-2024 --gpu L4 -m txt
   3. 全仓补齐：    uv run scripts/run_mineru_colab.py --all --gpu L4 -m txt
 - 分块上传与拉回：每完成一个 chunk 立即 rsync 回本地，断线不丢进度

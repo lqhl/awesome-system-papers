@@ -92,7 +92,15 @@ wiki/
 
 Python 依赖统一用 `uv` 管理。
 
-### 1. 论文下载（`scripts/download_*.py`）
+### 1. 论文下载与 Raw 层组织（`papers/` & `markdowns/`）
+
+Raw 层物理目录只分三类，**不做多主题分目录**（避免跨界论文单归属纠结与未来搬家；所有多标签专题视图完全由 `wiki/` 层承载）：
+
+| Raw 目录 | 存放内容 | 命名规范 |
+|---|---|---|
+| `papers/{conf}-{year}/` | 整届顶会论文（OSDI / SOSP / ATC / NSDI / MLSys / FAST） | 保留下载脚本原始文件名，不重命名 |
+| `papers/foundation/` | 跨方向经典奠基论文（如 Attention / FlashAttention / PagedAttention） | `{prefix}{year}-{firstauthor}-{keyword}.pdf` |
+| `papers/curated/` | 其余所有非会议精选论文（arXiv / 期刊 / 其他会议 / 技术报告） | `{prefix}{year}-{firstauthor}-{keyword}.pdf`（禁用裸 arXiv ID） |
 
 ```bash
 uv run scripts/download_usenix_papers.py osdi 2025 papers/osdi-2025
@@ -100,7 +108,11 @@ uv run scripts/download_mlsys_papers.py 2026
 uv run scripts/download_sosp_papers.py 2025
 ```
 
-Topic 目录 PDF 命名格式：`{prefix}{year}-{firstauthor}-{keyword}.pdf`（`prefix` 为会议缩写 / `arxiv` / `techreport`）。会议目录保留脚本原始文件名，不随意重命名。
+**新增非会议论文**：放入 `papers/curated/{prefix}{year}-{firstauthor}-{keyword}.pdf` 前，先核对是否已存在于某会议目录或 `foundation/`；随后一条命令增量解析：`uv run scripts/run_mineru_colab.py papers/curated markdowns/curated --gpu T4 -m txt`（自动跳过已有 markdown）。
+
+**整届新会议入库时的去重与预印本升级（Camera-Ready Wins）**：当新会议整届下载解析完成后，必须按标准化标题交叉扫描 `markdowns/curated/` 与新会议目录；若发现同篇论文（含早期 arXiv 预印本后中会议正式版）：
+1. **Raw 层**：保留会议目录中的正式版，`git rm` 删除 `papers/curated/` 与 `markdowns/curated/` 中的旧副本；
+2. **Wiki 层**：若已有 `wiki/papers/` 笔记，更新其 `venue`/`year`/`source_pdf`/`source_md`（必要时将文件名从 `*-arXivYY` 升级为 `*-ConfYY` 并全局更新 wikilink），补充正式版新增实验/结论，将目录条目从 `Curated-Index.md` 迁至 `{Conf}-{Year}-Index.md`；若仅在 `syntheses/` 提及，同步更新引用路径或升级为 `[[wikilink]]`。
 
 ACM Digital Library 托管的会议（SOSP，以及 2026 年起由 ACM SIGOPS 接手的 ATC）用 `scripts/download_acm_papers.py`：
 
@@ -122,7 +134,7 @@ PDF 不在本地跑 MinerU，统一通过 `colab` CLI 在 Google Colab GPU 上�
 uv run scripts/run_mineru_colab.py papers/osdi-2024 markdowns/osdi-2024 --gpu L4 -m txt
 
 # 解析单篇新 PDF
-uv run scripts/run_mineru_colab.py papers/ai-infra/arxiv26-xxx.pdf markdowns/ai-infra --gpu T4 -m txt
+uv run scripts/run_mineru_colab.py papers/curated/arxiv26-xxx.pdf markdowns/curated --gpu T4 -m txt
 ```
 
 - LaTeX 矢量 PDF 推荐 `-m txt`（更快更准）；扫描件用 `-m ocr` 或 `-m auto`。
