@@ -8,7 +8,7 @@ updated: 2026-11-30
 
 # 时序建模与基础模型专题综述
 
-> **语料边界**：本综述精读 `markdowns/curated/` 下全部 2 篇已解析论文——**PatchTST**（`iclr23-nie-patchtst`）与 **GTM**（`iclr26-he-gtm`），并简要接入 `markdowns/curated/` 中的 **TimesFM-Fin**（`arxiv24-fu-timesfm-fin`）作为「时序基础模型能否迁到金融」的实证锚点。本库尚未为这两篇论文建论文页，因此正文一律用加粗或行内代码引用；返回首页见 [[index]]。
+> **覆盖范围**：本综述精读 `markdowns/curated/` 中通用时序建模主题的全部 **2 篇**已解析论文——**PatchTST**（`iclr23-nie-patchtst`）与 **GTM**（`iclr26-he-gtm`），并接入同库中的 **TimesFM-Fin**（`arxiv24-fu-timesfm-fin`）作为「时序基础模型能否迁到金融」的实证锚点。本库尚未为这两篇论文建论文页，因此正文一律用加粗或行内代码引用；返回首页见 [[index]]。
 
 这 2 篇恰好构成一条完整弧线：**PatchTST** 是「Transformer 到底适不适合时序」这场争论的正面答辩，用 patch + 通道独立把注意力重新装回时序；**GTM** 则是三年后的产物，直接把这个架构当作基础模型的骨架，把时序建模的第一性问题从「token 怎么切」推进到「时间粒度对应的频域分布怎么学」与「一个预训练目标能否覆盖全部生成式任务」。两者的差距不在模型容量，而在**「预训练目标是否与下游任务同构」**这一层。
 
@@ -183,7 +183,7 @@ GTM 把 TSFM 的困境拆成两条：(i) 标量、按时间索引的序列表达
 
 ## 7. 语料缺口
 
-本库 `markdowns/curated/` 只有 2 篇，因此以下五块在库里是空的，写结论时必须靠这两篇自己的引用去推断，不能当成已验证事实：
+本库 `markdowns/curated/` 中通用时序建模主题目前仅收录 2 篇，因此以下五块在库里是空的，写结论时必须靠这两篇自己的引用去推断，不能当成已验证事实：
 
 1. **概率式与零样本预测家族缺失**：TimesFM（decoder-only、100B 点）、Chronos（tokenization 化分位数）、MOIRAI（多频率 masked transformer）、Lag-Llama、Time-MOE（MoE 多分辨率）、Sundial 均未入库。GTM 的零样本对比表只能当「他人报告值」引用，无法在库内复核评测协议。
 2. **横截面/多变量建模缺失**：iTransformer、Crossformer、TTMs 等显式建模通道相关的路线不在库内，导致本综述无法回答「CI 在跨通道强相关数据上是否会反转」这个对金融最关键的问题。

@@ -4,7 +4,7 @@ title: Awesome System Papers Wiki
 updated: 2026-11-30
 ---
 
-系统领域顶会论文的 **LLM Wiki** 知识库：当前收录 **556 篇会议论文**、**60 个核心概念**、**34 个系统实体**、**4 篇会议综述**与 **5 篇专题综述**（覆盖 103 篇专题语料）。
+系统领域顶会论文的 **LLM Wiki** 知识库：当前收录 **556 篇会议论文**、**60 个核心概念**、**34 个系统实体**、**4 篇会议综述**、**6 篇专题综述**与 **2 篇研究路线/提案**。
 
 ## 已收录会议
 
@@ -17,20 +17,20 @@ updated: 2026-11-30
 
 ## 专题综述
 
-| 专题 | 语料篇数 | 深度综述 | 核心聚焦 |
+| 专题 | 篇数 | 深度综述 | 覆盖范围与核心聚焦 |
 |---|---:|---|---|
-| **AI Infra** | 46 | [[AI-Infra-Survey\|专题综述]] | KV Cache、长上下文、MoE、服务编排、ML 编译器与 Agentic 内核生成 |
-| **Agent Systems** | 8 | [[Agent-Systems-Survey\|专题综述]] | Agent 运行时/技能虚拟机与 AI-for-Systems 自主调优两条主线 |
-| **量化金融与 Quant Agent** | 14 | [[Quant-Finance-Survey\|专题综述]] | 经典 Alpha/组合优化、自主因子挖掘、回测保真度与对抗可靠性 |
-| **AutoResearch** | 33 | [[AutoResearch-Survey\|专题综述]] | 进化搜索、端到端 AI Scientist、证据图与长程科研评测基准 |
-| **时序建模** | 2 | [[Time-Series-Survey\|专题综述]] | PatchTST → GTM 通用时序基础模型及在金融低信噪比序列上的边界 |
+| **AI Infra** | 46 | [[AI-Infra-Survey\|专题综述]] | `curated/` + 去重会议版：KV Cache、长上下文、MoE、服务编排、ML 编译器与训练协同 |
+| **Agent Infra** | 31 | [[Agent-Infra-Survey\|专题综述]] | 跨 2026 四大顶会 + `curated/`：运行时、沙箱、程序级调度、工具网关、记忆与安全 |
+| **AI-for-Systems** | 26 | [[AI-for-Systems-Survey\|专题综述]] | 跨 2026 四大顶会 + `curated/`：GPU Kernel/算子生成、生产代码效率、框架合成与系统调优 |
+| **量化金融与 Quant Agent** | 14 | [[Quant-Finance-Survey\|专题综述]] | `curated/`：经典 Alpha/组合优化、自主因子挖掘、回测保真度与对抗可靠性 |
+| **AutoResearch** | 33 | [[AutoResearch-Survey\|专题综述]] | `curated/`：进化搜索、端到端 AI Scientist、证据图与长程科研评测基准 |
+| **时序建模** | 2 | [[Time-Series-Survey\|专题综述]] | `curated/`：PatchTST → GTM 通用时序基础模型及在金融低信噪比序列上的边界 |
 
 ## 知识图谱导航
 
 - **概念图谱**：[[Concepts-Index|全部 60 个核心概念与机制]]
 - **系统实体**：[[Entities-Index|全部 34 个系统、框架与 Benchmark]]
-- **专题综合**：[[Small-Lab-AI-Infra-Research-2026|2026 顶会后的小 Lab AI Infra 选题分析]]
-- **研究提案**：[[Harness-Free-Agent-KV-Lifecycle|无 Harness 依赖自适应 KV 生命周期管理方案]]
+- **研究路线与提案**：[[Small-Lab-AI-Infra-Research-2026|2026 顶会后的小 Lab AI Infra 选题分析]] · [[Harness-Free-Agent-KV-Lifecycle|无 Harness 依赖自适应 KV 生命周期管理方案]]
 - **演化日志**：[[log|Ingest / Query / Lint 记录]]
 
 ## 核心技术主线

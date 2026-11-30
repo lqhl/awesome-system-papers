@@ -8,7 +8,7 @@ updated: 2026-11-30
 
 # AutoResearch 与自主科研智能体专题综述
 
-本综述覆盖 `markdowns/curated/` 下全部 **33 篇**论文与预印本（2023-10 至 2026-11），从 FunSearch 的第一次「用 LLM 改进已知数学上界」，到 2026 年 Co-Scientist / Robin / Kosmos 在 Nature 上的湿实验落地，再到 CausalGame、Beyond Final Scores 这类「泼冷水」评测。目标不是逐篇摘要，而是回答三个问题：**这条线到底在解决什么**、**哪些结论已经被多篇独立工作交叉验证**、**一个需要落地的人应该拿走什么**。
+> **覆盖范围**：本综述覆盖 `markdowns/curated/` 中 AutoResearch 主题的全部 **33 篇**论文与预印本（2023-10 至 2026-11），从 FunSearch 的第一次「用 LLM 改进已知数学上界」，到 2026 年 Co-Scientist / Robin / Kosmos 在 Nature 上的湿实验落地，再到 CausalGame、Beyond Final Scores 这类「泼冷水」评测。目标不是逐篇摘要，而是回答三个问题：**这条线到底在解决什么**、**哪些结论已经被多篇独立工作交叉验证**、**一个需要落地的人应该拿走什么**。
 
 返回领域首页见 [[index]]；智能体基础设施的横切视角见 [[AI-Agent-Systems]]，agent 系统的优化方法论见 [[LLM-Agentic-Optimization]]，训练侧对照见 [[LLM-RL-Training]]。
 
@@ -453,5 +453,5 @@ CausalGame 的结果（最好模型 68% vs 解析最优 78–85%，只有 5–7%
 - [[ML-Performance-Modeling]]、[[ML-Compilers-and-Kernels]]、[[Kernel-Scheduling]]：Infra 侧进化搜索的落地对象
 - [[Cache-Eviction]]：MetaMuse 类方法在系统侧的对应概念
 - [[RLBoost-NSDI26]]：基于可抢占云资源的低成本 LLM 强化学习训练架构，可作为后训练/自演化算力预算的成本对照
-- 姊妹专题综述：[[Quant-Finance-Survey]]（自主 Alpha 挖掘与量化回测验证闭环）、[[AI-Infra-Survey]]（Agentic Kernel 生成与训练框架演进）、[[Agent-Systems-Survey]]（Agent 运行时与 AI-for-Systems 自主调优）
+- 姊妹专题综述：[[Quant-Finance-Survey]]（自主 Alpha 挖掘与量化回测验证闭环）、[[AI-for-Systems-Survey]]（AI 驱动的内核与系统优化）、[[Agent-Infra-Survey]]（Agent 运行时与调度底座）、[[AI-Infra-Survey]]（底层 LLM Serving 与训练底座）
 - 返回 [[index]]

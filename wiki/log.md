@@ -8,24 +8,41 @@ updated: 2026-11-30
 
 按时间倒序记录所有 `ingest`、`query`、`lint` 操作。
 
+## [2026-11-30] lint | 独立 Review 全量修复与研究路线归位融合
+- 采纳独立 `research` subagent 评审报告，全量修复 4 类 P0 事实/计数问题与全部 P1/P2 一致性问题：
+  - [[Agent-Infra-Survey]]：修正篇数算术（31 篇 = 26 篇 2026 顶会 + 4 篇 `curated/` + 1 篇 `mlsys-2025`，并入 [[DroidSpeak-NSDI26]] 至表与正文，补齐 `Evolving Infra` 背景说明，修正 `coefect` → `coeffect`）
+  - [[AI-for-Systems-Survey]]：补入遗漏的 **AVO**、[[ECO-OSDI26]] 与 [[FlashInfer-Bench-MLSys26]]（23 → 26 篇），修正 [[HeapLENS-ATC26]] 机制描述（移除误写的 NUMA）、修正 **StorageXTuner** 消融表述、修正 AVO 归属错误
+  - [[AI-Infra-Survey]]、[[AutoResearch-Survey]]、[[Quant-Finance-Survey]]、[[Time-Series-Survey]]：修正因批量替换导致的「`markdowns/curated/` 下全部 N 篇」口径偏差，修正 `AI-Infra-Survey` 将 [[DroidSpeak-NSDI26]] 误归 [[OSDI-2026]] 的矛盾并统一 `nsdi-2026/` 前缀
+  - 清理磁盘上遗留 `.mineru-api.log` 的 5 个旧 `markdowns/` 专题目录；补齐 `AGENTS.md`、三个 wiki skill 中的 `Curated-Index.md` / `overview` 清理 / 检查项分层；增强 `scripts/lint_wiki.py`（新增 `catalog-duplicate` 与 `stale-raw-path` 门禁）
+- 将 6 篇专题综述（[[AI-Infra-Survey]]、[[Agent-Infra-Survey]]、[[AI-for-Systems-Survey]]、[[Quant-Finance-Survey]]、[[AutoResearch-Survey]]、[[Time-Series-Survey]]）拆入独立目录 `wiki/surveys/`，并在 `quartz/quartz.layout.ts` 侧边栏将「会议综述（`syntheses/`）」与「专题综述（`surveys/`）」独立分栏展示
+- 将 [[Small-Lab-AI-Infra-Research-2026]] 从 `wiki/syntheses/` 迁至 `wiki/proposals/`（与 [[Harness-Free-Agent-KV-Lifecycle]] 并列为「研究路线与提案」），并补链 [[AI-Infra-Survey]]（MagicDec / FluxMoE / CrossPool / CoX-MoE）、[[Agent-Infra-Survey]]、[[AI-for-Systems-Survey]]、[[Quant-Finance-Survey]] 与 [[AutoResearch-Survey]]
+- 同步更新 [[index]]；`uv run scripts/lint_wiki.py --base HEAD`：670 页，0 error、0 新增 warning
+
 ## [2026-11-30] query | Small-Lab-AI-Infra-Research-2026
 - 综合 [[OSDI-2026]]、[[MLSys-2026]]、[[ATC-2026]]、[[NSDI-2026]] 四篇会议综述与既有提案 [[Harness-Free-Agent-KV-Lifecycle]]，面向四代异构小集群（2×8×H20 + 8×L40S + 8×A100 + 临时 8×RTX 6000D）梳理五大 AI Infra 研究方向与双轨组合打法，沉淀为 [[Small-Lab-AI-Infra-Research-2026]]（`wiki/syntheses/`，`kind: research-agenda`）
 - 同步在 [[index]] 知识图谱导航区添加专题入口
 
+## [2026-11-30] query | 跨会议拆分 Agent-Infra 与 AI-for-Systems 专题综述
+- 更新 `AGENTS.md` 与 `.agents/skills/wiki-query/SKILL.md`，明确专题综述（`kind: topic-survey`）按逻辑主题跨 `curated/`、`foundation/` 与各会议论文召回融合，不再绑定单一物理目录
+- 退役原混放两条相反方向的 `Agent-Systems-Survey`，拆分为两篇跨 2026 四大顶会 + `curated/` 的正交专题综述：
+  - [[Agent-Infra-Survey]]（28 个独立系统 / 30 篇文献 + [[Harness-Free-Agent-KV-Lifecycle]]）：覆盖 Systems-for-Agents 六层技术栈（运行时/沙箱/组合、程序级调度/KV/XGrammar、工具网关/边界缓存/记忆、Agentic RL、安全/检测/归因、效率/稳健性评价）
+  - [[AI-for-Systems-Survey]]（23 篇核心论文）：覆盖 AI-for-Systems 四大战场（GPU Kernel/算子/编译器、系统框架/硬件/调优器合成、DB/存储/内存/OS 调度、网络配置/云运维/安全策略）
+- 同步更新 [[index]]（专题综述表更新为 6 篇）及姊妹专题综述的互链；`uv run scripts/lint_wiki.py --base HEAD`：0 error
+
 ## [2026-11-30] lint | 重构非会议原始语料为扁平 curated/ 目录
 - 合并原 5 个非会议专题目录（`ai-infra`、`agent-systems`、`finance`、`autoresearch`、`time-series`）至统一的扁平目录 `papers/curated/` 与 `markdowns/curated/`（保留 17 个会议目录与 `foundation/` 不动），实现 Raw 层「去主题化、永不搬家」，多标签专题分类完全由 `wiki/` 层承载
-- 去重删除与 `papers/nsdi-2026/nsdi2026-wu-yongji.pdf` 字节完全一致的重复副本 `nsdi26-wu-rlboost`（`curated/` 共 102 篇唯一非会议论文 + 102 份 MinerU 解析稿）
+- 去重删除 3 篇已存在于会议目录的重复副本（`nsdi26-wu-rlboost` → `nsdi-2026/nsdi2026-wu-yongji`、`mlsys25-dong-xgrammar` → `mlsys-2025/5c20ca4b0b20b0bd2f1d839dc605e70f`、`mlsys25-ye-flashinfer` → `mlsys-2025/dbf02b21d77409a2db30e56866a8ab3a`），`curated/` 保留 **100 篇**唯一非会议论文 + 100 份 MinerU 解析稿
 - 规范化 11 个纯 arXiv ID / 非标准文件名（如 `2407.16741v3` → `arxiv24-wang-openhands`、`funsearch` → `nature24-romeraparedes-funsearch`）为 `{prefix}{year}-{firstauthor}-{keyword}` 格式
-- 同步更新 `AGENTS.md`、`scripts/run_mineru_colab.py` 及 5 篇专题综述中的路径与文件名引用；`uv run scripts/lint_wiki.py --base HEAD`：0 error
+- 同步更新 `AGENTS.md`、`.agents/skills/wiki-ingest/SKILL.md`、`.agents/skills/wiki-lint/SKILL.md`、`README.md`、`scripts/run_mineru_colab.py`（补齐新增 `curated/` 规范与整届会议入库时的 Camera-Ready Wins 去重/升级规则）及 5 篇专题综述路径引用；`uv run scripts/lint_wiki.py --base HEAD`：0 error
 
 ## [2026-11-30] query | Five-Domain-Topic-Surveys (103 papers)
 - 基于 `markdowns/{ai-infra,agent-systems,finance,autoresearch,time-series}/` 全部 **103 篇**已解析语料，经 `pi + magpie/deepseek-flash` 并行生成初稿并完成人工逐篇覆盖核验与事实修复，新建 5 篇专题综述（`wiki/syntheses/`，`kind: topic-survey`）：
   - [[AI-Infra-Survey]]（46/46 篇）：KV Cache、长上下文、MoE、服务编排、编译器抽象、Agentic 内核生成与训练协同
-  - [[Agent-Systems-Survey]]（8/8 篇）：Agent 运行时/技能虚拟机（3 篇）与 AI-for-Systems 自主调优（5 篇）两条主线
+  - `Agent-Systems-Survey`（8/8 篇，后拆分升级为 [[Agent-Infra-Survey]] 与 [[AI-for-Systems-Survey]]）：Agent 运行时/技能虚拟机（3 篇）与 AI-for-Systems 自主调优（5 篇）两条主线
   - [[Quant-Finance-Survey]]（14/14 篇）：经典量化与实证、金融时序基础模型、自主 Alpha 挖掘、Quant Agent 评测与对抗可靠性
   - [[AutoResearch-Survey]]（33/33 篇）：进化/反思/形式化算法发现、端到端 AI Scientist、长程科研评测与过程有效性
   - [[Time-Series-Survey]]（2/2 篇）：PatchTST → GTM 演进脉络及接入 TimesFM-Fin 金融实证
-- Review 修复内容：纠正 [[Time-Series-Survey]] 与 [[Quant-Finance-Survey]] 中 TimesFM-Fin Table IV 加密日频 Sharpe（0.26 vs AR(1) 0.17）表述偏差；纠正 [[Quant-Finance-Survey]] 对 UPSA/News 与 LLM 关系的误判；纠正 [[AI-Infra-Survey]] 渠道统计误列 ATC；纠正 [[Agent-Systems-Survey]] 载体计数（5→6 篇 arXiv）与年份差（3→2 年）；纠正 [[AutoResearch-Survey]] 对 [[RLBoost-NSDI26]] 定位偏差；补全 5 篇专题综述之间的交叉互链（消除全部 5 条 `orphan-page` 警告）
+- Review 修复内容：纠正 [[Time-Series-Survey]] 与 [[Quant-Finance-Survey]] 中 TimesFM-Fin Table IV 加密日频 Sharpe（0.26 vs AR(1) 0.17）表述偏差；纠正 [[Quant-Finance-Survey]] 对 UPSA/News 与 LLM 关系的误判；纠正 [[AI-Infra-Survey]] 渠道统计误列 ATC；纠正原 `Agent-Systems-Survey` 载体计数（5→6 篇 arXiv）与年份差（3→2 年）；纠正 [[AutoResearch-Survey]] 对 [[RLBoost-NSDI26]] 定位偏差；补全专题综述之间的交叉互链（消除全部 `orphan-page` 警告）
 - 同步更新 [[index]] 新增「专题综述」导航表；`uv run scripts/lint_wiki.py --base HEAD`：0 error、0 新增 warning
 
 ## [2026-11-30] query | Harness-Free-Agent-KV-Lifecycle

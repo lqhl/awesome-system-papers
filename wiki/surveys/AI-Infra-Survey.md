@@ -8,7 +8,9 @@ updated: 2026-11-30
 
 # AI Infra 专题综述：从 46 篇论文看 LLM 系统的真实成本边界
 
-本综述覆盖 `markdowns/curated/` 下全部 **46 篇**论文（100% 覆盖，逐篇清单见 §6）。语料横跨 2024–2026 三个年份、13 个发表渠道：**arXiv 预印本 23 篇**（其中 2026 年 16 篇）、ASPLOS 5 篇、ICLR 5 篇、EuroSys 3 篇、MLSys 2 篇，以及 NSDI/SIGCOMM/ISCA/NeurIPS/CAIS/CSUR/ISSTA/INet4AI 各 1 篇。这批论文的共同背景是：LLM 的成本结构已经从「算力不够」变成「**显存、带宽、编译器与验证**四处同时吃紧」，而每一处吃紧都逼出一个新的抽象。
+> **覆盖范围**：本综述覆盖精选 AI Infra 专题语料共 **46 篇**论文（其中 43 篇位于 `markdowns/curated/`，另 3 篇已按 Camera-Ready Wins 原则归并至会议目录：`mlsys-2025/` 的 **XGrammar** 与 **FlashInfer**、`nsdi-2026/` 的 [[RLBoost-NSDI26]]；逐篇清单见 §6）。其中 Agentic 内核生成与结构化生成两支已分别与 2026 四大顶会进一步跨会议融合至 [[AI-for-Systems-Survey]] 与 [[Agent-Infra-Survey]]，本页保留完整 46 篇视角以便横向对照。
+
+语料横跨 2024–2026 三个年份、13 个发表渠道：**arXiv 预印本 23 篇**（其中 2026 年 16 篇）、ASPLOS 5 篇、ICLR 5 篇、EuroSys 3 篇、MLSys 2 篇，以及 NSDI/SIGCOMM/ISCA/NeurIPS/CAIS/CSUR/ISSTA/INet4AI 各 1 篇。这批论文的共同背景是：LLM 的成本结构已经从「算力不够」变成「**显存、带宽、编译器与验证**四处同时吃紧」，而每一处吃紧都逼出一个新的抽象。
 
 阅读方法说明：所有数字与结论均取自各篇 `markdowns/` 原文（摘要、设计章节与实验章节），未做跨论文推断填充；跨论文对比只在与原文口径一致时给出，口径不一致处显式标注。
 
@@ -277,7 +279,7 @@ SOL Score（相对硬件上界而非可变基线）、ATE（把智能体成本�
 ### 4.2 六个开放张力
 
 **T1. 压缩 vs 保真：谁定义「无损」。**
-CacheGen/IceCache/MoE-nD 用任务分数定义，Cartridges 用与 ICL 的一致性定义，LLMSteer 用 F1 定义。三个定义在同一篇论文里可以同时成立，但在跨论文比较时不可通约。本 wiki 里 [[OSDI-2026]] 记录的 **DroidSpeak** 给出另一条路：**度量哪些层对差异敏感（约 11%），重算敏感层、复用其余**——把「无损」变成可测的层集合。
+CacheGen/IceCache/MoE-nD 用任务分数定义，Cartridges 用与 ICL 的一致性定义，LLMSteer 用 F1 定义。三个定义在同一篇论文里可以同时成立，但在跨论文比较时不可通约。本 wiki 里 [[NSDI-2026]] 收录的 [[DroidSpeak-NSDI26]] 给出另一条路：**度量哪些层对差异敏感（约 11%），重算敏感层、复用其余**——把「无损」变成可测的层集合。
 
 **T2. 专用化 vs 可组合。**
 Axe 用一套 D/R/O 布局统一设备网格与线程布局，Relax 用符号形状统一动静，Tilus 用代数布局统一位宽——但都撞到同一个天花板：**在已被极致优化的单点上，抽象的增量收益趋零**（Tilus vs Marlin 1.03×）。这决定了一个现实分工：抽象负责覆盖长尾，手工负责守住头部。
@@ -400,20 +402,20 @@ Cartridges（离线训练 KV）、MSA（预训练稀疏架构）、AttnRes（改
 | 39 | **Latency-Optimal-MoELB** (`inet4ai25-miriyala-latency-optimal-moelb`) | MoE | 把复制/重分配代价写进目标函数，延迟降 12.5%、均衡频率 2×（完美均衡上界 25%） |
 | 40 | **KernelEvolve** (`isca26-liao-kernelevolve`) | 智能体内核 | 树搜索状态机 + 硬件知识库 + 三档抽象，KernelBench 250 题 100% 通过、480 配置全对、最高 17× |
 | 41 | **TapML** (`issta25-feng-tapml`) | 服务编排 | 自顶向下测试切分 + 渐进 offload，bug 定位 31 分钟→1 分钟，误报 58.2%→10.3% |
-| 42 | **XGrammar** (`mlsys25-dong-xgrammar`) | 服务编排 | 上下文无关 token 预检查（占词表 <1%）+ 自适应掩码缓存，掩码生成 100×、端到端 80× |
-| 43 | **FlashInfer** (`mlsys25-ye-flashinfer`) | 编译抽象 | 块稀疏统一格式 + 可组合格式 + 模板 JIT + 与 [[CUDA-Graph]] 兼容的负载均衡，ITL 降 29–69% |
+| 42 | **XGrammar** (`mlsys-2025/5c20ca4b0b20b0bd2f1d839dc605e70f`) | 服务编排 | 上下文无关 token 预检查（占词表 <1%）+ 自适应掩码缓存，掩码生成 100×、端到端 80× |
+| 43 | **FlashInfer** (`mlsys-2025/dbf02b21d77409a2db30e56866a8ab3a`) | 编译抽象 | 块稀疏统一格式 + 可组合格式 + 模板 JIT + 与 [[CUDA-Graph]] 兼容的负载均衡，ITL 降 29–69% |
 | 44 | **Multiverse** (`neurips25-yang-multiverse`) | 长上下文 | Map/Process/Reduce 原生并行生成，98% 思维链含可并行分支，单 token 墙钟最高 2×、AIME24/25 54%/46% |
-| 45 | [[RLBoost-NSDI26]] (`nsdi2026-wu-yongji`) | 训练协同 | rollout 放可抢占资源、training 留紧耦合集群，吞吐 1.51–1.97×、同预算训练 token +28–49% |
+| 45 | [[RLBoost-NSDI26]] (`nsdi-2026/nsdi2026-wu-yongji`) | 训练协同 | rollout 放可抢占资源、training 留紧耦合集群，吞吐 1.51–1.97×、同预算训练 token +28–49% |
 | 46 | **CacheGen** (`sigcomm24-liu-cachegen`) | KV 复用 | KV 张量编码 + 带宽自适应流式，体积降 3.5–4.3×、「取+处理」延迟降 3.2–3.7× |
 
-**自查结果**：`markdowns/curated/` 共 46 个论文目录，上表 46 行，**覆盖 46/46 = 100%**；子方向分布表八行相加为 46；正文 §3 的八个分节依次覆盖 9 + 5 + 9 + 6 + 4 + 8 + 4 + 1 = 46 篇，与 §1 分布表一致。文中所有 wikilink 均指向 `wiki/` 中已存在的概念、实体、综述或论文页；尚未建页的论文一律使用加粗标记。
+**自查结果**：本专题共收录 46 篇论文（43 篇位于 `markdowns/curated/` + 2 篇位于 `markdowns/mlsys-2025/` + 1 篇位于 `markdowns/nsdi-2026/`），上表 46 行，**覆盖 46/46 = 100%**；子方向分布表八行相加为 46；正文 §3 的八个分节依次覆盖 9 + 5 + 9 + 6 + 4 + 8 + 4 + 1 = 46 篇，与 §1 分布表一致。文中所有 wikilink 均指向 `wiki/` 中已存在的概念、实体、综述或论文页；尚未建页的论文一律使用加粗标记。
 
 ---
 
 ## 相关页面
 
 - 会议综述：[[ATC-2026]]、[[MLSys-2026]]、[[OSDI-2026]]、[[NSDI-2026]]
-- 姊妹专题综述：[[Agent-Systems-Survey]]（AI-for-Systems 与 Agent 运行时）、[[AutoResearch-Survey]]（进化搜索与自主优化）、[[Quant-Finance-Survey]]（量化投研基础设施落地）
+- 姊妹专题综述：[[Agent-Infra-Survey]]（Systems-for-Agents 运行时与调度）、[[AI-for-Systems-Survey]]（AI 驱动的内核与系统优化）、[[AutoResearch-Survey]]（进化搜索与自主优化）、[[Quant-Finance-Survey]]（量化投研基础设施落地）
 - 概念：[[LLM-Serving]]、[[KV-Cache]]、[[MoE]]、[[ML-Compilers-and-Kernels]]、[[LLM-Agentic-Optimization]]、[[Prefix-Caching]]、[[Sparse-Attention]]、[[Long-Context-Inference]]、[[Speculative-Execution]]、[[Quantization]]、[[Disaggregated-Serving]]、[[Disaggregated-Memory]]、[[Memory-Tiering]]、[[CXL]]、[[CUDA-Graph]]、[[Compute-IO-Overlap]]、[[ML-Performance-Modeling]]、[[LLM-RL-Training]]、[[Model-Parallelism]]
 - 实体：[[vLLM]]、[[SGLang]]、[[CacheBlend]]、[[FlashAttention]]、[[Triton]]、[[PyTorch]]、[[NCCL]]
 - 已收录论文：[[RLBoost-NSDI26]]

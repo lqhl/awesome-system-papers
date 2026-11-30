@@ -69,7 +69,7 @@ updated: 2026-11-30
   - 但 [[SparseSpec-MLSys26]] 指出了真正的结构性窗口：**Reasoning 模型单次输出动辄 10K–30K token，Decode 阶段 KV 加载占 70% 以上，即使在大 batch 下依然高度受限于显存带宽**；同时 [[SkipKV-MLSys26]] 发现 token 级 KV 淘汰会让模型通过「重新推导」补偿被切碎的上下文，导致越写越长，必须将淘汰粒度抬升到句子/逻辑步。
   - [[TiDAR-MLSys26]]、[[SpecDiff-2-MLSys26]] 与 [[CDLM-MLSys26]] 标志着 [[Diffusion-LLM]] 与块并行解码正在起势（算法侧 3.6–5.9× 加速），但现有服务引擎（[[vLLM]]、[[SGLang]]）完全围绕逐 token 自回归设计，**系统运行时几乎空白**。
 - **可探索的新问题（开放机会）**：
-  - **2A（破除大 Batch 投机失效）**：融合 [[SparseSpec-MLSys26]]（复用验证阶段注意力做稀疏草稿）+ [[DAS-MLSys26]]（滑动窗口 suffix tree 无参数草稿，契合数学/代码重复推导模式）+ [[SkipKV-MLSys26]]（句子级 KV 压缩），专攻「高并发 + 超长 CoT」场景的带宽墙。
+  - **2A（破除大 Batch 投机失效）**：融合 [[SparseSpec-MLSys26]]（复用验证阶段注意力做稀疏草稿）+ [[AI-Infra-Survey]] 中的 **MagicDec**（首次从解析模型证明长上下文大 batch 下带稀疏 KV 的投机解码反而收益更大，最高 2.51×）+ [[DAS-MLSys26]]（滑动窗口 suffix tree 无参数草稿，契合数学/代码重复推导模式）+ [[SkipKV-MLSys26]]（句子级 KV 压缩），专攻「高并发 + 超长 CoT」场景的带宽墙。
   - **2B（Diffusion / 块并行 LLM 原生 Serving 引擎）**：设计面向块级生成的动态批调度器（处理同 batch 内不同请求去噪步数异步收敛）、块级 KV/状态缓存管理，以及 AR + Diffusion 混合执行图运行时。
 - **硬件打法**：单台 8×H20 或 8×RTX 6000D 即可完整覆盖 8B–32B 推理模型与 Diffusion LLM，实验周期短、迭代极快。
 
@@ -82,7 +82,7 @@ updated: 2026-11-30
   - [[LayeredPrefill-MLSys26]] 证明 MoE 下按 token 切分的 [[Chunked-Prefill]] 会令能耗与 P99 TBT 同时恶化；[[BatchGen-OSDI26]] 指出 PD 分离并未触及 MoE per-expert 批大小。
   - 既有 MoE 通信系统默认全 NVLink/IB 互联，而大量中小机构实际部署在 **PCIe 无 NVLink 多卡（如 8×L40S / 8×RTX 6000D）** 上，All-to-All 通信税成为绝对主导瓶颈。
 - **可探索的新问题（开放机会）**：
-  - **3A（阶段感知反均衡 + 显存气囊联动）**：放弃全局均衡目标——Prefill 侧采用层组切分均衡计算，Decode 侧主动聚簇同专家请求以利用偏斜压低权重读取税，并将省出的专家副本显存通过 [[Prism-OSDI26]] 式的细粒度显存气囊动态让渡给 [[KV-Cache]]。
+  - **3A（阶段感知反均衡 + 显存气囊联动）**：放弃全局均衡目标——Prefill 侧采用层组切分均衡计算，Decode 侧主动聚簇同专家请求以利用偏斜压低权重读取税，并将省出的专家副本显存通过 [[Prism-OSDI26]] 式的细粒度显存气囊动态让渡给 [[KV-Cache]]（同步呼应 [[AI-Infra-Survey]] 中 **FluxMoE** / **CrossPool** / **CoX-MoE** 的「权重流式驻留 + KV 池解耦」显存账本重构思路）。
   - **3B（PCIe 无 NVLink 集群的压缩式 MoE 通信栈）**：结合 [[MoE-Lego-ATC26]]（位平面动态精度）与 [[Shannonic-MLSys26]]（无损熵编码压掉低比特残余冗余，性价比高于继续降位宽），重构 PCIe 互联下的 MoE Dispatch/Combine 数据流，并系统量化 NVLink（H20）与 PCIe（L40S/6000D）的并行策略分水岭。
 - **硬件打法**：2×8×H20 刚好完整承载 200B–671B 级 MoE 真机评测；8×L40S 与 8×6000D 构成最真实的 PCIe 无 NVLink 对照组。
 
@@ -104,7 +104,7 @@ updated: 2026-11-30
 
 - **2026 顶会留下的空白（已有证据）**：
   - [[OSWorld-Human-MLSys26]] 证明规划与反思占 Agent 端到端延迟的 **75%–94%**，领先 Agent 比人工最优多花 **1.4–2.7×** 步数；[[AgentMesh-ATC26]] 测得工具调用占端到端时长的 **33.6%–64.8%**。
-  - 既有提案 [[Harness-Free-Agent-KV-Lifecycle]] 已切中「无 Harness 侵入的 KV 生命周期管理」。往系统栈更深一层看，2026 顶会中的**推理侧 KV 状态管理**（[[MotifAgent-ATC26]]、[[Agentix-NSDI26]]）与**工具沙箱状态管理**（[[DeltaBox-ATC26]]）仍处于割裂状态。
+  - 既有提案 [[Harness-Free-Agent-KV-Lifecycle]] 已切中「无 Harness 侵入的 KV 生命周期管理」。往系统栈更深一层看，[[Agent-Infra-Survey]] 梳理的全栈脉络表明，2026 顶会中的**推理侧 KV 状态管理**（[[MotifAgent-ATC26]]、[[Agentix-NSDI26]]、[[FlashAgents-MLSys26]]）与**工具沙箱/技能运行时管理**（[[DeltaBox-ATC26]]、**SkVM**、**Cordis**）仍处于割裂状态。
 - **可探索的新问题（开放机会）**：
   - **5A（KV + 沙箱联合推测与回滚运行时）**：呼应 [[OSDI-2026]] 关于 [[Speculative-Execution]] 的核心判据（净收益 = 命中收益 − 回滚代价 − 常驻税），将 [[DeltaBox-ATC26]] 的毫秒级沙箱快照与 [[SGLang]] Radix Tree KV 分支绑定为同一个**语义事务单元**，在工具等待与多分支探索期实现推测预取与低成本联合回滚。
   - **5B（树状/多 Agent 搜索的局部性执行序重排）**：将 [[LocalityAware-BeamScheduling-MLSys26]]（重排执行序将搬运量压至 0.9%）与 [[SpanQuery-MLSys26]]（非前缀可交换片段复用）推广到真实多 Agent / MCTS 工作流，在 1–2 台 8×H20 + 大 Host DRAM 上压榨并发 goodput。
@@ -120,3 +120,5 @@ updated: 2026-11-30
    - 优先落地已有提案 [[Harness-Free-Agent-KV-Lifecycle]]（单机 8×H20 + [[SGLang]]，前 2 周完成 Phase 0–1 的 Oracle 摸底即定 Go/No-Go），同时沉淀跨 Harness 真实多轮 Agent trace 资产，顺势向**方向 5（KV × 沙箱联合运行时）**延展形成系列工作。
 2. **高上限主力线（6–9 个月，瞄准 OSDI / MLSys）**：
    - 在**方向 1（跨代异构 Serving / Agentic RL 与精度漂移治理）**与**方向 3（MoE 分阶段反均衡 + PCIe 弱互联通信重构）**中择一深挖，吃满 H20 + L40S + A100 + 6000D 的四代真机红利；若团队更擅长实证刻画与轻机制结合，**方向 4（四代 GPU Infra Drift 治理与在线护栏）**是投入产出比最高的黑马切入点。
+3. **面向业务直接 ROI 的延伸线（量化交易 AI Lab Infra 视角）**：
+   - 除上述纯系统顶会方向外，若兼顾内部投研与集群自加速，可联动三条跨来源专题综述：[[AI-for-Systems-Survey]]（热点算子/因子引擎自动优化与存储调参，如 **KernelEvolve**、[[TritorX-MLSys26]]、[[ECO-OSDI26]]、**IDSTune**）、[[Quant-Finance-Survey]]（确定性回测沙箱、防泄漏闸门与自主因子挖掘）与 [[AutoResearch-Survey]]（进化搜索、Verifier 级联与证据图驱动长程实验）。
