@@ -35,7 +35,7 @@ description: "Ingest one or more papers into the LLM Wiki: ensure MinerU markdow
    - 检查本论文涉及的关键 `concepts/` 和 `entities/`：
      - **已有页面**：直接**融合更新**其内容，按技术维度/问题轴并入新机制与新数据，显式标注与既有观点的**印证、演进或冲突**；**禁止按会议/年份外挂独立的 `## OSDI 2026 ...` 小节或另起第二张割裂的对比表**，并同步修正导语中的数量词（如「五大瓶颈」「五个层面」）。
      - **尚无页面但具跨论文复用价值**：按需新建简洁的概念页或实体页。
-   - 若本论文带来了重要趋势或范式变化，顺手更新 `wiki/overview.md`；若为整届会议批量 ingest，新建/更新 `wiki/syntheses/{Conf}-{Year}.md`，并核对各方向篇数之和与总篇数一致、无遗漏论文。
+   - 若本论文带来了重要趋势或范式变化，顺手更新 `wiki/overview.md`（**保持一屏极简**：只写高层主线、开放张力与 `syntheses/`/`concepts/` 入口，不点名具体单篇论文，不堆实验数字）；若为整届会议批量 ingest，新建/更新 `wiki/syntheses/{Conf}-{Year}.md`，并核对各方向篇数之和与总篇数一致、无遗漏论文。
 
 5. **同步索引、日志与门禁校验**
    - 在 `wiki/index.md` 对应分组中添加/更新一行摘要。
