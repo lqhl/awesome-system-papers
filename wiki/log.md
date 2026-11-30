@@ -8,6 +8,26 @@ updated: 2026-11-30
 
 按时间倒序记录所有 `ingest`、`query`、`lint` 操作。
 
+## [2026-11-30] query | Small-Lab-AI-Infra-Research-2026
+- 综合 [[OSDI-2026]]、[[MLSys-2026]]、[[ATC-2026]]、[[NSDI-2026]] 四篇会议综述与既有提案 [[Harness-Free-Agent-KV-Lifecycle]]，面向四代异构小集群（2×8×H20 + 8×L40S + 8×A100 + 临时 8×RTX 6000D）梳理五大 AI Infra 研究方向与双轨组合打法，沉淀为 [[Small-Lab-AI-Infra-Research-2026]]（`wiki/syntheses/`，`kind: research-agenda`）
+- 同步在 [[index]] 知识图谱导航区添加专题入口
+
+## [2026-11-30] lint | 重构非会议原始语料为扁平 curated/ 目录
+- 合并原 5 个非会议专题目录（`ai-infra`、`agent-systems`、`finance`、`autoresearch`、`time-series`）至统一的扁平目录 `papers/curated/` 与 `markdowns/curated/`（保留 17 个会议目录与 `foundation/` 不动），实现 Raw 层「去主题化、永不搬家」，多标签专题分类完全由 `wiki/` 层承载
+- 去重删除与 `papers/nsdi-2026/nsdi2026-wu-yongji.pdf` 字节完全一致的重复副本 `nsdi26-wu-rlboost`（`curated/` 共 102 篇唯一非会议论文 + 102 份 MinerU 解析稿）
+- 规范化 11 个纯 arXiv ID / 非标准文件名（如 `2407.16741v3` → `arxiv24-wang-openhands`、`funsearch` → `nature24-romeraparedes-funsearch`）为 `{prefix}{year}-{firstauthor}-{keyword}` 格式
+- 同步更新 `AGENTS.md`、`scripts/run_mineru_colab.py` 及 5 篇专题综述中的路径与文件名引用；`uv run scripts/lint_wiki.py --base HEAD`：0 error
+
+## [2026-11-30] query | Five-Domain-Topic-Surveys (103 papers)
+- 基于 `markdowns/{ai-infra,agent-systems,finance,autoresearch,time-series}/` 全部 **103 篇**已解析语料，经 `pi + magpie/deepseek-flash` 并行生成初稿并完成人工逐篇覆盖核验与事实修复，新建 5 篇专题综述（`wiki/syntheses/`，`kind: topic-survey`）：
+  - [[AI-Infra-Survey]]（46/46 篇）：KV Cache、长上下文、MoE、服务编排、编译器抽象、Agentic 内核生成与训练协同
+  - [[Agent-Systems-Survey]]（8/8 篇）：Agent 运行时/技能虚拟机（3 篇）与 AI-for-Systems 自主调优（5 篇）两条主线
+  - [[Quant-Finance-Survey]]（14/14 篇）：经典量化与实证、金融时序基础模型、自主 Alpha 挖掘、Quant Agent 评测与对抗可靠性
+  - [[AutoResearch-Survey]]（33/33 篇）：进化/反思/形式化算法发现、端到端 AI Scientist、长程科研评测与过程有效性
+  - [[Time-Series-Survey]]（2/2 篇）：PatchTST → GTM 演进脉络及接入 TimesFM-Fin 金融实证
+- Review 修复内容：纠正 [[Time-Series-Survey]] 与 [[Quant-Finance-Survey]] 中 TimesFM-Fin Table IV 加密日频 Sharpe（0.26 vs AR(1) 0.17）表述偏差；纠正 [[Quant-Finance-Survey]] 对 UPSA/News 与 LLM 关系的误判；纠正 [[AI-Infra-Survey]] 渠道统计误列 ATC；纠正 [[Agent-Systems-Survey]] 载体计数（5→6 篇 arXiv）与年份差（3→2 年）；纠正 [[AutoResearch-Survey]] 对 [[RLBoost-NSDI26]] 定位偏差；补全 5 篇专题综述之间的交叉互链（消除全部 5 条 `orphan-page` 警告）
+- 同步更新 [[index]] 新增「专题综述」导航表；`uv run scripts/lint_wiki.py --base HEAD`：0 error、0 新增 warning
+
 ## [2026-11-30] query | Harness-Free-Agent-KV-Lifecycle
 - 综合 [[Prefix-Caching]]、[[Cache-Eviction]]、[[AI-Agent-Systems]] 与 [[SGLang]] 等 2026 四大顶会实证，重构无 Harness 依赖的自适应 KV 生命周期管理研究提案，沉淀为 [[Harness-Free-Agent-KV-Lifecycle]]（`wiki/proposals/`，`kind: research-proposal`），并更新 [[index]]
 

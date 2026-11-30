@@ -144,3 +144,5 @@ updated: 2026-11-30
 1. **Headline 做成「零侵入逼近有侵入上限」**：不仅击败 `LRU` 与 `S3-FIFO + HiCache`，更要在同一真实 agent trace 上复现 `Evolving Infra` 式的显式 harness 上报作为 Oracle 上界，证明零侵入方案可吃回 **80%+ 的 Oracle 收益**，从而在立意上质疑「强耦合改造 harness」的必要性。
 2. **补足跨 Harness 一手实证刻画**：收集 Claude Code、OpenHands、SWE-agent、Deep Research 等真实轨迹，量化 Serving 层视角下「幽灵 KV（`compaction` 废弃分支 + 长暂停工具分支）」对 HBM 容量与 HiCache 写回带宽的真实浪费占比。
 3. **坚持可上游化的极简插件形态**：严格保持 [[SGLang]] `EvictionStrategy` 低侵入接口与可复现评测脚本（参考 [[Strata-OSDI26]] 与 [[Semantic-Job-Search-Serving-MLSys26]] 的上游化路线）。
+
+> **在整体研究布局中的位置**：见 [[Small-Lab-AI-Infra-Research-2026]]（作为小 Lab 3–4 个月短平快稳发线，并为 Agent 原生运行时方向沉淀多轮真实轨迹与引擎基础）。
