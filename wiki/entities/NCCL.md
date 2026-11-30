@@ -77,8 +77,8 @@ OSDI 2026 首次把 NCCL 当作**非性能类风险源**度量：[[Zheng-SDC-Wil
 
 ## 关联概念与系统
 
-- **协同对比通信库与调度器**：[[HCCL]]、[[TCCL]]、[[MSCCLang]]、[[TACCL]]、[[SCCL]]
+- **协同对比通信库与调度器**：HCCL、TCCL、MSCCLang、TACCL、SCCL
 - **多路径与旁路传输机制**：[[RDMA]]（GPUDirect RDMA / IBGDA）、[[Disaggregated-Serving]]、[[Congestion-Control]]
-- **上层集成框架**：[[vLLM]]、[[Megatron-LM]]、[[SGLang]]
+- **上层集成框架**：[[vLLM]]、Megatron-LM、[[SGLang]]
 - **OSDI 2026 相关论文**：[[UEP-OSDI26]]、[[UCCL-Tran-OSDI26]]、[[TrainMover-OSDI26]]、[[RobustRL-OSDI26]]、[[Weave-OSDI26]]、[[RLinf-OSDI26]]、[[DynaRL-OSDI26]]、[[MPK-OSDI26]]、[[Kareus-OSDI26]]、[[Syncopate-OSDI26]]、[[Zheng-SDC-Wild-OSDI26]]、[[StriaTrace-OSDI26]]、[[Lei-SDC-Detection-OSDI26]]
 - **相关概念**：[[GPU-Collective-Communication]]、[[Model-Parallelism]]、[[MoE]]、[[Compute-IO-Overlap]]

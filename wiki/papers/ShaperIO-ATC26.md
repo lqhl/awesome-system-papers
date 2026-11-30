@@ -16,7 +16,7 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-随着图分析、大规模 GNN 训练与带 KV-Cache Offloading 的 LLM 推理等数据密集型负载兴起，GPU 需要直接按需访问 NVMe SSD 上的海量数据。以 GPUDirect Storage (GDS) 为代表的 CPU-initiated I/O 仍需由 CPU 线程经由 OS 内核栈生成并调度请求，控制面开销大且并发受限于 CPU 核数；而以 [[BaM]]、[[AGILE]] 及在其之上构建的 GPU 文件系统（如 GeminiFS、GoFS）为代表的 GPU-initiated I/O，虽然允许 GPU 线程直接通过内存映射队列向 NVMe SSD 提交命令，却只提供了一个极薄的直通 I/O 栈，普遍缺失 **I/O 调度、缓存驱逐管理与准入控制** 三大存储栈核心能力。
+随着图分析、大规模 GNN 训练与带 KV-Cache Offloading 的 LLM 推理等数据密集型负载兴起，GPU 需要直接按需访问 NVMe SSD 上的海量数据。以 GPUDirect Storage (GDS) 为代表的 CPU-initiated I/O 仍需由 CPU 线程经由 OS 内核栈生成并调度请求，控制面开销大且并发受限于 CPU 核数；而以 BaM、AGILE 及在其之上构建的 GPU 文件系统（如 GeminiFS、GoFS）为代表的 GPU-initiated I/O，虽然允许 GPU 线程直接通过内存映射队列向 NVMe SSD 提交命令，却只提供了一个极薄的直通 I/O 栈，普遍缺失 **I/O 调度、缓存驱逐管理与准入控制** 三大存储栈核心能力。
 
 作者指出，CPU 存储栈的经典机制无法直接照搬到 GPU 上，根本原因在于两项硬件架构差异（§2.2）：
 1. **海量并发鸿沟**：服务器 CPU 通常只有数十至约 100 个硬件线程（例如双路 32 核支持 128 线程），而 NVIDIA A100 GPU 拥有 108 个 SM，每 SM 可驻留高达 2,048 个活跃线程，整卡并发线程可达 221,184 个。
@@ -33,7 +33,7 @@ updated: 2026-11-29
 
 ## 核心设计
 
-**ShaperIO**（约 3K 行代码）沿用与 [[BaM]] 兼容的编程接口（同步 `read`/`write`、异步 `asyncRead`/`asyncWrite` + `wait()` 以及透明缓存抽象 `array<T>`），可在极少改动下替换底层 I/O 栈（§3.1，图 2）。系统由三个核心层次构成：
+**ShaperIO**（约 3K 行代码）沿用与 BaM 兼容的编程接口（同步 `read`/`write`、异步 `asyncRead`/`asyncWrite` + `wait()` 以及透明缓存抽象 `array<T>`），可在极少改动下替换底层 I/O 栈（§3.1，图 2）。系统由三个核心层次构成：
 
 ### 1. ShaperIO-scheduler：读写解耦的 GPU 端并行 I/O 调度器（§3.2）
 
@@ -60,7 +60,7 @@ updated: 2026-11-29
 
 ## 关键证据
 
-作者在 AMD EPYC 7702（64 核）、512 GB DRAM、NVIDIA A100-40GB PCIe GPU 与三款 PCIe 4.0 企业级 NVMe SSD（Samsung PM9A3、Intel D5-P5530、KIOXIA CD6-R）上对比了 GDS、[[BaM]] 与 [[AGILE]]，所有系统默认配置 4 GB GPU 缓存（ShaperIO 为 2 GB RWCache + 2 GB Victim Buffer）（§4.1）：
+作者在 AMD EPYC 7702（64 核）、512 GB DRAM、NVIDIA A100-40GB PCIe GPU 与三款 PCIe 4.0 企业级 NVMe SSD（Samsung PM9A3、Intel D5-P5530、KIOXIA CD6-R）上对比了 GDS、BaM 与 AGILE，所有系统默认配置 4 GB GPU 缓存（ShaperIO 为 2 GB RWCache + 2 GB Victim Buffer）（§4.1）：
 
 | 评估维度 | 核心设置 | 关键结果 | 来源 |
 |---|---|---|---|
@@ -88,6 +88,6 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **直接前序工作**：[[BaM]] 率先提出 GPU-initiated NVMe 直通栈与 `array<T>` 缓存抽象；[[AGILE]] 在其上扩展了计算-I/O 异步重叠原语；GeminiFS 与 GoFS 则在 BaM 之上构建 GPU 文件系统。ShaperIO 保持了与 BaM 完全兼容的接口，直接补齐了该技术路线长期缺失的中间 I/O 栈层。
+- **直接前序工作**：BaM 率先提出 GPU-initiated NVMe 直通栈与 `array<T>` 缓存抽象；AGILE 在其上扩展了计算-I/O 异步重叠原语；GeminiFS 与 GoFS 则在 BaM 之上构建 GPU 文件系统。ShaperIO 保持了与 BaM 完全兼容的接口，直接补齐了该技术路线长期缺失的中间 I/O 栈层。
 - **存储底层原理呼应**：本文对并发交织写导致 SSD 内部 Page-to-Die 碰撞与后续读退化的根因定位，直接延续并放大了传统闪存研究中对文件碎片化影响的认识（如 Jun et al., FAST '24）。
-- **上层 AI 基础设施联动**：在 [[vLLM]] 的 [[KV-Cache]] SSD Offloading 场景中，ShaperIO 通过消除并发换出（Swap-out）引发的 SSD FTL 碎片，显著加速了后续换入（Swap-in）阶段；在超大规模 [[GNN]] 训练与图计算中，也与 [[GPUDirect-Storage]] 等 CPU-initiated 方案形成鲜明对比。
+- **上层 AI 基础设施联动**：在 [[vLLM]] 的 [[KV-Cache]] SSD Offloading 场景中，ShaperIO 通过消除并发换出（Swap-out）引发的 SSD FTL 碎片，显著加速了后续换入（Swap-in）阶段；在超大规模 GNN 训练与图计算中，也与 GPUDirect-Storage 等 CPU-initiated 方案形成鲜明对比。

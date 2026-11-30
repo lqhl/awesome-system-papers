@@ -66,6 +66,6 @@ HyLink 采用双层协同架构（§3，图 3）：面向纯 PCIe 与底层传�
 
 ## 关联脉络
 
-- **核心对比与前驱通信库**：[[NCCL]] / [[HCCL]]（厂商原生专用互联集合通信库基线）、[[TCCL]]（基于剖析的 PCIe 集群 Ring 路径发现）、[[MSCCLang]] / [[TACCL]]（Chunk 级集合通信 DSL 与草图式调度综合思想）、[[SCCL]]。
-- **多路径与通信优化系统**：[[Blink]]（基于生成树打包的 NVLink+PCIe 静态多路径聚合）、[[FlexLink]]（NVLink+PCIe+RDMA 自适应聚合）、[[MPCCS]]（专用互联与 Scale-out NIC 聚合）、[[Centauri]] / [[Concerto]] / [[Chimera]]（计算通信重叠与算子融合）。
-- **上层训练与推理框架**：[[Megatron-LM]]（端到端 TP/PP 训练验证基准）、[[vLLM]]（`vLLM Ascend` 推理延迟验证平台）。
+- **核心对比与前驱通信库**：[[NCCL]] / HCCL（厂商原生专用互联集合通信库基线）、TCCL（基于剖析的 PCIe 集群 Ring 路径发现）、MSCCLang / TACCL（Chunk 级集合通信 DSL 与草图式调度综合思想）、SCCL。
+- **多路径与通信优化系统**：Blink（基于生成树打包的 NVLink+PCIe 静态多路径聚合）、FlexLink（NVLink+PCIe+RDMA 自适应聚合）、MPCCS（专用互联与 Scale-out NIC 聚合）、Centauri / Concerto / Chimera（计算通信重叠与算子融合）。
+- **上层训练与推理框架**：Megatron-LM（端到端 TP/PP 训练验证基准）、[[vLLM]]（`vLLM Ascend` 推理延迟验证平台）。

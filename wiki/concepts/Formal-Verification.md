@@ -20,8 +20,8 @@ OSDI 2026 的五项工作（[[Spain-OSDI26]]、[[He-NeuroSymbolic-Verification-O
 
 系统软件中的形式化验证与静态检查需要同时应对四类交织的工程瓶颈：
 
-1. **规格构建门槛高且跨实现难以对齐**：例如弱内存模型（[[Memory-Consistency-Model]]）的公理化 Cat 规约动辄上千行，手工编写极易出错，且不同 ISA 间的关系定义互不兼容，导致跨架构二进制翻译与硬件合规性测试长期依赖人工经验（[[UniMM-ATC26]]）；在数据库隔离性检查中，不同隔离级别与厂商变体（如 `SELECT FOR UPDATE`、物理删除与重复值）往往迫使研究者为每种语义从零重写编码（[[Boomslang-ATC26]]）。
-2. **可信计算基（[[TCB]]）膨胀与模型–代码鸿沟**：在操作系统内核等安全关键路径上，任何引入复杂优化逻辑（如在 [[eBPF-Verifier]] 中加入复杂 JIT 优化）的做法都会急剧放大 TCB 并引入漏洞（[[BPF-Ext-ATC26]]）；而即便在抽象数学模型中完成了互斥或顺序证明，真实多架构 C/内联汇编实现与弱内存序硬件行为之间仍可能出现致命错位（如 PowerPC64 上 `isync` 误用与 Alpha 中断重入死锁，[[brg-pk-ATC26]]）。
+1. **规格构建门槛高且跨实现难以对齐**：例如弱内存模型（Memory-Consistency-Model）的公理化 Cat 规约动辄上千行，手工编写极易出错，且不同 ISA 间的关系定义互不兼容，导致跨架构二进制翻译与硬件合规性测试长期依赖人工经验（[[UniMM-ATC26]]）；在数据库隔离性检查中，不同隔离级别与厂商变体（如 `SELECT FOR UPDATE`、物理删除与重复值）往往迫使研究者为每种语义从零重写编码（[[Boomslang-ATC26]]）。
+2. **可信计算基（TCB）膨胀与模型–代码鸿沟**：在操作系统内核等安全关键路径上，任何引入复杂优化逻辑（如在 eBPF-Verifier 中加入复杂 JIT 优化）的做法都会急剧放大 TCB 并引入漏洞（[[BPF-Ext-ATC26]]）；而即便在抽象数学模型中完成了互斥或顺序证明，真实多架构 C/内联汇编实现与弱内存序硬件行为之间仍可能出现致命错位（如 PowerPC64 上 `isync` 误用与 Alpha 中断重入死锁，[[brg-pk-ATC26]]）。
 3. **NP-Complete 组合爆炸与状态空间墙**：将分布式网络控制面协议编码为 Z3 SMT 约束时，仅 45 节点 fat-tree 网络就会产生 7,900 条约束，规模稍大即触及超时（[[Astragalus-ATC26]]）；黑盒事务隔离检查本质上属于 NP-complete 问题，随着未知版本序与 read-from 歧义增长，求解耗时呈超线性飙升（[[Boomslang-ATC26]]）；无界并发代码的有界模型检测同样受限于线程与步数爆炸（[[brg-pk-ATC26]]）。
 4. **验证反馈与自动化生成工作流脱节**：当修补者或生成者从人类专家转向高频搜索或 LLM Agent 时，验证器不仅需要“拦截错误”，还必须提供低 token 成本、可定位根因的诊断信息；否则冗长的编译器报错（如数千 token 的 CUDA 嵌套模板错误）会挤占上下文窗口并导致自主调优崩溃（[[Shi-AIKernelDSL-ATC26]]），而缺乏精准定位的布尔拒绝对大规模网络排障同样杯水车薪（[[Astragalus-ATC26]]）。
 5. **证明单位已经从「定理」变成「行」与「人时」**：ATC 2026 的讨论单位是「一个等价性定理」（[[UniMM-ATC26]] 的 `ModelTable` 与 Cat 等价）、「一把锁」（[[brg-pk-ATC26]] 的 3 状态 `mutex`）或「一个检查器」（[[Boomslang-ATC26]] 的 <370 LOC）；OSDI 2026 则把这些换算成可比的工程量：seL4 的 **20 人年 / 100K 行证明**对 **10K 行 C 实现**（[[He-NeuroSymbolic-Verification-OSDI26]] §1）、约 **400 行**已验证 checker（[[TimelockDrive-OSDI26]]）、每 client **10 分钟**的 BMC（[[jwmalloc-OSDI26]]）、每定理 **139.1 分钟**的搜索（含长尾）。这个单位切换是本届最实质的变化：它使「验证值不值」第一次可以被讨论。
@@ -34,12 +34,12 @@ OSDI 2026 的五项工作（[[Spain-OSDI26]]、[[He-NeuroSymbolic-Verification-O
 
 | 论文 | 验证对象与关键问题 | 核心形式化 / 检查机制 | 底层工具 / 引擎 | 保证强度与关键量化效果 |
 |---|---|---|---|---|
-| [[UniMM-ATC26]] | 跨 ISA 全局内存序 `ppo` 描述、对比与合规测试 | 统一二维 `ModelTable` 抽象 + Cat 自动转换等价性证明 + litmus 自动抽取 | [[Rocq-Prover]]、`herd7` / `diy7` / `litmus7` | 证明 x86 与 RISC-V 的 ModelTable 集与官方 Cat 模型 `ppo` **完全等价**；QEMU DBT 删减约 13% 冗余栅栏，RISC-V 生成约 3,000 条测试 |
-| [[BPF-Ext-ATC26]] | eBPF 原生硬件惯用法扩展（Kinsn）的安全性 | “验证用标准字节码 proof sequence”与“执行用原生码”解耦 + 离线语义等价证明 | [[Lean4\|Lean 4]]（9,047 行，含 `LNSym`）、内核 [[eBPF-Verifier]] | 仅 **929 行**内核补丁维持极简 [[TCB]]；微基准提速 1.242× / 1.222×，Cilium 吞吐最高 +11.9% |
-| [[brg-pk-ATC26]] | OpenBSD 单字 `mutex(9)` 内核锁互斥与无竞争/死锁 | 顺序一致性机械化证明 + 依赖图屏障分析 + RC11 下 C 代码有界模型检测 | [[Isabelle-HOL]]（rely-guarantee）、[[GenMC]]（LLVM IR） | 任意线程数互斥证明 + 2–3 线程 RC11 无竞争/无死锁验证；Apple M1 构建 Rust 从超 24 小时降至 **40 分钟内**；暴露 2 个内核历史缺陷 |
+| [[UniMM-ATC26]] | 跨 ISA 全局内存序 `ppo` 描述、对比与合规测试 | 统一二维 `ModelTable` 抽象 + Cat 自动转换等价性证明 + litmus 自动抽取 | Rocq-Prover、`herd7` / `diy7` / `litmus7` | 证明 x86 与 RISC-V 的 ModelTable 集与官方 Cat 模型 `ppo` **完全等价**；QEMU DBT 删减约 13% 冗余栅栏，RISC-V 生成约 3,000 条测试 |
+| [[BPF-Ext-ATC26]] | eBPF 原生硬件惯用法扩展（Kinsn）的安全性 | “验证用标准字节码 proof sequence”与“执行用原生码”解耦 + 离线语义等价证明 | Lean 4（9,047 行，含 `LNSym`）、内核 eBPF-Verifier | 仅 **929 行**内核补丁维持极简 TCB；微基准提速 1.242× / 1.222×，Cilium 吞吐最高 +11.9% |
+| [[brg-pk-ATC26]] | OpenBSD 单字 `mutex(9)` 内核锁互斥与无竞争/死锁 | 顺序一致性机械化证明 + 依赖图屏障分析 + RC11 下 C 代码有界模型检测 | Isabelle-HOL（rely-guarantee）、GenMC（LLVM IR） | 任意线程数互斥证明 + 2–3 线程 RC11 无竞争/无死锁验证；Apple M1 构建 Rust 从超 24 小时降至 **40 分钟内**；暴露 2 个内核历史缺陷 |
 | [[Boomslang-ATC26]] | 数据库黑盒/灰盒事务执行轨迹的隔离级别判定 | 叠加态（`Superposition`）IR + 拓扑优先级 + 可达性剪枝 + 子图 `unsat search` | MonoSAT（原生图原语，兼容 Z3） | 50K 事务 SI 较 PolySI 加速 **2×**；< 370 LOC 实现 8 类检查器；26s 内检出 18 条真实违规并发现 TiDB 新 Bug |
 | [[Shi-AIKernelDSL-ATC26]] | LLM 自主调优生成的高性能 Hopper GPU 内核 | 符号仿射形状推导（`valno`）+ 353 条静态检查 + `ptxas` 占用率剪枝 + XML 诊断 | 领域编译器前端（< 10 ms 静态分析与降级） | 编译期淘汰 **79%–85%** 非法配置，诊断 < **100 tokens**，动态形状 `pass@1` 达 **82.1%**，平均超越厂商库 1.23× |
-| [[Astragalus-ATC26]] | 生产网络 BGP 控制面错误配置自动修复 | 放弃全语义 SMT，转向 AST 语法嫁接 + SBFL 定位 + 逐前缀转发图仿真比对 | 控制面仿真器 + SBFL（Ochiai） | 较 SMT 工具 [[AED]]/[[CEL]] 提速 **4–5 个数量级**（$k=4$ 仅 0.024s）；万台级生产网 6 分钟内解决 7 起故障 |
+| [[Astragalus-ATC26]] | 生产网络 BGP 控制面错误配置自动修复 | 放弃全语义 SMT，转向 AST 语法嫁接 + SBFL 定位 + 逐前缀转发图仿真比对 | 控制面仿真器 + SBFL（Ochiai） | 较 SMT 工具 AED/CEL 提速 **4–5 个数量级**（$k=4$ 仅 0.024s）；万台级生产网 6 分钟内解决 7 起故障 |
 
 OSDI 2026 的五项工作把「验证成本 vs. TCB 规模」这条轴直接标了出来——每一行被信任的代码对应的证明成本，相差三个数量级：
 
@@ -55,15 +55,15 @@ OSDI 2026 的五项工作把「验证成本 vs. TCB 规模」这条轴直接标�
 
 当验证目标位于指令集架构或操作系统内核特权边界时，必须追求**全路径、无参数规模限制的数学确定性**，两篇工作均通过巧妙的**等价性桥梁**避免了在复杂原始对象上硬啃验证：
 
-- **统一表格中间层与公理等价证明（[[UniMM-ATC26]]）**：针对 `Herd/Cat` 规则难懂且跨 ISA 不可比的问题，UniMM 剥离现代 ISA 普遍满足的 Coherence 与 Atomicity，聚焦全局序 `ppo` 构建事件集驱动的 $n \times 2n$ 二维 `ModelTable`（区分同地址 `sa` 与不同地址 `da`，并将 fence 与依赖建模为附加关系表）。在利用 `diy7`/`herd7` 基于安全边渐进扩展自动抽取出完整表格后，作者在 **[[Rocq-Prover]]** 中严格证明了由 x86 与 RISC-V 的 ModelTable 集翻译回 Cat 语言的规则集与官方 Cat 模型的 `ppo` 语义**完全等价**（§5.2.4、§5.3.2），从而将跨模型鸿沟弥合（[[QEMU]] 二进制翻译中减少约 29% 重型栅栏）与芯片合规诊断建立在严谨数学基础之上。
-- **验证表示与执行表示解耦（[[BPF-Ext-ATC26]]）**：为了在不膨胀内核 [[TCB]] 的前提下让 eBPF 用上 `ROL`、`CMP+CMOV`、`BEXTR`、`MOVBE` 等原生指令，BPF-Ext 为每个扩展操作配对一段标准 eBPF **证明序列（proof sequence）** 与各架构原生机器码。仅 **929 行**的内核补丁在验证期检查证明序列满足单入口单出口（SESE）约束后将其喂给现有 [[eBPF-Verifier]]，通过后再在 JIT 阶段替换为原生发射。原生代码与证明序列的等价性完全卸载到离线阶段——作者借助 Codex / GPT-6.1-Sol 耗时约 2 人日构建了 **9,047 行 [[Lean4|Lean 4]] 证明**，在统一寄存器与内存语义下（ARM64 复用 AWS `LNSym`）通过硬件无关数学规约证明两者语义等价，规约本身无需纳入 TCB。
+- **统一表格中间层与公理等价证明（[[UniMM-ATC26]]）**：针对 `Herd/Cat` 规则难懂且跨 ISA 不可比的问题，UniMM 剥离现代 ISA 普遍满足的 Coherence 与 Atomicity，聚焦全局序 `ppo` 构建事件集驱动的 $n \times 2n$ 二维 `ModelTable`（区分同地址 `sa` 与不同地址 `da`，并将 fence 与依赖建模为附加关系表）。在利用 `diy7`/`herd7` 基于安全边渐进扩展自动抽取出完整表格后，作者在 **Rocq-Prover** 中严格证明了由 x86 与 RISC-V 的 ModelTable 集翻译回 Cat 语言的规则集与官方 Cat 模型的 `ppo` 语义**完全等价**（§5.2.4、§5.3.2），从而将跨模型鸿沟弥合（[[QEMU]] 二进制翻译中减少约 29% 重型栅栏）与芯片合规诊断建立在严谨数学基础之上。
+- **验证表示与执行表示解耦（[[BPF-Ext-ATC26]]）**：为了在不膨胀内核 TCB 的前提下让 eBPF 用上 `ROL`、`CMP+CMOV`、`BEXTR`、`MOVBE` 等原生指令，BPF-Ext 为每个扩展操作配对一段标准 eBPF **证明序列（proof sequence）** 与各架构原生机器码。仅 **929 行**的内核补丁在验证期检查证明序列满足单入口单出口（SESE）约束后将其喂给现有 eBPF-Verifier，通过后再在 JIT 阶段替换为原生发射。原生代码与证明序列的等价性完全卸载到离线阶段——作者借助 Codex / GPT-6.1-Sol 耗时约 2 人日构建了 **9,047 行 Lean 4 证明**，在统一寄存器与内存语义下（ARM64 复用 AWS `LNSym`）通过硬件无关数学规约证明两者语义等价，规约本身无需纳入 TCB。
 
 ### 2. 定理证明与有界模型检测的分层解耦验证（[[brg-pk-ATC26]]）
 
 面向高并发、不可睡眠且受单字 ABI 限制的 OpenBSD `mutex(9)` 内核锁，`brg-pk`（精简为 3 状态的停放队列 + 插队 `barging` 机制）直接将验证拆分为**各司其职的三层结构**，避免单一工具顾此失彼：
-- **无界安全性层（[[Isabelle-HOL]]）**：在顺序一致性假设下基于 rely-guarantee 方法机械化证明任意线程数、任意加解锁次数下的核心互斥不变量（环境步骤可修改争用位但绝不可夺走 `mtx.owner == pid` 所有权，§3.4）。
+- **无界安全性层（Isabelle-HOL）**：在顺序一致性假设下基于 rely-guarantee 方法机械化证明任意线程数、任意加解锁次数下的核心互斥不变量（环境步骤可修改争用位但绝不可夺走 `mtx.owner == pid` 所有权，§3.4）。
 - **模型无关弱内存序屏障层（依赖图分析）**：通过访存事件间的 `data`、`ctrl` 与算法 `logic` 边剖析（§6），定位出慢路径写等待标志后广播争用位（`a13`）与解锁清空锁字后唤醒首等待者（`r4`）这两处必须显式放置内部内存屏障的位置。
-- **实现级有界模型检测层（[[GenMC]]）**：利用 Clang 将 OpenBSD 的 GCC `__sync_val` 回退 C 代码编译为 LLVM IR 接入 GenMC，在 **RC11** 弱内存模型下验证无数据竞争、relaxed 读写跨临界区可见性及 `check liveness` 无死锁（覆盖 3 线程各 1 个临界区与 2 线程各 3 个临界区，§4.4）。这一“形式化开发良性循环”在合入 OpenBSD 主线时直接揭露并推动修复了 PowerPC64 屏障误用（`isync` 代替 `sync`）与 Alpha 中断重入死锁。
+- **实现级有界模型检测层（GenMC）**：利用 Clang 将 OpenBSD 的 GCC `__sync_val` 回退 C 代码编译为 LLVM IR 接入 GenMC，在 **RC11** 弱内存模型下验证无数据竞争、relaxed 读写跨临界区可见性及 `check liveness` 无死锁（覆盖 3 线程各 1 个临界区与 2 线程各 3 个临界区，§4.4）。这一“形式化开发良性循环”在合入 OpenBSD 主线时直接揭露并推动修复了 PowerPC64 屏障误用（`isync` 代替 `sync`）与 Alpha 中断重入死锁。
 
 ### 3. 基于共享 IR 的模块化 SMT 求解与加速（[[Boomslang-ATC26]]）
 
@@ -82,9 +82,9 @@ OSDI 2026 的五项工作把「验证成本 vs. TCB 规模」这条轴直接标�
 
 ### 5. 以快速仿真与频谱定位替代 SMT 求解（[[Astragalus-ATC26]]）
 
-[[Astragalus-ATC26]] 从反面划定了 SMT 求解的实用边界：传统语义驱动网络自动修复（[[AED]]、[[CEL]]）把 BGP 路由策略与厂商行为编码为 Z3 约束，不仅在 $k \ge 6$ 的 fat-tree 上全部触及 10,000 秒超时，还会为了满足可达性公式而生成“添加静态路由”等脱离根因的权宜补丁（AED 根因命中率 0%）。
+[[Astragalus-ATC26]] 从反面划定了 SMT 求解的实用边界：传统语义驱动网络自动修复（AED、CEL）把 BGP 路由策略与厂商行为编码为 Z3 约束，不仅在 $k \ge 6$ 的 fat-tree 上全部触及 10,000 秒超时，还会为了满足可达性公式而生成“添加静态路由”等脱离根因的权宜补丁（AED 根因命中率 0%）。
 
-作者利用网络领域“控制面仿真可在数秒内计算千节点级数据面”与“同角色设备共享相似配置（Plastic Surgery Hypothesis）”两项结构特性，转向语法驱动的 **Generate-and-Validate** 闭环：以全网前缀为测试用例、以**逐前缀转发图**为意图规约，通过 **[[Spectrum-Based-Fault-Localization]]（SBFL，默认 Ochiai）** 对统一 AST 配置单元排序，再从同角色设备嫁接节点生成 `Remove`/`Insert`/`Modify` 补丁并由控制面仿真器做 DFS 增量验证。这一范式选择在真实万台级网络中换来了 **4–5 个数量级**的速度跨越，代价则是放弃了数学意义上的完备性与无假阳性保障。
+作者利用网络领域“控制面仿真可在数秒内计算千节点级数据面”与“同角色设备共享相似配置（Plastic Surgery Hypothesis）”两项结构特性，转向语法驱动的 **Generate-and-Validate** 闭环：以全网前缀为测试用例、以**逐前缀转发图**为意图规约，通过 **Spectrum-Based-Fault-Localization（SBFL，默认 Ochiai）** 对统一 AST 配置单元排序，再从同角色设备嫁接节点生成 `Remove`/`Insert`/`Modify` 补丁并由控制面仿真器做 DFS 增量验证。这一范式选择在真实万台级网络中换来了 **4–5 个数量级**的速度跨越，代价则是放弃了数学意义上的完备性与无假阳性保障。
 
 ---
 
@@ -118,11 +118,11 @@ OSDI 2026 的五项工作把「验证成本 vs. TCB 规模」这条轴直接标�
 
 1. **完备性数学保证 vs. 工业规模可扩展性**
    - 在谱系左侧，[[UniMM-ATC26]]（Rocq）与 [[BPF-Ext-ATC26]]（Lean 4）针对有限范围的语义核实现了无界输入下的数学等价性证明，[[brg-pk-ATC26]] 用 Isabelle/HOL 守住了任意线程数的互斥底线；但在面向大规模状态交互时，[[brg-pk-ATC26]] 的 GenMC 仍受状态空间爆炸限制只能覆盖 2–3 线程（§4.4），[[Boomslang-ATC26]] 在 50K 事务 TPC-C 负载下因显式物化传递性 `ww`/`rw` 边发生 OOM（§8.5）。
-   - 在谱系右侧，[[Astragalus-ATC26]] 为了支撑万台级生产网的秒级响应彻底放弃 Z3 SMT 合成，改用仿真验证，但当遇到**缺失路由源**（前缀未被通告导致 SBFL 无信号）或**全网唯一配置无同角色模板**时便会候选耗尽（占真实数据集失败的 2.47%），且同 [[AED]] 一样可能在复杂场景下产出“下游抑制震荡而非修改上游根因”的临时绕过补丁（案例 B，§6.2）。
+   - 在谱系右侧，[[Astragalus-ATC26]] 为了支撑万台级生产网的秒级响应彻底放弃 Z3 SMT 合成，改用仿真验证，但当遇到**缺失路由源**（前缀未被通告导致 SBFL 无信号）或**全网唯一配置无同角色模板**时便会候选耗尽（占真实数据集失败的 2.47%），且同 AED 一样可能在复杂场景下产出“下游抑制震荡而非修改上游根因”的临时绕过补丁（案例 B，§6.2）。
 2. **形式化模型与物理硬件/底层代码的语义鸿沟（Model-to-Code Gap）**
    即便形式化证明本身无懈可击，“模型与真实执行体是否一致”依然是脆弱环节：[[brg-pk-ATC26]] 的 Isabelle/HOL 证明基于顺序一致性伪代码，GenMC 检查基于 GCC `__sync_val` 回退实现而非各架构内联汇编与真实中断交织，导致移植仍需靠实机暴露 PowerPC64 `isync` 与 Alpha 锁重入 Bug；[[BPF-Ext-ATC26]] 的 Lean 4 证明止步于指令形式化模型，C 语言内核模块是否精确发射了建模指令仍需审计，且如 `Prefetch` 等微架构效应在等价模型中被视为无操作（§5.3、§6.1）；[[UniMM-ATC26]] 在物理芯片上的合规测试仍依赖 `litmus7` 采样（每项 1 亿次），受制于微架构重排窗口而非数学完备判定（§5.3.1）；[[Shi-AIKernelDSL-ATC26]] 前端通过 353 条规则后仍需信任 `Codegen → nvcc → ptxas` 降级链。
 3. **领域紧致性 vs. 跨平台/跨语义通用性**
-   [[Shi-AIKernelDSL-ATC26]] 将 353 条检查规则深度绑定 NVIDIA Hopper（SM90A）TMA/`mbarrier`/WGMMA 与 228 KB 共享内存限制，换来 79%–85% 剪枝率与超越 cuBLAS/cuSPARSELt 的峰值性能，但迁移至 Blackwell 或非 NVIDIA 加速器时规则体系需重写；反之，[[Boomslang-ATC26]] 通过通用 `Superposition` IR 令 8 种隔离检查器各只需不到 370 LOC，但在不含任何歧义的 CobraBench TPC-C 或超长版本链场景下，其通用记账与传递性边开销明显逊于专用编码（[[Cobra]] 与 [[Viper]]，§8.5）。
+   [[Shi-AIKernelDSL-ATC26]] 将 353 条检查规则深度绑定 NVIDIA Hopper（SM90A）TMA/`mbarrier`/WGMMA 与 228 KB 共享内存限制，换来 79%–85% 剪枝率与超越 cuBLAS/cuSPARSELt 的峰值性能，但迁移至 Blackwell 或非 NVIDIA 加速器时规则体系需重写；反之，[[Boomslang-ATC26]] 通过通用 `Superposition` IR 令 8 种隔离检查器各只需不到 370 LOC，但在不含任何歧义的 CobraBench TPC-C 或超长版本链场景下，其通用记账与传递性边开销明显逊于专用编码（Cobra 与 Viper，§8.5）。
 4. **「验证成本」与「TCB 规模」不是线性关系：成本主要花在规约侧**
    把本页两张表并排看，可以发现三个区段：**百行级 TCB 且不变量简单**（[[TimelockDrive-OSDI26]] 的 400 行状态机、[[brg-pk-ATC26]] 的 3 状态锁）能在无界性上做完整证明；**万行级 TCB**（[[BPF-Ext-ATC26]] 的 929 行内核补丁 + 9,047 行 Lean、seL4 的 100K 行证明）必须靠解耦与自动化才能完成（[[He-NeuroSymbolic-Verification-OSDI26]]）；**任意规模但只要求有界保证**（[[jwmalloc-OSDI26]] 的 10 分钟 BMC、[[Astragalus-ATC26]] 的仿真验证）则把成本压到商用可接受，代价是放弃完备性。真正的非线性来自**规约本身**：Spain 的使用者要自己定 $\delta/\epsilon_{wg}/\mu$ 并证明 translation fidelity，He 类工作的瓶颈是**前提接地**（失败中 61.1% 为缺失前提）——两者都不能靠算力或更好的求解器解决。
 5. **近似语义与执行完整性/知识无关性的交换（[[Spain-OSDI26]] vs. ATC 2026 的三个极点）**
@@ -149,9 +149,9 @@ OSDI 2026 的五项工作把「验证成本 vs. TCB 规模」这条轴直接标�
 ## 相关页面
 
 - **关联论文**：
-  - [[UniMM-ATC26]] — 基于 `ModelTable` 与 [[Rocq-Prover]] 实现跨 ISA 内存模型自动化提取、等价证明与合规测试
-  - [[BPF-Ext-ATC26]] — 将验证用 eBPF 证明序列与原生指令解耦，以极简内核补丁 + [[Lean4|Lean 4]] 离线等价证明加速 eBPF
-  - [[brg-pk-ATC26]] — 融合 [[Isabelle-HOL]] 定理证明、屏障分析与 [[GenMC]] RC11 有界检测的 OpenBSD 高吞吐内核锁
+  - [[UniMM-ATC26]] — 基于 `ModelTable` 与 Rocq-Prover 实现跨 ISA 内存模型自动化提取、等价证明与合规测试
+  - [[BPF-Ext-ATC26]] — 将验证用 eBPF 证明序列与原生指令解耦，以极简内核补丁 + Lean 4 离线等价证明加速 eBPF
+  - [[brg-pk-ATC26]] — 融合 Isabelle-HOL 定理证明、屏障分析与 GenMC RC11 有界检测的 OpenBSD 高吞吐内核锁
   - [[Boomslang-ATC26]] — 基于 `Superposition` IR、MonoSAT/Z3 与子图 `unsat search` 的模块化数据库事务隔离检查器
   - [[Shi-AIKernelDSL-ATC26]] — 结合符号形状推导、353 条静态检查与百 token 内 XML 修复指令的 AI 原生 GPU 内核 DSL
   - [[Astragalus-ATC26]] — 针对生产网规模突破 SMT 瓶颈的语法驱动 AST 嫁接 + SBFL + 控制面仿真修复系统
@@ -161,6 +161,6 @@ OSDI 2026 的五项工作把「验证成本 vs. TCB 规模」这条轴直接标�
   - [[TimelockDrive-OSDI26]] — 把版本系统整体移出 TCB、只留约 **400 行** Dafny 验证的 checker
   - [[Jaber-StatefulModels-OSDI26]] — 可执行参考模型 + 谓词抽象 + all-SAT 场景枚举的 API 行为不变性检查
 - **相关概念与工具生态**：
-  - [[Weak-Memory-Model]] / [[Memory-Consistency-Model]] / [[eBPF-Verifier]] / [[TCB]]
-  - [[Transaction-Isolation-Checking]] / [[Automatic-Configuration-Repair]] / [[Network-Verification]]
-  - [[Lean4]] / [[Rocq-Prover]] / [[Isabelle-HOL]] / [[GenMC]]
+  - Weak-Memory-Model / Memory-Consistency-Model / eBPF-Verifier / TCB
+  - Transaction-Isolation-Checking / Automatic-Configuration-Repair / Network-Verification
+  - Lean4 / Rocq-Prover / Isabelle-HOL / GenMC

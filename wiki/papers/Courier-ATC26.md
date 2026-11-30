@@ -18,7 +18,7 @@ updated: 2026-11-29
 
 为隔离不可信多租户负载（如 UDF 与 Serverless 函数），云平台广泛采用将容器封装进轻量级虚拟机（microVM）的**安全容器**（如 Kata Containers、RunD，§2.1）。尽管裸金属服务器可借助硬件虚拟化直接运行安全容器，但公有云裸金属交付慢且弹性不足：阿里云实测表明，启动大型裸金属实例（`ecs.ebmg9i.48xlarge`，192 vCPU、768 GiB 内存）需 232.4 s，而同规格云虚拟机（`ecs.g9i.48xlarge`）仅需 22.4 s（快 10.4 倍以上），更小规格 VM 仅需 19 s，且裸金属在部分地域易出现库存短缺（§1，§2.2）。因此，云平台普遍将安全容器部署于按需云 VM 内部，形成“宿主机 $L_0$ — 云 VM $L_1$ — 嵌套 microVM $L_2$”的三层虚拟化栈（图 1）。
 
-针对 CPU 与内存的嵌套虚拟化，现有客体虚拟机监控器（如 [[PVM]]）已在 $L_1$ 内通过软件 switcher 与影子页表（SPT，直接将 $GVA_{L_2}$ 映射为 $GPA_{L_1}$）绕过了 $L_0$ 嵌套支持缺失的限制（§2.2，图 2）。然而，**嵌套网络 I/O 成为核心性能瓶颈**（§3，图 3）：
+针对 CPU 与内存的嵌套虚拟化，现有客体虚拟机监控器（如 PVM）已在 $L_1$ 内通过软件 switcher 与影子页表（SPT，直接将 $GVA_{L_2}$ 映射为 $GPA_{L_1}$）绕过了 $L_0$ 嵌套支持缺失的限制（§2.2，图 2）。然而，**嵌套网络 I/O 成为核心性能瓶颈**（§3，图 3）：
 - **半虚拟化网络（PV）开销高昂**：`virtio-net` 与 `vhost-net` 需跨越 $L_2$ 与 $L_1$ 的前后端分离栈，导致频繁的跨层特权切换（VM exit）与多次内存拷贝。在 PVM 上运行 Kata Containers 的测试中，相比直接在 $L_1$ 运行的原生 `RunC` 容器，`virtio-net` 吞吐最高下降 91.7%，`vhost-net` 最高下降 61.4%（§3，图 3）。
 - **传统设备直通在嵌套场景不可用**：单层直通依赖 VFIO 与硬件 IOMMU 限制 DMA 边界，但 $L_2$ 驱动注册的 DMA 缓冲区使用嵌套物理地址 $GPA_{L_2}$，而唯一有权配置硬件 IOMMU 的 $L_0$ 宿主机仅掌握 $GPA_{L_1} \to \text{HPA}$ 映射，无法识别 $GPA_{L_2}$（§1，§3.1）。支持两阶段转换的硬件 IOMMU（如 ARM SMMU）在主流 x86 公有云服务器上普遍缺位；而软件方案（`vIOMMU`、`coIOMMU`、`DVH`、`HyperTurtle`、Xen `PV-IOMMU` 等）均需改造 $L_0$ 宿主机、增加 IOTLB 协同与攻击面，并与内存超售等云特性冲突，难以在公有云落地（§1，§3.1）。
 
@@ -60,11 +60,11 @@ Courier 全部部署在可信的云 VM（$L_1$）及受控的 $L_2$ 客体前端
 ## 隐含假设与批判性分析
 
 - **硬件 PCI/ENI 接口配额限制**：直接设备访问意味着每个启用 Courier 的安全容器需占用宿主机暴露给 $L_1$ VM 的独立虚拟网络接口（如 ENI，§6）。当单台大规格云 VM 混部数百个低流量密集型安全容器时，PCI 设备数量将成为硬约束，因此实践中必须依赖“NIC 感知的混合放置”（仅网络密集型容器走 Courier，其余回退至 PV 网络），架构复杂度有所增加。
-- **对 Virtio Split Virtqueue 与客体环境的耦合**：核心机制高度依赖 virtio 1.0 split virtqueue 的显式描述符链及三段连续内存假设（§2.3，§4.3），若面向 virtio 1.1 packed virtqueue 或非 virtio 硬件网卡（如直接透传的专有 RDMA/SR-IOV 网卡驱动）需要重新设计影子协议。同时方案仍需向 $L_2$ 内核合入轻量补丁（约 297 行，§5）并深度集成于 [[PVM]] 客体虚拟机监控器，无法对完全未改造的通用客户机镜像做到“零改动即插即用”。
+- **对 Virtio Split Virtqueue 与客体环境的耦合**：核心机制高度依赖 virtio 1.0 split virtqueue 的显式描述符链及三段连续内存假设（§2.3，§4.3），若面向 virtio 1.1 packed virtqueue 或非 virtio 硬件网卡（如直接透传的专有 RDMA/SR-IOV 网卡驱动）需要重新设计影子协议。同时方案仍需向 $L_2$ 内核合入轻量补丁（约 297 行，§5）并深度集成于 PVM 客体虚拟机监控器，无法对完全未改造的通用客户机镜像做到“零改动即插即用”。
 - **软件 IOTLB 刷新下的内存回收惩罚**：当触发 `pvdma_unmap` 且发现设备队列尚存引用待回收页的在途描述符时，由于硬件缺乏对嵌套域的异步 IOTLB 失效能力，Courier 只能选择直接终止 $L_2$ 容器并冻结队列直到设备复位（§4.4）。在高频内存超售回收场景下，这种粗粒度的安全保底策略可能比硬件 IOMMU 更易引发业务容器被动重启。
 
 ## 关联脉络
 
-- **Nested Virtualization 与客体虚拟机监控器基座**：Courier 直接建立在 [[PVM]]（SOSP 2023）的软件嵌套虚拟化与影子页表之上，解决了 PVM 仅解决 CPU/内存嵌套而遗留的网络 I/O 短板；与依赖 $L_0$ 改造的 [[vIOMMU-ATC11|vIOMMU]]、coIOMMU、DVH（ASPLOS 2020）以及 [[HyperTurtle-ATC25|HyperTurtle]] 形成鲜明对比，属于纯客体内（in-guest）演进路线。
-- **安全容器 I/O 优化脉络**：承接了 [[RunD-ATC22|RunD]]、FastIOV（EuroSys 2025）与 SKernel（EuroSys 2026）对微虚机安全容器启动密度与 I/O 路径的探索（§2.1，§7），将裸金属上的设备直通性能引入了弹性云 VM 嵌套部署形态，并可自然延伸至 `virtio-blk` 与 `virtio-nvme` 存储直通（§6）。
-- **核心概念与实体**：[[Nested-Virtualization]]、[[Shadow-IOMMU]]、[[Device-Passthrough]]、[[Virtio]]、[[Serverless-Isolation]]、[[Kata-Containers]]、[[PVM]]。
+- **Nested Virtualization 与客体虚拟机监控器基座**：Courier 直接建立在 PVM（SOSP 2023）的软件嵌套虚拟化与影子页表之上，解决了 PVM 仅解决 CPU/内存嵌套而遗留的网络 I/O 短板；与依赖 $L_0$ 改造的 vIOMMU、coIOMMU、DVH（ASPLOS 2020）以及 HyperTurtle 形成鲜明对比，属于纯客体内（in-guest）演进路线。
+- **安全容器 I/O 优化脉络**：承接了 RunD、FastIOV（EuroSys 2025）与 SKernel（EuroSys 2026）对微虚机安全容器启动密度与 I/O 路径的探索（§2.1，§7），将裸金属上的设备直通性能引入了弹性云 VM 嵌套部署形态，并可自然延伸至 `virtio-blk` 与 `virtio-nvme` 存储直通（§6）。
+- **核心概念与实体**：Nested-Virtualization、Shadow-IOMMU、Device-Passthrough、Virtio、Serverless-Isolation、[[Kata-Containers]]、PVM。

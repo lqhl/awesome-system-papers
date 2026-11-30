@@ -77,5 +77,5 @@ RS-Infer 由跨越 EL2 与 EL3 的轻量级监控器 **RS-Monitor** 和运行在
 
 ## 关联脉络
 
-- **与同期 TrustZone / pVM 机密推理方案对比**：相较纯 TrustZone 方案（如 `TZ-LLM` 通过流水线掩盖 CMA 合并延迟，或 `SmartZone`、`Confidential DL`），RS-Infer 通过页粒度 [[TEE-Resource-Isolation]] 彻底消除了连续内存迁移合并开销并引入跨世界协同内存调度；相较基于 Android pVM / Linux pKVM 的 `ASGARD`（§8.2, §9），RS-Infer 无需在 Guest VM 内维护完整内核与软件栈，复用 TrustZone 现有生态且空闲期可关闭 Stage-2 虚拟化开销。
-- **与异构加速器 TEE 脉络衔接**：在面向 GPU/NPU 的可信执行环境研究（如 `StrongBox`、`XpuTEE`、`Graviton`、`SAGE`）中，底层机制多聚焦单个加速器本身的隔离；RS-Infer 则从系统级视角整合了内存管理、[[KV-Cache]] 持久化、[[On-Device-LLM-Serving]] 流水线与 [[ARM-TrustZone]] / EL2 `S2PT` 资源复用，面向 [[Confidential-AI-Inference]] 解决了端侧多模型 Agent 工作流下的全栈瓶颈。
+- **与同期 TrustZone / pVM 机密推理方案对比**：相较纯 TrustZone 方案（如 `TZ-LLM` 通过流水线掩盖 CMA 合并延迟，或 `SmartZone`、`Confidential DL`），RS-Infer 通过页粒度 TEE-Resource-Isolation 彻底消除了连续内存迁移合并开销并引入跨世界协同内存调度；相较基于 Android pVM / Linux pKVM 的 `ASGARD`（§8.2, §9），RS-Infer 无需在 Guest VM 内维护完整内核与软件栈，复用 TrustZone 现有生态且空闲期可关闭 Stage-2 虚拟化开销。
+- **与异构加速器 TEE 脉络衔接**：在面向 GPU/NPU 的可信执行环境研究（如 `StrongBox`、`XpuTEE`、`Graviton`、`SAGE`）中，底层机制多聚焦单个加速器本身的隔离；RS-Infer 则从系统级视角整合了内存管理、[[KV-Cache]] 持久化、On-Device-LLM-Serving 流水线与 ARM-TrustZone / EL2 `S2PT` 资源复用，面向 Confidential-AI-Inference 解决了端侧多模型 Agent 工作流下的全栈瓶颈。

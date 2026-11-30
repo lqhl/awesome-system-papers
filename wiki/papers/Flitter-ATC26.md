@@ -74,6 +74,6 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **软件模拟侧信道与隐蔽信道谱系**：直接承接并突破了 [[Hertzbleed-Security22]]、[[Platypus-SP21]]、[[IChannels-ISCA21]]、[[IPMD-Security21]] 与 [[TurboCC-arXiv20]] 的触发前提，将此前被极力抑制的频率抖动噪声转化为独立信息载体。
-- **电压与供电网络（PDN）安全机制**：物理机制与 [[Plundervolt-SP20]] 共享片上电压调控与 `MSR 0x150` 扰动特性，但 Flitter 从破坏数据完整性的故障注入转向非破坏性的跨核时序方差泄露，并呼应了 [[VoltageSmoothing-MICRO10]] 等 PDN 电压噪声治理研究。
-- **跨隔离边界与防御演化**：在工程威胁上与 [[ThermalScope-DAC24]]、[[DVFSspy-ASPDAC22]] 共同指向现代多核共享电源域对虚拟机（KVM）与机密计算（[[Intel-SGX]]、[[AMD-SEV]]）的隔离穿透风险；其防御讨论亦关联到计时器加噪（[[FuzzyTime]] / 浏览器时序防护）与硬件电源/时钟域隔离设计。
+- **软件模拟侧信道与隐蔽信道谱系**：直接承接并突破了 Hertzbleed-Security22、Platypus-SP21、IChannels-ISCA21、IPMD-Security21 与 TurboCC-arXiv20 的触发前提，将此前被极力抑制的频率抖动噪声转化为独立信息载体。
+- **电压与供电网络（PDN）安全机制**：物理机制与 Plundervolt-SP20 共享片上电压调控与 `MSR 0x150` 扰动特性，但 Flitter 从破坏数据完整性的故障注入转向非破坏性的跨核时序方差泄露，并呼应了 VoltageSmoothing-MICRO10 等 PDN 电压噪声治理研究。
+- **跨隔离边界与防御演化**：在工程威胁上与 ThermalScope-DAC24、DVFSspy-ASPDAC22 共同指向现代多核共享电源域对虚拟机（KVM）与机密计算（Intel-SGX、AMD-SEV）的隔离穿透风险；其防御讨论亦关联到计时器加噪（FuzzyTime / 浏览器时序防护）与硬件电源/时钟域隔离设计。

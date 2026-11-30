@@ -16,13 +16,13 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-机密计算（Confidential Computing）通过 Intel SGX/TDX、AMD SEV-SNP、ARM CCA 与 NVIDIA Confidential GPU 等硬件级 [[TEE]]，使第三方云上的敏感负载免受不可信 Hypervisor 与 OS 窥探。然而，现有将远程证明（[[Remote-Attestation]]）绑定至 TLS 的方案（如 `RA-TLS`、`RA+TLS`、`HTTPA/2`、`Oak`）均隐含「客户端直连单一受证服务器」的假设，无法直接适配现代云服务普遍采用的「**前端负载均衡器 + 弹性后端服务器池**」架构（§1, §2.2）：
+机密计算（Confidential Computing）通过 Intel SGX/TDX、AMD SEV-SNP、ARM CCA 与 NVIDIA Confidential GPU 等硬件级 [[Confidential-Computing|TEE]]，使第三方云上的敏感负载免受不可信 Hypervisor 与 OS 窥探。然而，现有将远程证明（Remote-Attestation）绑定至 TLS 的方案（如 `RA-TLS`、`RA+TLS`、`HTTPA/2`、`Oak`）均隐含「客户端直连单一受证服务器」的假设，无法直接适配现代云服务普遍采用的「**前端负载均衡器 + 弹性后端服务器池**」架构（§1, §2.2）：
 
 1. **逐连接证明开销高昂**：每次客户端建连都生成新的 TEE Quote 并经 Attestation Service（AS）校验，将 85–100 ms 甚至秒级的证明延迟直接打入客户端首包关键路径（§6.2）。
 2. **多后端身份与证书签发不可扩展**：在重定向模式下，若为动态扩缩的每个后端向公共 CA 申请独立 X.509 证书，将遭遇 CA 速率限制与约 7.0 s 的 ACME 签发延迟（表 1）；若改用私有 CA，则要求客户端带外安装受信任根证书；若共享前端长期私钥，则会破坏密钥机密性（§4.3）。
 3. **协议与生态兼容性差**：修改 TLS 握手扩展或在其上嵌套自定义应用层/加密信道（如 `HTTPA/2`、`OHTTP+KMS`、`Oak`）往往要求定制客户端，无法直接运行在未经修改的标准浏览器与现行 PKI 体系中（§1, §6.4）。
 
-**核心洞察**：将「面向客户端的单一服务身份与外部证明」同「后端服务器池的动态准入与身份投影」解耦（§4.1）。由一个代码极简、同样运行在 TEE 中的**前端**持有唯一的 CA 签发 X.509 证书（证书扩展中嵌入 AS 签名的证明 JWT），并在**后端注册时**对其执行一次性的远程证明；随后借助标准化的 **RFC 9345 [[Delegated-Credentials|Delegated Credentials (DC)]]** 将前端的受证 TLS 身份短期授权给后端池，从而在不修改 TLS 协议的前提下将耗时的 CA 签发与 TEE 证明彻底移出客户端建连关键路径，同时支持代理（Proxy）与重定向（Redirection）两种标准负载均衡模式。
+**核心洞察**：将「面向客户端的单一服务身份与外部证明」同「后端服务器池的动态准入与身份投影」解耦（§4.1）。由一个代码极简、同样运行在 TEE 中的**前端**持有唯一的 CA 签发 X.509 证书（证书扩展中嵌入 AS 签名的证明 JWT），并在**后端注册时**对其执行一次性的远程证明；随后借助标准化的 **RFC 9345 Delegated Credentials (DC)** 将前端的受证 TLS 身份短期授权给后端池，从而在不修改 TLS 协议的前提下将耗时的 CA 签发与 TEE 证明彻底移出客户端建连关键路径，同时支持代理（Proxy）与重定向（Redirection）两种标准负载均衡模式。
 
 ---
 
@@ -83,6 +83,6 @@ Janus 由运行在 TEE 中的前端（Frontend）、运行应用逻辑的 TEE �
 
 ## 关联脉络
 
-- **远程证明与 TLS 绑定**：本文针对 [[TEE]] 环境下的 [[Remote-Attestation]] 与 TLS 通道绑定问题，突破了 `RA-TLS`、`RA+TLS` 与 `HTTPA/2` 的单机假设，并将 IETF LAMPS 的 X.509 证明扩展草案与 [[Delegated-Credentials]]（RFC 9345）组合落地为多机负载均衡方案（§7）。
+- **远程证明与 TLS 绑定**：本文针对 [[Confidential-Computing|TEE]] 环境下的 Remote-Attestation 与 TLS 通道绑定问题，突破了 `RA-TLS`、`RA+TLS` 与 `HTTPA/2` 的单机假设，并将 IETF LAMPS 的 X.509 证明扩展草案与 Delegated-Credentials（RFC 9345）组合落地为多机负载均衡方案（§7）。
 - **云机密计算系统对比**：相比为每个后端签发自建私有根 CA 证书并缺乏明确负载均衡设计的 `Contrast`（Edgeless Systems），以及依赖 KMS 与自定义 HPKE/OHTTP 封装且终止于不可信前端的 `OHTTP+KMS`（Azure Confidential Inferencing）或自定义 Noise 通道的 `Oak`，Janus 首次在标准 PKI 与 TLS 1.3 框架下统一了弹性后端池与双模式负载均衡（§6.1, §7）。
 - **机密 AI 推理基础设施**：在 `NVIDIA H100` 机密 GPU 与 `vLLM` 构成的隐私大模型服务栈中（§6.4），Janus 为前后端协同的弹性推理集群提供了近乎零稳态开销的端到端安全建连底座。

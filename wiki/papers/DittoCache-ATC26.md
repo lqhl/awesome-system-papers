@@ -73,6 +73,6 @@ DittoCache 采用**双层异构 + GPU 中心控制**架构（§4.1、图 4），
 
 ## 关联脉络
 
-- **核心技术概念**：[[KV-Cache]]、[[Sparse-Attention]]、[[KV-Cache-Offloading]]、[[CUDA-Graph]]、[[LLM-Decoding]]
-- **核心关联系统/框架**：[[SGLang]]（DittoCache 直接构建其上并支持 continuous batching、TP 与 PP）、[[RetroInfer]]、[[FreeKV]]、[[InfiniGen]]、[[HATA]]、[[FlashInfer]]、[[FlashAttention]]
-- **技术脉络对比**：与 [[RetroInfer]]（CPU 侧块级 LRU 链表管理 + 分段 CUDA Graph）和 [[FreeKV]]（跨步相似度复用 + 块级摘要近似 + `cudaMemcpyAsync`）相比，DittoCache 首次通过“CPU token 级存储 + GPU head 级 QSAC 缓存”解耦粒度矛盾，并借助 [[GDRCopy]] 与 GPU 流内标志轮询打通了 offloading 下的整步 [[CUDA-Graph]] 执行；与同样利用相邻层查询预测的 [[InfiniGen]] 不同，DittoCache 仅对 QSAC 判定 miss 的头发起 token 级精准预取，避免了无缓存全量预取带来的 PCIe 带宽浪费。
+- **核心技术概念**：[[KV-Cache]]、[[Sparse-Attention]]、KV-Cache-Offloading、[[CUDA-Graph]]、LLM-Decoding
+- **核心关联系统/框架**：[[SGLang]]（DittoCache 直接构建其上并支持 continuous batching、TP 与 PP）、RetroInfer、FreeKV、InfiniGen、HATA、FlashInfer、[[FlashAttention]]
+- **技术脉络对比**：与 RetroInfer（CPU 侧块级 LRU 链表管理 + 分段 CUDA Graph）和 FreeKV（跨步相似度复用 + 块级摘要近似 + `cudaMemcpyAsync`）相比，DittoCache 首次通过“CPU token 级存储 + GPU head 级 QSAC 缓存”解耦粒度矛盾，并借助 GDRCopy 与 GPU 流内标志轮询打通了 offloading 下的整步 [[CUDA-Graph]] 执行；与同样利用相邻层查询预测的 InfiniGen 不同，DittoCache 仅对 QSAC 判定 miss 的头发起 token 级精准预取，避免了无缓存全量预取带来的 PCIe 带宽浪费。

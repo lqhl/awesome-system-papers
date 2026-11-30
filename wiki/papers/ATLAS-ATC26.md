@@ -91,6 +91,6 @@ Energy Monitor + Weather/Link Forecast ──▶ Adaptive Uplink Scheduler (Cons
 
 ## 关联脉络
 
-- **LEO 卫星网络与自适应回传**：在 [[LEO-Satellite-Networking]] 领域，现有研究多聚焦于星座动态测量、链路切换优化或连续视频流的码率/配置适应（如 `StarStream`、`SateRIoT`、`L2D2`、`MOSAIC`），假定终端供电充足；ATLAS 互补地解决了太阳能离网场景下高唤醒能耗终端（[[Starlink]]）的稀疏批量调度与能量预算问题。
-- **能量采集与容迟传感系统**：承袭 [[Energy-Harvesting-Systems]] 经典工作（如 `ZebraNet`、`Eon`、`Currentcy`、`Bartendr`、`SALINA`）对能量状态显式建模与延迟容忍的思想，ATLAS 进一步突破了以往仅按通用信息量或静态优先级调度的局限，在 [[ATLAS]] 中用基础模型量化「专家语义价值」并与能源约束通过 CMDP 联合求解。
-- **边缘视频分析与专家在环适应**：在 [[Edge-Video-Analytics]] 方向，早期滤除方案（如 `Reducto`、`InFi`、`Chameleon`、`AWStream`、零流式相机等）主要围绕固定类别置信度或通用计算精度权衡展开；ATLAS 则通过自然语言意图编译、不确定性驱动的哨兵审计与 [[Human-in-the-Loop-Adaptation]]，实现了无需边缘端侧权重微调的跨季节概念漂移适应。
+- **LEO 卫星网络与自适应回传**：在 LEO-Satellite-Networking 领域，现有研究多聚焦于星座动态测量、链路切换优化或连续视频流的码率/配置适应（如 `StarStream`、`SateRIoT`、`L2D2`、`MOSAIC`），假定终端供电充足；ATLAS 互补地解决了太阳能离网场景下高唤醒能耗终端（Starlink）的稀疏批量调度与能量预算问题。
+- **能量采集与容迟传感系统**：承袭 Energy-Harvesting-Systems 经典工作（如 `ZebraNet`、`Eon`、`Currentcy`、`Bartendr`、`SALINA`）对能量状态显式建模与延迟容忍的思想，ATLAS 进一步突破了以往仅按通用信息量或静态优先级调度的局限，在 ATLAS 中用基础模型量化「专家语义价值」并与能源约束通过 CMDP 联合求解。
+- **边缘视频分析与专家在环适应**：在 Edge-Video-Analytics 方向，早期滤除方案（如 `Reducto`、`InFi`、`Chameleon`、`AWStream`、零流式相机等）主要围绕固定类别置信度或通用计算精度权衡展开；ATLAS 则通过自然语言意图编译、不确定性驱动的哨兵审计与 Human-in-the-Loop-Adaptation，实现了无需边缘端侧权重微调的跨季节概念漂移适应。

@@ -21,9 +21,9 @@ OSDI 2026 把「图兼容性」从执行期优化提升为**系统接口的设�
 传统 CUDA Graph 要求捕获阶段确定全部核函数拓扑、张量形状、内存地址与控制流依赖。这一刚性前提在现代 LLM 服务中引发两类截然不同却同样致命的代价：
 
 1. **动态异步协作导致的「图破碎」与发射气泡（Launch Bubble）**
-   在基于稀疏注意力与主机内存卸载（[[KV-Cache-Offloading]]）的长上下文解码中，每步仅按动态 top-$k$ 索引筛选活跃上下文，并依据缓存命中与否决定是否跨 PCIe 拉取 KV 状态。这类数据相关的异步传输与条件分支直接打断了静态图依赖（[[DittoCache-ATC26]] §3.3）：
-   - **完全退化回 Eager**：如 [[FreeKV]] 因依赖动态条件判定与 `cudaMemcpyAsync` 发射而彻底无法使用 CUDA Graph，导致 CPU 侧核函数发射气泡占每步单层延迟的 **29.5%–64.6%**。
-   - **分段图串接残余气泡**：如 [[RetroInfer]] 虽可将不含动态调度的局部片段分别捕获为多个 CUDA Graph，但仍需由 CPU 在段间介入管理缓存链表与条件发射，导致每步仍残留 **9.9%–36.3%** 的发射气泡。
+   在基于稀疏注意力与主机内存卸载（KV-Cache-Offloading）的长上下文解码中，每步仅按动态 top-$k$ 索引筛选活跃上下文，并依据缓存命中与否决定是否跨 PCIe 拉取 KV 状态。这类数据相关的异步传输与条件分支直接打断了静态图依赖（[[DittoCache-ATC26]] §3.3）：
+   - **完全退化回 Eager**：如 FreeKV 因依赖动态条件判定与 `cudaMemcpyAsync` 发射而彻底无法使用 CUDA Graph，导致 CPU 侧核函数发射气泡占每步单层延迟的 **29.5%–64.6%**。
+   - **分段图串接残余气泡**：如 RetroInfer 虽可将不含动态调度的局部片段分别捕获为多个 CUDA Graph，但仍需由 CPU 在段间介入管理缓存链表与条件发射，导致每步仍残留 **9.9%–36.3%** 的发射气泡。
 
 2. **多批量形状特化引发的冷启动「预捕获膨胀」与长尾浪费**
    为适配在线服务中连续批处理（continuous batching）不断变化的活跃 batch size，[[vLLM]] 等引擎通常在冷启动阶段枚举并预捕获数十个批尺寸桶（例如捕获 **67 个** CUDA Graph，[[IgniteServe-ATC26]] §2.1）。随着权重加载与编译优化被逐步加速，CUDA Graph 捕获与串行校验已成为冷启动关键路径的重要组成部分：
@@ -116,5 +116,5 @@ ECHO 把 KV 管理变成**图内并行算子**：元数据全为 GPU 上的定�
 - [[IgniteServe-ATC26]] — 通过效用感知分层物化、后台异步流捕获与成本感知批填充/拆分加速含 CUDA Graph 的冷启动
 - [[ECHO-OSDI26]] — 用定长 GPU 元数据把逐层 KV evict/recall 变成图内并行算子
 - [[DirectKV-OSDI26]] / [[Prism-OSDI26]] / [[Sereno-OSDI26]] — 分别从零拷贝、弹性页映射与移动端分层子图重划图边界
-- [[KV-Cache-Offloading]] / [[KV-Cache]] / [[LLM-Decoding]] / [[Model-Parallelism]]
+- KV-Cache-Offloading / [[KV-Cache]] / LLM-Decoding / [[Model-Parallelism]]
 - [[vLLM]] / [[SGLang]] / [[ServerlessLLM]]

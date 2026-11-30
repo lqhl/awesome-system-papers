@@ -56,5 +56,5 @@ Fiddle 通过 `fiddle patch exe o5.o o10.o -o exe.patched` 替代常规链接命
 
 ## 关联脉络
 
-- 概念脉络：[[Cold-Patching]]、[[Hot-Patching]]、[[Binary-Rewriting]]、[[Dynamic-Linking]]
-- 相关系统与工具：[[mold]]、[[GNU-ld]]、[[patchelf]]、[[Ksplice]]、[[zpoline]]、[[DWARF]]、[[GCC]]、[[LLVM]]
+- 概念脉络：Cold-Patching、Hot-Patching、Binary-Rewriting、Dynamic-Linking
+- 相关系统与工具：mold、GNU-ld、patchelf、Ksplice、zpoline、DWARF、GCC、[[LLVM]]

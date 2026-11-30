@@ -85,5 +85,5 @@ NosRacer 围绕一套适配消息驱动控制面的 Happens-Before 模型构建�
 
 ## 关联脉络
 
-- **核心技术概念**：[[Concurrency-Bug-Detection]]、[[Happens-Before-Analysis]]、[[Message-Perturbation]]、[[Network-OS-Control-Plane]]。
-- **直接关联与对比系统**：本文在商用端侧 [[Network-OS]]（对照同属该领域的 Cisco IOS XR、Juniper JunOS、Huawei VRP、[[SONiC]] 等架构）中落地面向消息级异步竞争的动态检测，与同届聚焦多线程内存数据竞争编译器插桩优化的 [[Paznikov-TSanOpt-ATC26]] 形成方法论互补——后者在共享内存线程模型下借助 LLVM IR 静态分析与支配消除加速 [[ThreadSanitizer]]，而 NosRacer 则面向亿行级跨组件消息传递控制面，以“局部浓缩 + 发送侧有界延时扰动”绕开对共享消息中间件的侵入式改造，并与基于 RPC 驱动测试生成与静态引导的分布式并发检测（如 Themis）、日志挖掘触发（CloudRaid / DCatch）及分布式系统可控模型检验（SAMC、MODIST、[[SandTable]]）构成直接对话。
+- **核心技术概念**：[[Concurrency-Bug-Detection]]、Happens-Before-Analysis、Message-Perturbation、Network-OS-Control-Plane。
+- **直接关联与对比系统**：本文在商用端侧 Network-OS（对照同属该领域的 Cisco IOS XR、Juniper JunOS、Huawei VRP、SONiC 等架构）中落地面向消息级异步竞争的动态检测，与同届聚焦多线程内存数据竞争编译器插桩优化的 [[Paznikov-TSanOpt-ATC26]] 形成方法论互补——后者在共享内存线程模型下借助 LLVM IR 静态分析与支配消除加速 ThreadSanitizer，而 NosRacer 则面向亿行级跨组件消息传递控制面，以“局部浓缩 + 发送侧有界延时扰动”绕开对共享消息中间件的侵入式改造，并与基于 RPC 驱动测试生成与静态引导的分布式并发检测（如 Themis）、日志挖掘触发（CloudRaid / DCatch）及分布式系统可控模型检验（SAMC、MODIST、SandTable）构成直接对话。

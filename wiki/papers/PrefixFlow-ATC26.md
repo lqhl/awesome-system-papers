@@ -77,5 +77,5 @@ PrefixFlow 基于 TorchTitan 实现为非侵入式模块 `prefix_flow`（单入�
 ## 关联脉络
 
 - **与训练期前缀复用系统的关系**：相比将前缀-后缀耦合在单一打包计算图中的 `Prefix Grouper`、`DPO Prefix Sharing`，耦合在单个 FlashAttention 算子内的 `DualKV`（同样发现了 $K/V$-$gK/gV$ 边界但未解决阶段间显存与分布式调度），以及受限于 DFS 遍历栈的 `AREAL-DTA` 与 `Tree Training v5`（§2.2, 表 2），PrefixFlow 首次将 [[Prefix-Caching]] 从单次调用提升至训练调度层，并与 `DualKV` 类内核形成互补（§6）。文章也指出其机制可进一步推广至树状 RL 内部节点缓存及超长单序列分段训练（§6）。
-- **与推理系统及 RL 框架生态的衔接**：推理引擎如 [[vLLM]] 与 [[SGLang]] 通过 PagedAttention 和 RadixAttention 将前缀 [[KV-Cache]] 复用确立为服务层标配，但仅覆盖前向推理（§2.2）；PrefixFlow 将这一视角引入训练侧并补齐了反向 $gK/gV$ 半边，依托 [[TorchTitan]] 实现并无缝嵌入 [[verl]] 的闭环 [[LLM-RL-Training]] 流程中。
-- **与分布式训练及显存卸载脉络的对比**：不同于通用层间激活卸载（如 `ZeRO-Offload`、`Capuchin`、`vDNN`）或传统 [[Distributed-Training]] 中的统一序列均衡，PrefixFlow 利用 [[Training-Time-KV-Cache]] 构建精确的“热 KV/gKV vs. 休眠非 KV 激活”生命周期边界，使 [[Context-Parallelism]]、流水线并行（1F1B）与激活卸载各自独立发挥最大效能（§4.2, §4.5–§4.6）。
+- **与推理系统及 RL 框架生态的衔接**：推理引擎如 [[vLLM]] 与 [[SGLang]] 通过 PagedAttention 和 RadixAttention 将前缀 [[KV-Cache]] 复用确立为服务层标配，但仅覆盖前向推理（§2.2）；PrefixFlow 将这一视角引入训练侧并补齐了反向 $gK/gV$ 半边，依托 TorchTitan 实现并无缝嵌入 verl 的闭环 [[LLM-RL-Training]] 流程中。
+- **与分布式训练及显存卸载脉络的对比**：不同于通用层间激活卸载（如 `ZeRO-Offload`、`Capuchin`、`vDNN`）或传统 Distributed-Training 中的统一序列均衡，PrefixFlow 利用 Training-Time-KV-Cache 构建精确的“热 KV/gKV vs. 休眠非 KV 激活”生命周期边界，使 Context-Parallelism、流水线并行（1F1B）与激活卸载各自独立发挥最大效能（§4.2, §4.5–§4.6）。

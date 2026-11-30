@@ -18,9 +18,9 @@ updated: 2026-11-29
 
 UBASE 自 2016 年起作为字节跳动的核心搜索基础设施，已扩展至 **7,000+ 集群**与 **300+ PB** 索引数据（§1、§2.1）。随着 RAG、多模态推荐、AI-memory 与预训练数据检索等 AI 负载爆发，向量规模在**粒度**（如视频从场景级细化至帧级）、**维度**（从 128 维升至 2048 维）与**保留周期**（如从 45 天延至 365 天）三个维度呈乘数级膨胀，最大生产集群已逼近 **1.17 万亿向量（5.1 PB）**，且部分业务面临每日百亿级新增与超 700K vectors/s 的写入峰值（§1、表 1）。
 
-生产实践表明，万亿级向量系统不能通过剥离出独立向量服务解决，原因在于客户深度依赖 [[OpenSearch]] 兼容的 REST API、Query DSL、词法/谓词混合查询、权限管控与运维体系（§1、§2.1、§8）。而现有方案在“生态兼容”与“极端规模性能”间顾此失彼，其根源在于 **DRAM 成为持续写入（构图）与在线服务（缓存）共享的物理瓶颈**（§2.2）：
+生产实践表明，万亿级向量系统不能通过剥离出独立向量服务解决，原因在于客户深度依赖 OpenSearch 兼容的 REST API、Query DSL、词法/谓词混合查询、权限管控与运维体系（§1、§2.1、§8）。而现有方案在“生态兼容”与“极端规模性能”间顾此失彼，其根源在于 **DRAM 成为持续写入（构图）与在线服务（缓存）共享的物理瓶颈**（§2.2）：
 
-1. **写入侧构图峰值内存爆炸**：现有量化方案（如 [[RaBitQ]] 与 Elasticsearch 的 BBQ）均属**非对称量化**——仅在查询时压缩数据向量，而图索引构建（如 [[DiskANN]]/Vamana）及段合并阶段需要高频计算“数据对数据”的成对距离，仍必须在内存中保留全精度向量与候选邻域状态。以 Customer E 为例，全精度构图峰值内存高达 **27 TB**，直接击穿集群 **13.8 TB** 的 DRAM 预算（§2.2）。
+1. **写入侧构图峰值内存爆炸**：现有量化方案（如 RaBitQ 与 Elasticsearch 的 BBQ）均属**非对称量化**——仅在查询时压缩数据向量，而图索引构建（如 DiskANN/Vamana）及段合并阶段需要高频计算“数据对数据”的成对距离，仍必须在内存中保留全精度向量与候选邻域状态。以 Customer E 为例，全精度构图峰值内存高达 **27 TB**，直接击穿集群 **13.8 TB** 的 DRAM 预算（§2.2）。
 2. **SSD 驻留服务的缓存粒度失配**：内存与 SSD 存在约 60 倍价格差（§8），万亿级索引必须驻留 SSD。但图遍历呈稀疏随机指针追逐特征，传统 `mmap` 或 OS 页缓存按页加载，大量宝贵 DRAM 被无效邻近字节占据，热路径节点仍频繁触发 SSD 随机读，导致吞吐坍塌与长尾延迟（§2.2、§5.1）。
 
 **核心洞察**：只有将**对称量化**推进到构图与段合并路径、将**细粒度记录级缓存与异步协程调度**嵌入存储引擎，并在兼容边界内将向量算子原生融入分布式混合查询计划，才能在单一 OpenSearch 兼容架构下同时支撑 PB 级高吞吐写入与低成本多级存储服务（§3、§8）。
@@ -43,14 +43,14 @@ OpenSearch 兼容接入层（DSL / 分片管理 / 生命周期）
 - **统一编码与对称估计器**：相对聚类质心 $\pmb{c}$ 将原始向量 $\pmb{x}_r$ 归一化残差正交旋转并映射为 $B$-bit 整数格点码，输出记录 $z_x = (\bar{\pmb{x}}, \bar{\pmb{x}}_0, \gamma_x, \rho_x)$，其中 $\bar{\pmb{x}}_0$ 为首比特符号投影，$\gamma_x = \langle \bar{\pmb{x}}, \pmb{x} \rangle$ 为自相关系数，$\rho_x = \|\pmb{x}_r - \pmb{c}\|$ 为残差模长。任意两个编码残差向量的内积直接由量化码内积估计（公式 2）：
   $$\widehat{\langle \pmb{o}, \pmb{q} \rangle} = \frac{\langle \bar{\pmb{o}}, \bar{\pmb{q}} \rangle}{\langle \bar{\pmb{o}}, \pmb{o} \rangle \langle \bar{\pmb{q}}, \pmb{q} \rangle}$$
   进而直接计算平方 $L_2$ 距离 $\mathrm{SymDist}_B$（公式 3）。作者证明该估计器均值单调依赖于真实内积，且 1-bit 版本以高概率满足 $O(1/\sqrt{D})$ 误差界（Theorem 1，公式 5–6；图 6）。
-- **全量化域图构建与由粗到细检索（§4.2）**：针对大段索引，保留 [[DiskANN]]/Vamana 的候选发现（FindCandidates）、多样性剪枝（RobustPrune）与反向边修复逻辑，但将所有距离调用替换为 $B=5$ 的 $\mathrm{SymDist}_B$。建图与段合并彻底摆脱全精度向量副本（$B=5$ 保留超 98% 距离精度，同参数下 Recall 损失小于 0.01）。在线检索采用**两阶段粗精结合**：先用 1-bit 投影 $\bar{\pmb{o}}_0, \bar{\pmb{q}}_0$ 配合 SIMD `vpopcntq` 执行 $\mathrm{SymDist}_1$ 快速扩展前沿，仅对保留的少量高潜力候选调用完整 $B$-bit $\mathrm{SymDist}_B$ 精排。
+- **全量化域图构建与由粗到细检索（§4.2）**：针对大段索引，保留 DiskANN/Vamana 的候选发现（FindCandidates）、多样性剪枝（RobustPrune）与反向边修复逻辑，但将所有距离调用替换为 $B=5$ 的 $\mathrm{SymDist}_B$。建图与段合并彻底摆脱全精度向量副本（$B=5$ 保留超 98% 距离精度，同参数下 Recall 损失小于 0.01）。在线检索采用**两阶段粗精结合**：先用 1-bit 投影 $\bar{\pmb{o}}_0, \bar{\pmb{q}}_0$ 配合 SIMD `vpopcntq` 执行 $\mathrm{SymDist}_1$ 快速扩展前沿，仅对保留的少量高潜力候选调用完整 $B$-bit $\mathrm{SymDist}_B$ 精排。
 - **全量化域 IVF 内核（§4.3）**：写入新数据先以轻量 fresh segment 暴露可见性，后台渐进合并为中型 IVF 段后再升级为图段（§3）。IVF 段的 $k$-means 聚类建表全程同样在 $\mathrm{SymDist}_B$ 量化域执行，检索时结合 1-bit `vpopcntq` 粗筛与 FastScan 风格查表精算。
 
 ### 2. 自适应存储引擎与协程异步执行（§5）
 
 UBASE 通过同一分片与段抽象统一支撑纯内存（memory-resident）、混合（hybrid）和纯 SSD（SSD-resident）三种模式，无需重建索引即可通过调节缓冲池大小平滑切换（§5、§7.5）：
 
-- **细粒度记录级缓存 VeloCache（§5.1，图 7）**：借鉴 [[VeloANN]] 思路，缓存以单条图记录（压缩向量负载 + 有界邻居列表）为单位。节点通过按顶点 ID 索引的稠密**记录映射数组（record-mapping array）**实现 $O(1)$ 访问，每项为一个 64-bit pointer-swizzling 风格逻辑指针（1-bit residency 位 + 2-bit 并发状态位 + 61-bit 偏移量；MSB=0 指向磁盘页偏移，MSB=1 指向内存槽位偏移）。配合轻量**无锁协议**与 Clock 淘汰策略，避免多线程对同一冷节点重复发起 SSD 读。
+- **细粒度记录级缓存 VeloCache（§5.1，图 7）**：借鉴 VeloANN 思路，缓存以单条图记录（压缩向量负载 + 有界邻居列表）为单位。节点通过按顶点 ID 索引的稠密**记录映射数组（record-mapping array）**实现 $O(1)$ 访问，每项为一个 64-bit pointer-swizzling 风格逻辑指针（1-bit residency 位 + 2-bit 并发状态位 + 61-bit 偏移量；MSB=0 指向磁盘页偏移，MSB=1 指向内存槽位偏移）。配合轻量**无锁协议**与 Clock 淘汰策略，避免多线程对同一冷节点重复发起 SSD 读。
 - **缓存感知的协程异步遍历（§5.2）**：每个 ANN 查询以独立协程运行，在候选束（candidate-beam）层面优先展开已缓存的就绪节点，同时为磁盘候选发起异步读或预取；若无就绪候选则主动 `yield`，由工作线程调度其他查询协程，将 SSD I/O 停顿转化为跨查询的计算重叠。
 
 ### 3. OpenSearch 原生混合查询引擎（§6）
@@ -63,7 +63,7 @@ UBASE 延续 OpenSearch 的 coordinator–shard 分布式执行框架，将向�
 
 ## 关键证据
 
-实验在 Intel Xeon Platinum 8457C 节点上开展，对比系统包括 Elasticsearch 8.18（HNSW+BBQ）、[[Milvus]] 2.5、PostgreSQL 17 + VectorChord 1.0，以及单机 HNSW / [[DiskANN]]（§7.1）。核心数据如下：
+实验在 Intel Xeon Platinum 8457C 节点上开展，对比系统包括 Elasticsearch 8.18（HNSW+BBQ）、Milvus 2.5、PostgreSQL 17 + VectorChord 1.0，以及单机 HNSW / DiskANN（§7.1）。核心数据如下：
 
 - **构图峰值内存与索引体积（§7.2，表 2、图 8）**：
   - 相比 DiskANN，SymRaBitQ 在 GIST 1M 上将构图时间从 587 s 降至 237 s（194 s 建图 + 43 s 量化，**提速 60%**），峰值内存从 3.75 GB 降至 0.75 GB（**降低 80%**）；在 Cohere 100M 上构图时间从 23,826 s 降至 12,496 s（**提速 48%**），峰值内存从 453 GB 降至 90 GB（**降低 80%**）。IVF 在 GIST 1M 上耗时降 27%、峰值内存降 49%。
@@ -88,6 +88,6 @@ UBASE 延续 OpenSearch 的 coordinator–shard 分布式执行框架，将向�
 
 ## 关联脉络
 
-- **核心算法与存储溯源**：对称量化设计直接演化自 [[RaBitQ]] 与 ExtRaBitQ（§4.1），将非对称查表推向建图与合并全链路；记录级缓存与异步遍历思想继承自 [[VeloANN]]（§5）与 [[DiskANN]] 的 SSD 图检索范式，在设计目标上与 GPU-SSD 端的 [[GPipeANN-ATC26|GPipeANN]] 形成架构呼应——二者均通过协程化/切换将长尾 SSD I/O 与向量计算重叠。
-- **生态定位对比**：在向量数据管理的三条路线（原生向量库 [[Milvus]]/Pinecone、关系库扩展 pgvector/VectorChord、企业搜索引擎 [[OpenSearch]]/Elasticsearch）中，UBASE 选择坚守 OpenSearch 生态边界并重塑底层向量内核与存储runtime，与同生态的 BBQ 方案（Elasticsearch 8.18）形成直接替代关系。
-- **生产演进脉络**：与字节跳动同期的 [[Beyond-Retrieval]]（多模态智能体分析记忆）与 [[DocNavRAG]] 等上层应用工作相互呼应，共同支撑千亿至万亿级 RAG、AI-memory 与多模态合规检索基础设施。
+- **核心算法与存储溯源**：对称量化设计直接演化自 RaBitQ 与 ExtRaBitQ（§4.1），将非对称查表推向建图与合并全链路；记录级缓存与异步遍历思想继承自 VeloANN（§5）与 DiskANN 的 SSD 图检索范式，在设计目标上与 GPU-SSD 端的 [[GPipeANN-ATC26|GPipeANN]] 形成架构呼应——二者均通过协程化/切换将长尾 SSD I/O 与向量计算重叠。
+- **生态定位对比**：在向量数据管理的三条路线（原生向量库 Milvus/Pinecone、关系库扩展 pgvector/VectorChord、企业搜索引擎 OpenSearch/Elasticsearch）中，UBASE 选择坚守 OpenSearch 生态边界并重塑底层向量内核与存储runtime，与同生态的 BBQ 方案（Elasticsearch 8.18）形成直接替代关系。
+- **生产演进脉络**：与字节跳动同期的 Beyond-Retrieval（多模态智能体分析记忆）与 DocNavRAG 等上层应用工作相互呼应，共同支撑千亿至万亿级 RAG、AI-memory 与多模态合规检索基础设施。

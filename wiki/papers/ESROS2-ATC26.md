@@ -70,5 +70,5 @@ ESROS2 面向 Linux 平台上的现成（off-the-shelf）SROS2 二进制构建�
 
 ## 关联脉络
 
-- **ROS2 安全机制演进**：直接构建于 [[SROS2]]（TLS 加密与 manifest topic 授权）之上并修补其绕过漏洞；与从 OS 强制访问控制视角约束节点间端到端信息流的 [[ROS-AppArmor]]、[[Privaros-CCS20]] 形成“**进程内系统调用上下文隔离 vs. 跨节点全局流控**”的互补防线。
-- **进程内隔离与系统调用沙箱**：融合了 [[Intel-MPK]] 与 [[ERIM-USENIXSec19]] 的双域隔离及二进制指令消除思路，并借助内核 [[eBPF]] 检查弥补 [[Jenny-USENIXSec22]] 所揭示的纯 PKU 沙箱系统调用绕过缺陷；在技术定位上可与同届基于加载期二进制重写和 CET Shadow Stack 的通用拦截框架 [[IBTpoline-ATC26]]，以及传统 [[seccomp-BPF]]、基于控制流模型的上下文沙箱对照阅读。
+- **ROS2 安全机制演进**：直接构建于 SROS2（TLS 加密与 manifest topic 授权）之上并修补其绕过漏洞；与从 OS 强制访问控制视角约束节点间端到端信息流的 ROS-AppArmor、Privaros-CCS20 形成“**进程内系统调用上下文隔离 vs. 跨节点全局流控**”的互补防线。
+- **进程内隔离与系统调用沙箱**：融合了 Intel-MPK 与 ERIM-USENIXSec19 的双域隔离及二进制指令消除思路，并借助内核 [[eBPF]] 检查弥补 Jenny-USENIXSec22 所揭示的纯 PKU 沙箱系统调用绕过缺陷；在技术定位上可与同届基于加载期二进制重写和 CET Shadow Stack 的通用拦截框架 [[IBTpoline-ATC26]]，以及传统 seccomp-BPF、基于控制流模型的上下文沙箱对照阅读。

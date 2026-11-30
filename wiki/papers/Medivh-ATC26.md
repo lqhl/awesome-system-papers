@@ -97,6 +97,6 @@ MILP 优化以**最大化成功部署的 sketchlet 数量**为主目标（式 1�
 
 ## 关联脉络
 
-- **核心技术概念**：[[Network-Measurement]]、[[Sketch-Data-Structures]]、[[Programmable-Data-Plane]]、[[Resource-Virtualization]]
-- **核心实体与对比系统**：[[Medivh]]、[[Intel-Tofino]]、[[P4]]、[[NetVRM]]、[[Phantom]]、[[Eagle]]、[[DiSketch]]
+- **核心技术概念**：Network-Measurement、Sketch-Data-Structures、[[Programmable-Data-Plane]]、Resource-Virtualization
+- **核心实体与对比系统**：Medivh、[[Intel-Tofino]]、[[P4]]、NetVRM、Phantom、Eagle、DiSketch
 - **同会相关研究**：[[LifeSketch-ATC26]]（通过流指纹自适应采样在 Tofino 上实现生命周期感知活跃流基数估计）、[[UniSketch-ATC26]]（通过可合并二维位图与 Martingale 估计在受限阶段内统一四类流扩散度测量任务）

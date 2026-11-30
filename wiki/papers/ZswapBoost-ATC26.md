@@ -73,6 +73,6 @@ Zswap Boost 将透明内存压缩与磁盘 swap 子系统解耦，在保留标�
 
 ## 关联脉络
 
-- 核心技术概念与机制：[[Transparent-Memory-Compression]]、[[Linux-Swap-Subsystem]]、[[Page-Table-Encoding]]、[[Hardware-Offloaded-Compression]]（对比纯软件压缩与 [[CXL]] / [[RDMA]] 远端内存池化路线）。
-- 相关系统与设施：基座机制 [[Linux-zswap]] 与内核页扫描工具 `kidled`；硬件加速器 [[Intel-IAA]]（可与同样利用 IAA 的 Serverless 快照压缩工作 Sabre 及 QAT 内核压缩工作对照）；生产评估负载 [[Apache-Flink]]（Nexmark）与 [[Redis]]。
+- 核心技术概念与机制：Transparent-Memory-Compression、Linux-Swap-Subsystem、Page-Table-Encoding、Hardware-Offloaded-Compression（对比纯软件压缩与 [[CXL]] / [[RDMA]] 远端内存池化路线）。
+- 相关系统与设施：基座机制 Linux-zswap 与内核页扫描工具 `kidled`；硬件加速器 Intel-IAA（可与同样利用 IAA 的 Serverless 快照压缩工作 Sabre 及 QAT 内核压缩工作对照）；生产评估负载 Apache-Flink（Nexmark）与 [[Redis]]。
 - 仓库内同类论文关联：软件定义远端内存与分层内存代表作（如 TMO、TPP、Hermit、Pond）从跨介质/跨机角度扩展内存容量，而 Zswap Boost 聚焦单机内核透明压缩关键路径的“去磁盘化”瘦身，与二者在分层架构上具备正交组合潜力（§5.3）。

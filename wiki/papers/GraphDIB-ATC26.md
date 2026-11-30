@@ -66,6 +66,6 @@ $$M(\lambda)[i] = 1 \iff r_i \ge \lambda$$
 
 ## 关联脉络
 
-- **直接对比基准**：[[GraphZero]]（SOTA GPM 编译器与系统，支持对称破缺）、[[QFilter]]（基于 SIMD 与 GRO 重排的高效精确集合交集引擎）、[[METIS]]（经典最小割图划分）。
-- **相关技术与加速机制**：[[Set-Intersection]] / [[SIMD]]（[[FESIA]]、[[HERO]] 等内核级与索引级集合交集加速）、[[Bloom-Filter]]（经典集合草图及其空间优化与学习型变体）、[[Graph-Reordering]]（如 `GRO` 面向局部性优化 vs. GraphDIB 面向不相交旁路优化）。
-- **上下游 GPM 生态**：[[GraphPi]] / [[GLogS]] / [[GraphMini]]（规划期匹配序与冗余消除，与 GraphDIB 执行期旁路正交互补）、[[PimPam]] / [[X-SET]] / [[Jupiter]]（面向 PIM、专用加速器与多 GPU 的 GPM 执行后端）。
+- **直接对比基准**：GraphZero（SOTA GPM 编译器与系统，支持对称破缺）、QFilter（基于 SIMD 与 GRO 重排的高效精确集合交集引擎）、METIS（经典最小割图划分）。
+- **相关技术与加速机制**：Set-Intersection / SIMD（FESIA、HERO 等内核级与索引级集合交集加速）、Bloom-Filter（经典集合草图及其空间优化与学习型变体）、Graph-Reordering（如 `GRO` 面向局部性优化 vs. GraphDIB 面向不相交旁路优化）。
+- **上下游 GPM 生态**：GraphPi / GLogS / GraphMini（规划期匹配序与冗余消除，与 GraphDIB 执行期旁路正交互补）、PimPam / X-SET / Jupiter（面向 PIM、专用加速器与多 GPU 的 GPM 执行后端）。

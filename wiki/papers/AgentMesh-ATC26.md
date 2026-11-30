@@ -86,5 +86,5 @@ DES 作为统一传输底座，同时承接 DTR 增量条目（`tool→LLM`）�
 ## 关联脉络
 
 - **多智能体系统与编排调度**：AgentMesh 面向 [[AI-Agent-Systems]] 中的主流编排框架（`AutoGen`、`OpenCode`）落地优化，与聚焦请求级/图级全局调度的系统（如 `Parrot`、`Ayo`、`Autellix`、`Kairos`、`Continuum`、`Nalar`）处于正交分层：上层调度器决定「何时运行哪个工作流」，AgentMesh 缩减「单个数据流内部的浪费与等待」。
-- **工具访问与语义缓存**：在 [[Tool-Retrieval]] 与工具交互层，本文与网关基础设施 [[MCPGateway-ATC26]] 关注大规模工具挂载、协议桥接与检索选择不同，聚焦于工具内容抓取阶段的语义增量复用（DTR），直接对比并超越了全有或全无语义缓存方案 `Cortex` 与 `GPTCache`。
+- **工具访问与语义缓存**：在 Tool-Retrieval 与工具交互层，本文与网关基础设施 [[MCPGateway-ATC26]] 关注大规模工具挂载、协议桥接与检索选择不同，聚焦于工具内容抓取阶段的语义增量复用（DTR），直接对比并超越了全有或全无语义缓存方案 `Cortex` 与 `GPTCache`。
 - **KV Cache 复用与流式推理**：在 [[KV-Cache]] 与 [[LLM-Serving]] 领域，BPP 在数据流编排层解耦独立分支并处理 RoPE 位置重对齐，与词元级跨上下文复用方案（`CacheBlend`、`Epic`、`KVLink`、`KVComm`、`Prompt Cache`）互补并可叠加；DES 则将 `Sarathi-Serve` 的 Chunked Prefill 思想从引擎内部计算调度延伸至跨「工具—Agent—LLM」的端到端动态平衡流式管道。

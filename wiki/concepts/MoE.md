@@ -17,7 +17,7 @@ updated: 2026-11-30
 在 [[xMaaS-ATC26]] 对超 10 万卡生产 MaaS 集群为期 6 个月（365.8M GPU-hours）的实证刻画中，MoE 模型展现出高度集中的资源杠杆效应：尽管 MoE 仅占全部 70.1K 个部署变体中的 1.4K 个（约 2%），却消耗了 **95.6M GPU-hours（约 26% 的集群总 GPU Time）**，单变体平均消耗约为 Dense 模型的 **18 倍**；同时约 **60%** 的 MoE 部署需要单实例超过 **400 GB** 显存的多卡配置（4 卡约占 50%、8 卡约占 20%，而约 90% 的 Dense 部署不超过 200 GB）（[[xMaaS-ATC26]] §6.5）。这种结构性差异使传统面向 Dense 模型的系统假设在四个关键维度上同时失效：
 
 1. **「批量摊销」假设失效（Decode 阶段 Active-Expert Union 爆炸）**：Dense 模型在 Decode 阶段将全量 FFN 权重访存均摊到整个 batch；而 MoE 中若同批次请求路由至互不重合的专家，HBM 权重读取量随批次内**去重激活专家集合（active-expert union）**线性放大。[[ELDR-ATC26]] 在 AMD MI300X 上实测表明，固定 batch size 为 64 时，将 Qwen3-30B-A3B 每层激活专家数从 16 增至 128 会使单层 MoE 延迟暴增 **4.7×**（§3.1）。
-2. **「轻量适配器」假设失效（专家维度放大多租户显存）**：在 [[Multi-LoRA-Serving]] 场景下，MoE 需为每个专家维护独立 LoRA 权重，导致单适配器显存占用随专家数量线性膨胀。在 rank=64 时，Llama3-8B 单 LoRA 仅占 0.21 GB，而 Mixtral-8x7B 增至 1.69 GB，128 专家的 Qwen3-30B-A3B 高达 **6.18 GB**（每 100 GB 仅能缓存 16 个适配器）（[[InfiniLoRA-ATC26]] §2.3）。
+2. **「轻量适配器」假设失效（专家维度放大多租户显存）**：在 Multi-LoRA-Serving 场景下，MoE 需为每个专家维护独立 LoRA 权重，导致单适配器显存占用随专家数量线性膨胀。在 rank=64 时，Llama3-8B 单 LoRA 仅占 0.21 GB，而 Mixtral-8x7B 增至 1.69 GB，128 专家的 Qwen3-30B-A3B 高达 **6.18 GB**（每 100 GB 仅能缓存 16 个适配器）（[[InfiniLoRA-ATC26]] §2.3）。
 3. **「均匀状态演化」假设失效（长尾路由偏斜与混合冷热）**：MoE 门控路由在全局和局部均呈高度长尾分布——例如 Qwen3-MoE 中前 10% 的专家吸收绝大多数 token，后 50% 贡献极微（[[MoE-Lego-ATC26]] §2.1）。在训练侧，专家及优化器状态占据超过 **90%** 的检查点字节数，但绝大多数冷专家在多个检查点间隔内参数几乎不变，全量持久化将稀缺存储带宽浪费在静止参数上（[[MoECatch-ATC26]] §3.1）；在推理卸载侧，均匀采样校准会导致冷专家敏感度退化为噪声，静态统一精度也无法兼顾 I/O 与质量（[[MoE-Lego-ATC26]] §2.1–§2.2）。
 4. **「单卡/静态拓扑」假设失效（Expert Parallelism 引入空间耦合）**：无论是多卡部署（4/8 卡）、跨节点推理还是分布式训练，EP（Expert Parallelism）将不同专家切分至不同 rank，不仅引入跨卡 All-to-All 同步域约束，还将路由偏斜映射为各 EP rank 间的负载、显存与恢复时间不均（[[InfiniLoRA-ATC26]] §4.1、[[ELDR-ATC26]] §5、[[MoECatch-ATC26]] §5.5）。
 5. **「GPU 与网卡垂直绑定、专家必须驻留 GPU」假设失效（OSDI 2026）**
@@ -41,7 +41,7 @@ updated: 2026-11-30
 
 ### 1. 激活局部性与路由协同（集群 $\leftrightarrow$ 单机 $\leftrightarrow$ EP Rank）
 - **请求级局部性聚合**：[[ELDR-ATC26]] 证明同一任务域或语种的请求激活高度重合的专家子集，且单请求 Prefill 激活分布可高度预测其 Decode 专家使用（皮尔逊相关均值 0.69）。通过在 PD 交接时刻做**无损跨 Worker 路由**，可在不修改任何门控权重或精度前提下削减 22.0% 的每步激活专家数。
-- **集群路由与 EP 排布协同**：[[ELDR-ATC26]] 进一步将集群级聚类质心与单解码器内部的 EP 放置耦合——基于每个质心簇的期望激活频次，为每个 `(decoder, layer)` 定制专属的贪心均衡 EP rank 放置（借鉴 [[METRO]]），使不同领域的 Decode Worker 在物理专家分片上也匹配其流量轮廓。
+- **集群路由与 EP 排布协同**：[[ELDR-ATC26]] 进一步将集群级聚类质心与单解码器内部的 EP 放置耦合——基于每个质心簇的期望激活频次，为每个 `(decoder, layer)` 定制专属的贪心均衡 EP rank 放置（借鉴 METRO），使不同领域的 Decode Worker 在物理专家分片上也匹配其流量轮廓。
 
 ### 2. 存储/计算解耦与混合并行（Disaggregation & Hybrid Parallelism）
 - **仅解耦稀疏热点、保留稠密主干**：[[InfiniLoRA-ATC26]] 并未将全部 LoRA 或基座拆散，而是精准针对参数随专家数膨胀的 **MoE 专家 FFN（gate/up/down 投影）** 实施远程 LoRA 解耦，而保留 Attention 相关层在本地，利用 MoE 基座较长的 GEMM 窗口通过双层流水线掩盖远程通信（HBM 4 TB/s 读专家权重慢于跨节点 50 GB/s 传激活）。
@@ -104,7 +104,7 @@ updated: 2026-11-30
 综合五篇工作揭示的边界，MoE 系统优化仍有若干关键问题亟待突破：
 
 1. **自适应闭环控制面取代静态离线超参**：[[ELDR-ATC26]] 的 IDF 权重、层掩码、$\tau=0.1$ 与 EP 排布，[[InfiniLoRA-ATC26]] 的 $EP_x\text{--}PP_y$ 划分，[[MoE-Lego-ATC26]] 的 RQA 配额与保留分权重，以及 [[MoECatch-ATC26]] 的持久化比例 $\beta$，均高度依赖离线校准。在多租户突发流量与长上下文波动下，亟需基于队列深度、PCIe/RDMA 拥塞与尾延迟反馈的在线闭环。
-2. **长输出与流式场景下的路由/恢复漂移**：[[ELDR-ATC26]] 的端到端评估截断于 512 tokens，而长 CoT 或多轮 Agent 对话的解码后期专家分布可能脱离 Prefill 签名，需要 [[STAR]] 式的解码期无损迁移；[[MoECatch-ATC26]] 的确定性重放在流式 RL 数据管线中也面临可重现性挑战。
+2. **长输出与流式场景下的路由/恢复漂移**：[[ELDR-ATC26]] 的端到端评估截断于 512 tokens，而长 CoT 或多轮 Agent 对话的解码后期专家分布可能脱离 Prefill 签名，需要 STAR 式的解码期无损迁移；[[MoECatch-ATC26]] 的确定性重放在流式 RL 数据管线中也面临可重现性挑战。
 3. **多维混合并行与异构拓扑下的全栈耦合**：[[MoE-Lego-ATC26]] 尚未验证多卡 EP All-to-All 与 PCIe 位平面预取的带宽竞争；[[MoECatch-ATC26]] 尚未实测跨节点 PP/TP/EP 混布下 VCU 异步预取与 EP 均衡预算的协同；[[InfiniLoRA-ATC26]] 的 Prefill 与 Decode 共享 LoRA Server 尚未完整并入 PD 分离集群。此外，[[xMaaS-ATC26]] 指出 Top-30 模型与 30 种 GPU 型号的部署覆盖率仅 **53.4%**，打通 MoE 算子生成、异构显存池化与 EP 拓扑感知调度仍是落地关键。
 
 ---
@@ -112,5 +112,5 @@ updated: 2026-11-30
 ## 关联页面
 - **核心论文（ATC 2026）**：[[xMaaS-ATC26]]、[[InfiniLoRA-ATC26]]、[[MoECatch-ATC26]]、[[ELDR-ATC26]]、[[MoE-Lego-ATC26]]
 - **核心论文（OSDI 2026）**：[[UEP-OSDI26]]、[[Wang-Hybrid-MoE-Serving-OSDI26]]、[[Kairox-OSDI26]]、[[Tessera-OSDI26]]、[[CoPilotIO-OSDI26]]、[[RollArt-OSDI26]]
-- **相关系统与前驱**：[[METRO]]、[[S-LoRA]]、[[Punica]]、[[vLLM]]、[[SGLang]]、[[MoC-System]]、[[MoEvement]]、[[MoE-Infinity]]、[[MoE-APEX]]
-- **关联概念**：[[KV-Cache]]、[[Disaggregated-Serving]]、[[Multi-LoRA-Serving]]、[[Expert-Offloading]]
+- **相关系统与前驱**：METRO、S-LoRA、Punica、[[vLLM]]、[[SGLang]]、MoC-System、MoEvement、MoE-Infinity、MoE-APEX
+- **关联概念**：[[KV-Cache]]、[[Disaggregated-Serving]]、Multi-LoRA-Serving、Expert-Offloading

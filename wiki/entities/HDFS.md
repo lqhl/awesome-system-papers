@@ -17,7 +17,7 @@ updated: 2026-11-30
 
 ### 1. 生产集群的开源原型与深度定制基础（[[BigData-Storage-ATC26]]）
 
-[[BigData-Storage-ATC26]] 对字节跳动基于 HDFS 深度定制的生产级 [[BigData-Storage]] 集群（单个千节点级地域，其中应用型机器学习 AML 占 40% 以上、数据分析占约 60%）进行了系统性实证研究，揭示了开源 HDFS 原型在超大规模生产中的演进形态与底层本地文件系统行为：
+[[BigData-Storage-ATC26]] 对字节跳动基于 HDFS 深度定制的生产级 [[BigData-Storage-ATC26|BigData-Storage]] 集群（单个千节点级地域，其中应用型机器学习 AML 占 40% 以上、数据分析占约 60%）进行了系统性实证研究，揭示了开源 HDFS 原型在超大规模生产中的演进形态与底层本地文件系统行为：
 
 - **命名空间分片与存储池接管（§2.1）**：针对单个 NameNode 的元数据与并发瓶颈，生产系统将 NameNode 划分为多个独立命名空间（各自采用主备高可用并保留严格目录树原子 `rename` 语义），通过统一入口路由层对外服务；底层由统一存储池接管切块（大文件多定制为 512 MiB 而非默认 128 MiB）与默认 3 副本流水线写入。
 - **自包含校验布局替代 `.meta` 文件（§2.1）**：不同于开源 HDFS 为每个数据块单独维护 `.meta` 校验文件的做法，DataNode 在本地 [[ext4]] 上构建校验层，将每个 4 KiB 页划分为 32 B 校验元数据（CRC 与长度）和 4064 B 数据载荷（使 128 KiB 逻辑读在盘上对应 129.007 KiB、4 KiB 对齐后约 132 KiB），从而简化原子性并降低 ext4 元数据开销。
@@ -40,7 +40,7 @@ updated: 2026-11-30
 
 | 论文 | HDFS 的定位 | 关键定制 / 扩展机制 | 核心量化发现与收益 |
 |---|---|---|---|
-| **[[BigData-Storage-ATC26]]** | 生产级 [[BigData-Storage]] 集群的开源原型与剖析对象 | NameNode 多命名空间分片；512 MiB 大块；DataNode 在 [[ext4]] 上采用 4 KiB 页内嵌 32 B 自包含校验（替代 `.meta` 文件） | 揭示 00:00–08:00 持续满载、文件大小对数均匀分布（KS=0.03154）、机内方差仅占读带宽总方差 7.14%、利用率超 85% 引发 ext4 碎片坍塌等 6 项特征 |
+| **[[BigData-Storage-ATC26]]** | 生产级 [[BigData-Storage-ATC26\|BigData-Storage]] 集群的开源原型与剖析对象 | NameNode 多命名空间分片；512 MiB 大块；DataNode 在 [[ext4]] 上采用 4 KiB 页内嵌 32 B 自包含校验（替代 `.meta` 文件） | 揭示 00:00–08:00 持续满载、文件大小对数均匀分布（KS=0.03154）、机内方差仅占读带宽总方差 7.14%、利用率超 85% 引发 ext4 碎片坍塌等 6 项特征 |
 | **[[SOLO-ATC26]]** | 跨地域 DLRM 训练所依托的底层分布式文件系统 | 取消本地多副本改用单本地副本 + 异步巡检修复；NameNode 内嵌 $O(1)$ 路径-DataNode 反向索引；联动 HDFS `mover` 的吞吐密度分层与读压退避 | 存储冗余比从 2.0× 降至 1.0×（较 RS(6,3) 再省 33%）；索引开销低于原块元数据 1/100；4 机房 6 个月单 GPU 存储成本降 45%–55%、提速 1.35×–2.41× |
 
 ---
@@ -78,4 +78,4 @@ updated: 2026-11-30
 
 - **核心论文**：[[BigData-Storage-ATC26]]、[[SOLO-ATC26]]
 - **OSDI 2026 相关论文**：[[Chen-Pretrain-DataPipeline-OSDI26]]、[[DeclarativeIO-OSDI26]]、[[Umap-OSDI26]]、[[RobustRL-OSDI26]]、[[DiTing-OSDI26]]
-- **相关系统与组件**：[[BigData-Storage]]、[[ext4]]、[[Tectonic]]、[[Colossus]]
+- **相关系统与组件**：[[BigData-Storage-ATC26|BigData-Storage]]、[[ext4]]、Tectonic、Colossus

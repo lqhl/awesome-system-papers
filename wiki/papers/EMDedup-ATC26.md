@@ -71,5 +71,5 @@ EMDedup 采用主机-网络协同设计，由运行在可编程交换机上的 P
 ## 关联脉络
 
 - **与在网聚合及智能网卡卸载的演进关系**：EMDedup 直接复用了 [[ATP-ATC26|ATP]] 的在网梯度聚合协议（并对比了仅在单端口侧串行复制、无法缩减跨节点发送时延且单 rank 成本高昂的 SmartNIC/DPU 卸载方案，§4.7），将“在网计算”从静态稠密集合通信拓展至稀疏动态的 DLRM 嵌入层（[[In-Network-Computing]]）。
-- **与分布式 DLRM 缓存及并行框架的对比**：针对 [[TorchRec]]、[[HugeCTR]]、[[OPER]] 等依赖热嵌入复制与细粒度混合并行的方案，EMDedup 在 [[DLRM-Embedding]] 场景下证明了基于 [[In-Network-Deduplication]] 与 [[RDMA]] 组播的无缓存路径，在 multi-hot TB 级模型上能同时规避 HBM 冗余与 AllReduce 同步税。
+- **与分布式 DLRM 缓存及并行框架的对比**：针对 TorchRec、HugeCTR、OPER 等依赖热嵌入复制与细粒度混合并行的方案，EMDedup 在 DLRM-Embedding 场景下证明了基于 In-Network-Deduplication 与 [[RDMA]] 组播的无缓存路径，在 multi-hot TB 级模型上能同时规避 HBM 冗余与 AllReduce 同步税。
 - **与同类在网 KV 去重及缓存系统的联系**：不同于面向低延迟存储受限于片上 SRAM 容量的 NetCache、FarReach 或 CableCache（§7），EMDedup 不在交换机中持久化存储庞大的嵌入数据，仅在单批生命期内维护轻量级键/端口位图，实现了交换机内存占用与模型规模解耦。

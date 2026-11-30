@@ -83,5 +83,5 @@ AutoTailor 由计算图引导编译、免训练预测器构建与自动模型探
 
 ## 关联脉络
 
-- **SuperNet 与自动化架构探索脉络**：承接 Once-for-All（OFA）、ElasticViT 与 HAT 等 [[SuperNet]] 路线，并通过 [[Neural-Architecture-Compilation]]（`TailorIR`）解决了 [[Retiarii]] 仍需手工标注 `Mutator` 与易触发形状冲突的痛点，为工业级弹性基础模型（如 Gemma 3n、Nemotron Elastic）的自动超网化提供了系统基础设施（§7）。
-- **边缘自适应推理与预测器脉络**：面向 [[Adaptive-Model-Deployment]]，从 NestDNN、LegoDNN 与 [[AdaptiveNet]] 的块级缩放跨入自动化大空间 SuperNet 范式；在 [[Latency-Prediction]] 上以基于唯一算子枚举与 [[Operator-Fusion]] 感知的免训练 LUT 替代 nn-Meter 与 [[LitePred]] 等学习型预测器，大幅降低新硬件适配的 profiling 成本；同时可与 [[SuperServe]] 等云端自适应服务系统及 [[TVM]]、DNNFusion 等底层内核优化正交协同（§7）。
+- **SuperNet 与自动化架构探索脉络**：承接 Once-for-All（OFA）、ElasticViT 与 HAT 等 SuperNet 路线，并通过 Neural-Architecture-Compilation（`TailorIR`）解决了 Retiarii 仍需手工标注 `Mutator` 与易触发形状冲突的痛点，为工业级弹性基础模型（如 Gemma 3n、Nemotron Elastic）的自动超网化提供了系统基础设施（§7）。
+- **边缘自适应推理与预测器脉络**：面向 Adaptive-Model-Deployment，从 NestDNN、LegoDNN 与 AdaptiveNet 的块级缩放跨入自动化大空间 SuperNet 范式；在 Latency-Prediction 上以基于唯一算子枚举与 Operator-Fusion 感知的免训练 LUT 替代 nn-Meter 与 LitePred 等学习型预测器，大幅降低新硬件适配的 profiling 成本；同时可与 SuperServe 等云端自适应服务系统及 TVM、DNNFusion 等底层内核优化正交协同（§7）。

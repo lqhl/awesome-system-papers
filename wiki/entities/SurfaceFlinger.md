@@ -9,7 +9,7 @@ updated: 2026-11-30
 
 # SurfaceFlinger
 
-**SurfaceFlinger** 是 [[Android]] 操作系统的原生用户态图形显示与窗口合成服务（与 [[InputFlinger]] 共同构成交互关键路径上的系统服务中介）。在 Android 的 APP-Service 架构中，各应用进程渲染完成的图形缓冲区通过 Binder IPC 提交至 SurfaceFlinger，由其维护图层（Layer）与显示（Display）状态并完成合成调度（内部协同 DispSync、Event 线程、Looper 等 5 个协作线程），再交由 [[HWComposer]] 提交给底层显示驱动（[[DAC-ATC26]] §2.1、§3.5.1；[[RAIF-ATC26]] §2.1）。
+**SurfaceFlinger** 是 Android 操作系统的原生用户态图形显示与窗口合成服务（与 InputFlinger 共同构成交互关键路径上的系统服务中介）。在 Android 的 APP-Service 架构中，各应用进程渲染完成的图形缓冲区通过 Binder IPC 提交至 SurfaceFlinger，由其维护图层（Layer）与显示（Display）状态并完成合成调度（内部协同 DispSync、Event 线程、Looper 等 5 个协作线程），再交由 HWComposer 提交给底层显示驱动（[[DAC-ATC26]] §2.1、§3.5.1；[[RAIF-ATC26]] §2.1）。
 
 在 **USENIX ATC 2026** 论文中，SurfaceFlinger 分别从**安全测试（有状态 IPC 模糊测试）**与**系统性能与架构重构（内核—应用协同旁路）**两个维度成为核心研究对象：一方面，其「持久资源 + 批量事务提交」的执行模型暴露了传统接口模糊器在深层状态覆盖上的盲区（[[RAIF-ATC26]]）；另一方面，其用户态合成与跨进程 IPC 路径被实测证实是移动端 UI 显示延迟与多任务扩展性恶化的核心瓶颈（[[DAC-ATC26]]）。
 
@@ -19,7 +19,7 @@ updated: 2026-11-30
 
 | 论文 | 研究视角与定位 | 涉及机制 / 场景 | 核心量化结果与结论 |
 |---|---|---|---|
-| **[[RAIF-ATC26]]** | 有状态 IPC 系统服务模糊测试核心靶标与动机案例 | 71 条校验 API、图层/显示事务路径（3 个反序列化后插桩点，704 行适配代码） | 分支覆盖率达 **49,493.4**，较 [[Syzkaller]] / [[NASS]] / [[FANS]] 分别提升 **+48.1%** / **+19.7%** / **+23.4%**；触发 **35,385.2** 次资源状态转换（基线为 1.4K–14.4K），新发现并上报 **4 个**缺陷 |
+| **[[RAIF-ATC26]]** | 有状态 IPC 系统服务模糊测试核心靶标与动机案例 | 71 条校验 API、图层/显示事务路径（3 个反序列化后插桩点，704 行适配代码） | 分支覆盖率达 **49,493.4**，较 Syzkaller / NASS / FANS 分别提升 **+48.1%** / **+19.7%** / **+23.4%**；触发 **35,385.2** 次资源状态转换（基线为 1.4K–14.4K），新发现并上报 **4 个**缺陷 |
 | **[[DAC-ATC26]]** | 端到端 UI 显示瓶颈分析对象与被旁路/拆解的系统服务 | Android 14 显示合成管线（Vsync 转发、Binder IPC 与 `HWComposer` 协同） | 实测其合成与前置 IPC 消耗端到端显示延迟的**接近 49%**；被 DAC 旁路后，12 款未修改应用显示延迟均值从 **14.91 ms** 降至 **1.80 ms**（降 **87.93%**），32 后台并发下从 **67.32 ms** 降至 **约 1.8 ms** |
 
 ---
@@ -72,7 +72,7 @@ SurfaceFlinger 对外暴露的 IPC 接口围绕持久服务端资源（如 `Laye
 用户态合成架构使每次应用帧呈现都必须经历跨进程 IPC 与用户态线程调度，在多任务竞争下极易成为整机响应速度的单点瓶颈（[[DAC-ATC26]] §1、§2.2、§5.3）：
 
 - **延迟拆解与并发退化**：在 Android 14（RK3588）真机上对 1,000 次交互事件的拆解表明，SurfaceFlinger 合成及前置 IPC 单独占据端到端显示延迟的**接近 49%**。当后台并发应用从 1 个增至 32 个时，因用户态服务被 CPU 抢占及优先级反转，原生 `Android_14` 显示延迟从 **13.43 ms** 飙升至 **67.32 ms**（突破 4 个 60 Hz VSYNC 周期）。
-- **DAC 的拆解与旁路路径**：[[DAC-ATC26]] 将 SurfaceFlinger 与 [[HWComposer]] 从显示关键路径彻底移除——内核 **Screen Manager** 直接通过 [[Linux]] DRM 驱动（`drm_crtc_wait_one_vblank`、`drm_crtc_vblank_count`）获取 Vsync 写入进程 **Screen 段**；应用侧 `RenderThread` 经改造后的 `BufferQueueProducer` 与 `LibDRM` 直接将图形缓冲区句柄提交至 Screen Manager，在每个 Vsync 周期按 `z-order` 调用 `drmModeAtomicCommit` 绑定硬件叠加平面（超出平面上限时回退至 DRM render node 完成 GPU 合成，§3.5）。
+- **DAC 的拆解与旁路路径**：[[DAC-ATC26]] 将 SurfaceFlinger 与 HWComposer 从显示关键路径彻底移除——内核 **Screen Manager** 直接通过 [[Linux]] DRM 驱动（`drm_crtc_wait_one_vblank`、`drm_crtc_vblank_count`）获取 Vsync 写入进程 **Screen 段**；应用侧 `RenderThread` 经改造后的 `BufferQueueProducer` 与 `LibDRM` 直接将图形缓冲区句柄提交至 Screen Manager，在每个 Vsync 周期按 `z-order` 调用 `drmModeAtomicCommit` 绑定硬件叠加平面（超出平面上限时回退至 DRM render node 完成 GPU 合成，§3.5）。
 - **系统开销收益与生态边界**：移除 SurfaceFlinger 与 `InputFlinger` 常驻进程使常规交互整机内存占用下降 **3.32%**（1522.20 MB 降至 1471.71 MB）、CPU 利用率降 **20.92%**、功耗降 **4.43%**；视频通话等高刷负载下功耗降 **22.77%**、CPU 利用率降 **34.99%**（§5.4）。然而，传统 SurfaceFlinger 还承担跨应用窗口转场动画、高斯模糊/圆角阴影、色彩管理与系统级截屏录屏（`MediaProjection`）等复杂合成职责，DAC 在简化路径的同时也对这些生态特性及内核可信计算基（TCB）故障隔离域提出了新的权衡（§3.5.3、§7）。
 
 ---
@@ -81,5 +81,5 @@ SurfaceFlinger 对外暴露的 IPC 接口围绕持久服务端资源（如 `Laye
 
 - **ATC 2026 相关论文**：[[RAIF-ATC26]]、[[DAC-ATC26]]
 - **OSDI 2026 相关论文**：[[Sereno-OSDI26]]（合成突发 → Nyquist 控制上界）、[[Xiao-MobileCPUSched-OSDI26]]（RT 特权与 Binder 反转）、[[Blink-OSDI26]]（VSync 逐帧观测）
-- **相关概念**：[[Fuzzing]]、[[Memory-Safety]]、[[Concurrency-Bug-Detection]]、[[Kernel-Bypass]]
-- **相关系统**：[[Android]]、[[InputFlinger]]、[[HWComposer]]、[[Linux]]、[[Syzkaller]]
+- **相关概念**：[[Fuzzing]]、[[Memory-Safety]]、[[Concurrency-Bug-Detection]]、Kernel-Bypass
+- **相关系统**：Android、InputFlinger、HWComposer、[[Linux]]、Syzkaller

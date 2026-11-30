@@ -97,6 +97,6 @@ TraJudger 采用三阶段流水线架构（§3.1, 图 3），以约 3,400 行 Py
 
 ## 关联脉络
 
-- **多智能体故障归因基准与推理范式**：本文直接建立并对比了 [[WhoAndWhen]]（提出 All-at-Once / Step-by-Step / Binary Search 策略及 D2 基准）、`ECHO` 与 `RAFFLES` 等依赖 [[LLM-as-a-Judge]] 的推理方法，通过引入显式依赖图与传导步将黑盒推理转化为结构受限图检索（§5.1.3, §7）。
+- **多智能体故障归因基准与推理范式**：本文直接建立并对比了 WhoAndWhen（提出 All-at-Once / Step-by-Step / Binary Search 策略及 D2 基准）、`ECHO` 与 `RAFFLES` 等依赖 LLM-as-a-Judge 的推理方法，通过引入显式依赖图与传导步将黑盒推理转化为结构受限图检索（§5.1.3, §7）。
 - **与干预式及微调式归因的路线对照**：相比需要状态篡改与重放的干预式调试（如 `DoVer`、`AgentDebug`）以及依赖特定系统标注数据训练的方法（如 `AgenTracer`、`Aegis`、`VerifyMAS`、`GraphTracer`），TraJudger 选择了一条纯非侵入、免训练、面向生产敏捷迭代的工程折中路线（§2.4, §7）。
 - **AI Agent 基础设施与可观测性协同**：在 [[AI-Agent-Systems]] 运维栈中，TraJudger 补充了面向自然语言轨迹的事后语义可观测性拼图，其提出的结构化轨迹 Schema 契约（§6.3）与网关/编排层系统（如 [[MCPGateway-ATC26]]、[[AgentMesh-ATC26]]）形成从运行时采集到离线根因治理的闭环。

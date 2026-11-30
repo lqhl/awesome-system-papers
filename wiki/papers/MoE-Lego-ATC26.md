@@ -65,6 +65,6 @@ MoE-Lego 围绕单一共享的嵌套位平面制品进行量化、调度与 GPU 
 
 ## 关联脉络
 
-- **直接竞争与前驱工作**：[[MoE-APEX]]（紧缩格式自适应精度 MoE 卸载基线，通过多精度副本或重传切换精度）、[[Mixtral-Offloading]]（早期混合精度 MoE 卸载与预测加载）、[[MoE-Infinity]]（请求级激活追踪与异步预取卸载）、[[Any-Precision-LLM]]（面向密集模型的嵌套位平面量化先驱）。
-- **协同技术与生态**：[[EAQuant]] / [[MoEQuant]]（面向 MoE 长尾专家分布的校准优化）、[[GPTQ]] / [[AWQ]]（紧缩格式后训练量化代表）、[[CUDA-VMM]]（细粒度非连续物理显存虚拟化映射）。
-- **核心机制概念**：[[Bitplane-Quantization]]、[[Expert-Offloading]]、[[Dynamic-Precision-Inference]]、[[KV-Cache]]。
+- **直接竞争与前驱工作**：MoE-APEX（紧缩格式自适应精度 MoE 卸载基线，通过多精度副本或重传切换精度）、Mixtral-Offloading（早期混合精度 MoE 卸载与预测加载）、MoE-Infinity（请求级激活追踪与异步预取卸载）、Any-Precision-LLM（面向密集模型的嵌套位平面量化先驱）。
+- **协同技术与生态**：EAQuant / MoEQuant（面向 MoE 长尾专家分布的校准优化）、GPTQ / AWQ（紧缩格式后训练量化代表）、CUDA-VMM（细粒度非连续物理显存虚拟化映射）。
+- **核心机制概念**：Bitplane-Quantization、Expert-Offloading、Dynamic-Precision-Inference、[[KV-Cache]]。

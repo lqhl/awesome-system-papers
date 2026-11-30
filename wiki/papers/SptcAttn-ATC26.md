@@ -71,6 +71,6 @@ SptcAttn 由三个协同机制组成（§3），将动态或静态对角条纹�
 
 ## 关联脉络
 
-- **核心技术概念**：[[Sparse-Attention]]、[[Sparse-Tensor-Core]]、[[FlashAttention]]、[[Long-Context-Inference]]
-- **核心关联系统/框架**：[[MInference]]（SptcAttn 直接构建于其之上并加速其 Vertical-Slash 对角条纹核函数）、[[FlexPrefill]]、[[StreamingLLM]]、[[InfiniteBench]]
-- **技术脉络对比**：不同于 [[Dynamic-N-M]] 等通过在线剪枝分数矩阵强行凑出 N:M 稀疏（会改变注意力分布并损失精度）的做法，SptcAttn 借鉴了在 stencil 计算中利用带状结构映射到 SpTC（如 [[SPIDER]]）的思路，首次将“无损几何变换 + 寄存器级无通信布局桥接”应用于动态、数据依赖的注意力稀疏执行中（§7）。
+- **核心技术概念**：[[Sparse-Attention]]、Sparse-Tensor-Core、[[FlashAttention]]、[[Long-Context-Inference]]
+- **核心关联系统/框架**：MInference（SptcAttn 直接构建于其之上并加速其 Vertical-Slash 对角条纹核函数）、FlexPrefill、StreamingLLM、InfiniteBench
+- **技术脉络对比**：不同于 Dynamic-N-M 等通过在线剪枝分数矩阵强行凑出 N:M 稀疏（会改变注意力分布并损失精度）的做法，SptcAttn 借鉴了在 stencil 计算中利用带状结构映射到 SpTC（如 SPIDER）的思路，首次将“无损几何变换 + 寄存器级无通信布局桥接”应用于动态、数据依赖的注意力稀疏执行中（§7）。

@@ -77,6 +77,6 @@ SAIL 不修改 ToR 交换机与商用 RNIC 硬件，由发送端/接收端 DCI �
 
 ## 关联脉络
 
-- **核心技术概念**：[[RDMA]]、[[Selective-Repeat]]、[[In-Network-Computing]]、[[Cross-Datacenter-Networking]]
-- **相关系统与框架**：[[Flor]]（纯主机 UC 软件恢复基线，SAIL 借鉴其备用 UC QP 思路但将常见数据路径卸载回未修改的 RC RNIC）、[[IRN]]（受限于片上 SRAM 窗口的 RNIC 端 SR 方案）、[[LR2]]（同样基于 DCI 交换机的跨数据中心恢复方案，但依赖 BDP 级交换机乱序缓冲与 per-flow SRAM 状态）、[[DCQCN]]（SAIL 大规模仿真中所采用的拥塞控制协议）
-- **硬件与评估基础设施**：[[Tofino]]（SAIL 数据面原型实现平台）、[[NS-3]]（用于 800 Gbps 跨数据中心与域内背景流耦合仿真）
+- **核心技术概念**：[[RDMA]]、Selective-Repeat、[[In-Network-Computing]]、Cross-Datacenter-Networking
+- **相关系统与框架**：Flor（纯主机 UC 软件恢复基线，SAIL 借鉴其备用 UC QP 思路但将常见数据路径卸载回未修改的 RC RNIC）、IRN（受限于片上 SRAM 窗口的 RNIC 端 SR 方案）、LR2（同样基于 DCI 交换机的跨数据中心恢复方案，但依赖 BDP 级交换机乱序缓冲与 per-flow SRAM 状态）、DCQCN（SAIL 大规模仿真中所采用的拥塞控制协议）
+- **硬件与评估基础设施**：[[Intel-Tofino|Tofino]]（SAIL 数据面原型实现平台）、NS-3（用于 800 Gbps 跨数据中心与域内背景流耦合仿真）

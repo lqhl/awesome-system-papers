@@ -78,6 +78,6 @@ HYPIC 基于 SGLang 实现（约 14k 行 Python 与 Triton 代码，§5），由
 
 ## 关联脉络
 
-- **核心技术概念**：[[Position-Independent-Caching]]、[[Linear-Attention]]、[[Hybrid-Attention]]、[[KV-Cache]]、[[Segment-Parallelism]]
-- **关联系统与框架**：[[SGLang]]（HYPIC 直接基于 `SGLang` 与 `sglang_router` 扩展实现）、[[FLA]]（底层 Triton 线性注意力内核库，用于双次递推构造 $(T_C, S_{C|0})$）、[[NIXL]]（GPUDirect RDMA 跨实例异步传输引擎）、[[vLLM]]
+- **核心技术概念**：Position-Independent-Caching、Linear-Attention、Hybrid-Attention、[[KV-Cache]]、Segment-Parallelism
+- **关联系统与框架**：[[SGLang]]（HYPIC 直接基于 `SGLang` 与 `sglang_router` 扩展实现）、FLA（底层 Triton 线性注意力内核库，用于双次递推构造 $(T_C, S_{C|0})$）、NIXL（GPUDirect RDMA 跨实例异步传输引擎）、[[vLLM]]
 - **技术演进与对比**：区别于仅面向纯全注意力 Transformer 的位置无关缓存方案（如 [[CacheBlend]]、[[KVLite-ATC26]]、[[DAG-KV-ATC26]]、`EPIC`、`KVCOMM`、`CacheSlide` 等），HYPIC 首次补齐了线性注意力循环状态的代数精确组合原语（段累积转移算子 $T_C$）与混合架构全注意力层的边界接缝传播机制，并将 PIC 片段的自包含性进一步转化为冷启动阶段的跨实例片段并行加速手段。

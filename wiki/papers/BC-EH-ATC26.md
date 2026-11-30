@@ -78,11 +78,11 @@ Linux SCSI 子系统采用三层架构（上层驱动、SCSI mid-layer 中间层
 2. **短路径故障下的约 1.1 s 固定收敛税（§4.2.1，§4.3）**：当故障无需等待 TUR 超时且原 SCSI EH 可在数毫秒内完成（如 `mpt3sas/P3` 的 6.93 ms、`iscsi_tcp/P1` 的 5.31 ms）时，BC-EH 仍需等待状态排空与活跃兄弟 FPL 观测，使恢复延迟增至 1.08–1.24 s，构成“保护健康兄弟、消除长尾阻塞”与“瞬时小故障快速复位”之间的权衡。
 3. **局部性推断依赖活跃兄弟设备流量（§3.2，§3.3.2）**：FPL 只能由“有在途 I/O 或持续新到请求”的活跃兄弟设备提供反证；若同主机下其余磁盘恰好处于空闲状态，BC-EH 将缺乏局部性证据而偏保守扩界（若整机仅异常盘活跃，则会直接收敛而不额外扩及无关活跃设备）。
 4. **参数固定与适用驱动模型受限（§2.2，§3.2）**：`recent_io_arrival`（200 ms）与 EWMA 参数（`N=16, M=8, α=1/8, β=1/4, k=4`）在全实验中固定未调优，面对延迟方差极高的混合工作负载或异构介质时是否存在误判风险尚未系统探讨；同时 BC-EH 仅覆盖 mid-layer 驱动型 LLDD，不适用于完全绕过中间层链条的 `eh_strategy_handler` 自管模型。
-5. **EH 入口前 30 s 命令超时仍主导端到端感知延迟（§2.2，图 10，§4.3）**：BC-EH 保留了现有的命令超时预算与 LLDD `eh_timed_out` 语义，因此从故障发生到进入 EH 仍需经历约 30 s 等待（如 Kafka 检测耗时仍达 42–43 s），若追求更严苛的亚秒级故障切换，仍需与较短 I/O 超时或上层 [[Fail-Slow]] 检测机制协同。
+5. **EH 入口前 30 s 命令超时仍主导端到端感知延迟（§2.2，图 10，§4.3）**：BC-EH 保留了现有的命令超时预算与 LLDD `eh_timed_out` 语义，因此从故障发生到进入 EH 仍需经历约 30 s 等待（如 Kafka 检测耗时仍达 42–43 s），若追求更严苛的亚秒级故障切换，仍需与较短 I/O 超时或上层 Fail-Slow 检测机制协同。
 
 ---
 
 ## 关联脉络
 
-- **Linux SCSI 社区演进**：2023–2025 年间 `linux-scsi` 邮件列表曾多次提出 LUN/Target 级细粒度 SCSI EH 补丁（如华为提交的 `[PATCH 00/14] scsi: scsi_error: Introduce new error handle mechanism` [17]），但因升级语义复杂、缺乏局部安全下线保障及高层故障仍需遍历低层而未合入主线（§5）。BC-EH 通过“先借助 [[Forward-Progress-Loss]] 推断边界、再执行封闭恢复”的两阶段解耦回应了这一痛点。
-- **存储故障检测与局部恢复谱系**：上层系统如 [[IASO]]、[[Perseus]] 侧重于分布式存储或 NVMe SSD 的 [[Fail-Slow]] 异常检测与上层绕行（如多路径 [[Multipath]] 切换或 [[Kafka]] JBOD 副本隔离），但无法消除内核块层/SCSI 栈内部的主机级阻塞；Controller 级微恢复（Log-based Micro-Recovery）与 [[Speculative-Recovery]]、[[Shadow-Filesystems]] 则在控制器固件或文件系统层缓解故障影响，与 BC-EH 在 Linux [[SCSI-EH]] 中间层实现的拓扑边界闭环形成互补。
+- **Linux SCSI 社区演进**：2023–2025 年间 `linux-scsi` 邮件列表曾多次提出 LUN/Target 级细粒度 SCSI EH 补丁（如华为提交的 `[PATCH 00/14] scsi: scsi_error: Introduce new error handle mechanism` [17]），但因升级语义复杂、缺乏局部安全下线保障及高层故障仍需遍历低层而未合入主线（§5）。BC-EH 通过“先借助 Forward-Progress-Loss 推断边界、再执行封闭恢复”的两阶段解耦回应了这一痛点。
+- **存储故障检测与局部恢复谱系**：上层系统如 IASO、Perseus 侧重于分布式存储或 NVMe SSD 的 Fail-Slow 异常检测与上层绕行（如多路径 Multipath 切换或 Kafka JBOD 副本隔离），但无法消除内核块层/SCSI 栈内部的主机级阻塞；Controller 级微恢复（Log-based Micro-Recovery）与 Speculative-Recovery、Shadow-Filesystems 则在控制器固件或文件系统层缓解故障影响，与 BC-EH 在 Linux SCSI-EH 中间层实现的拓扑边界闭环形成互补。

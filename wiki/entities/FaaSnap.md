@@ -9,7 +9,7 @@ updated: 2026-11-30
 
 # FaaSnap
 
-**FaaSnap** 是面向 Serverless MicroVM（基于 [[Firecracker]]）的经典快照恢复（[[Snapshot-Restore]]）优化系统，代表了继 [[REAP]]、[[Catalyzer]] 之后的快照工作集预取技术路线。其核心机制是通过采集快照恢复阶段的工作集元数据（记录早期大概率访问的客户机物理页、首次访问顺序、快照偏移、权限及写脏情况），在恢复启动时于宿主机侧提前读取并反序列化快照、填充 OS 页缓存，从而将按需磁盘/网络缺页等待移出关键路径。
+**FaaSnap** 是面向 Serverless MicroVM（基于 [[Firecracker]]）的经典快照恢复（[[Snapshot-Restore]]）优化系统，代表了继 REAP、Catalyzer 之后的快照工作集预取技术路线。其核心机制是通过采集快照恢复阶段的工作集元数据（记录早期大概率访问的客户机物理页、首次访问顺序、快照偏移、权限及写脏情况），在恢复启动时于宿主机侧提前读取并反序列化快照、填充 OS 页缓存，从而将按需磁盘/网络缺页等待移出关键路径。
 
 在 **ATC 2026** 的 MicroVM 快照恢复研究中，FaaSnap 既被用作驱动 L0 地址转换预构建的工作集元数据来源，也被作为嵌套虚拟化与远程分离式内存（[[Disaggregated-Memory]]）场景下的关键对比基线。
 
@@ -70,7 +70,7 @@ ATC 2026 的两篇批判都停留在**机制层**：[[PAVE-ATC26]] 说 FaaSnap �
 
 ## 关联概念与系统
 
-- **核心技术概念**：[[Snapshot-Restore]]、[[Nested-Virtualization]]、[[EPT]]、[[RDMA]]、[[Disaggregated-Memory]]、[[Kernel-Bypass]]
-- **底层平台与同类基线**：[[Firecracker]]、[[TrEnv]]、[[HyperTurtle]]、[[REAP]]、[[Catalyzer]]
+- **核心技术概念**：[[Snapshot-Restore]]、Nested-Virtualization、EPT、[[RDMA]]、[[Disaggregated-Memory]]、Kernel-Bypass
+- **底层平台与同类基线**：[[Firecracker]]、TrEnv、HyperTurtle、REAP、Catalyzer
 - **ATC 2026 相关论文**：[[PAVE-ATC26]]、[[Joseph-ATC26]]
 - **OSDI 2026 相关论文**：[[Holmes-ProcessSnapshot-OSDI26]]、[[Chai-Serverless-Batch-OSDI26]]、[[SBB-OSDI26]]

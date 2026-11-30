@@ -64,6 +64,6 @@ XCG 基于 Linux 内核 v6.7.2（cgroup v2）实现，作为传统 cgroup 的启
 
 ## 关联脉络
 
-- **直接对比基线与前序工作**：[[RunD]]、[[SOCK]]、[[FaasCache]] 等基于内核 cgroup 池或用户态保活容器池的冷启动优化方案（见 §3.5 与 §6），XCG 从内核架构根源消除全局锁耦合而非仅仅前移创建开销。
-- **核心概念**：[[Cgroup-Scalability]]、[[Serverless-Cold-Start]]、[[Container-Isolation]]、[[Lock-Contention]]。
-- **相关系统与工具**：[[Linux-Cgroup]]、[[Kubernetes]]、[[OpenWhisk]]、[[Fn-Project]]、[[crun]]。
+- **直接对比基线与前序工作**：RunD、SOCK、FaasCache 等基于内核 cgroup 池或用户态保活容器池的冷启动优化方案（见 §3.5 与 §6），XCG 从内核架构根源消除全局锁耦合而非仅仅前移创建开销。
+- **核心概念**：Cgroup-Scalability、Serverless-Cold-Start、Container-Isolation、Lock-Contention。
+- **相关系统与工具**：Linux-Cgroup、[[Kubernetes]]、OpenWhisk、Fn-Project、crun。

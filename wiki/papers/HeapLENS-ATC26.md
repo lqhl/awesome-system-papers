@@ -80,6 +80,6 @@ HeapLENS 由 Clang 源码插桩日志库、离线分配日志处理器、可视�
 
 ## 关联脉络
 
-- **底层机制与概念**：[[Memory-Layout]]、[[Cache-Locality]]、[[Memory-Allocation]]、[[Epoch-Based-Reclamation]]、[[False-Sharing]]、[[Huge-Pages]]
-- **涉及系统与基线工具**：[[RocksDB]]、[[Valkey]]、[[HNSWLib]]、[[jemalloc]]、[[mimalloc]]、[[ASCYLIB]]、[[perf-c2c]]
-- **演进与对比线索**：继承并自动化了 Arbel-Raviv 等人（ATC 2018）对并发搜索树内存布局反模式的手工分析方法，在 [[Memory-Profiling]] 维度上补齐了 MemoView 与 AllocRay 缺少 C/C++ 类型、嵌套 `placement new` 追踪及大规模页面代表性采样聚类的短板，并验证了结构化剖析导出赋能 [[AI-Assisted-Performance-Engineering]]（LLM 自动调优系统代码）的新范式。
+- **底层机制与概念**：Memory-Layout、Cache-Locality、Memory-Allocation、Epoch-Based-Reclamation、False-Sharing、Huge-Pages
+- **涉及系统与基线工具**：[[RocksDB]]、[[Redis|Valkey]]、HNSWLib、jemalloc、mimalloc、ASCYLIB、perf-c2c
+- **演进与对比线索**：继承并自动化了 Arbel-Raviv 等人（ATC 2018）对并发搜索树内存布局反模式的手工分析方法，在 Memory-Profiling 维度上补齐了 MemoView 与 AllocRay 缺少 C/C++ 类型、嵌套 `placement new` 追踪及大规模页面代表性采样聚类的短板，并验证了结构化剖析导出赋能 AI-Assisted-Performance-Engineering（LLM 自动调优系统代码）的新范式。

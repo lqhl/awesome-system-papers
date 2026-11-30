@@ -73,6 +73,6 @@ TwinCache 采用**推理面（RAG Inference Plane）、缓存数据面（Cache D
 
 ## 关联脉络
 
-- **与面向检索局部性的 RAG 缓存系统对比**：与仅缓存检索结果的 [[Proximity-Middleware25]]（基于查询嵌入阈值直接复用历史文档列表）和 [[HaS-arXiv26]]（受限范围投机检索+同源性校验）不同，TwinCache 将局部性利用贯穿至重排阶段，利用历史重排反馈 $H(c)$ 构造紧凑候选集，并通过区域准入 $\theta_g$ 与重排置信度 $\theta_f$ 双重校验防范假命中（§4.5、§6）。
-- **与生成侧 KV Cache 复用方案互补**：[[RAGCache-TOCS25]]、[[CacheBlend-EuroSys25]]、[[TurboRAG-EMNLP25]] 与 [[RAGBoost-arXiv25]] 主要围绕消除 LLM prefill 的重复注意力计算展开，而 TwinCache 聚焦于 prefill 之前的检索与重排双瓶颈，其产出最终可直接与 [[vLLM]]、[[SGLang]] 等引擎的 [[Chunked-Prefill]] 及跨请求 KV 复用机制叠加（§6）。
-- **与 RAG 管线调度及并发优化系统协同**：同期的 [[PipeRAG-KDD25]]、[[AquaPipe-SIGMOD25]]、[[RAGO-ISCA25]] 与 [[Metis-SOSP25]]（以及同团队相关的 [[Omnia-HPDC26]]）主要通过流水线并行、磁盘预取或查询级配置自适应来掩盖检索/生成延迟；TwinCache 则通过“局部性剪枝候选规模 + 优先级重排与预填充重叠”从工作量与关键路径两方面联合减负（§6）。
+- **与面向检索局部性的 RAG 缓存系统对比**：与仅缓存检索结果的 Proximity-Middleware25（基于查询嵌入阈值直接复用历史文档列表）和 HaS-arXiv26（受限范围投机检索+同源性校验）不同，TwinCache 将局部性利用贯穿至重排阶段，利用历史重排反馈 $H(c)$ 构造紧凑候选集，并通过区域准入 $\theta_g$ 与重排置信度 $\theta_f$ 双重校验防范假命中（§4.5、§6）。
+- **与生成侧 KV Cache 复用方案互补**：RAGCache-TOCS25、CacheBlend-EuroSys25、TurboRAG-EMNLP25 与 RAGBoost-arXiv25 主要围绕消除 LLM prefill 的重复注意力计算展开，而 TwinCache 聚焦于 prefill 之前的检索与重排双瓶颈，其产出最终可直接与 [[vLLM]]、[[SGLang]] 等引擎的 [[Chunked-Prefill]] 及跨请求 KV 复用机制叠加（§6）。
+- **与 RAG 管线调度及并发优化系统协同**：同期的 PipeRAG-KDD25、AquaPipe-SIGMOD25、RAGO-ISCA25 与 Metis-SOSP25（以及同团队相关的 Omnia-HPDC26）主要通过流水线并行、磁盘预取或查询级配置自适应来掩盖检索/生成延迟；TwinCache 则通过“局部性剪枝候选规模 + 优先级重排与预填充重叠”从工作量与关键路径两方面联合减负（§6）。

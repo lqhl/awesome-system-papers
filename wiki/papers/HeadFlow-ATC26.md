@@ -77,6 +77,6 @@ HeadFlow 将长上下文注意力激活管理重构为**头组生命周期规划
 
 ## 关联脉络
 
-- **核心技术概念**：[[Long-Context-Training]]、[[Activation-Offloading]]、[[GPU-Memory-Management]]、[[FlashAttention]]、[[Sequence-Parallelism]]
-- **核心关联系统/框架**：[[FlashAttention]]（HeadFlow 直接包装兼容 FA2/FA3 算子而不改动核心核函数）、[[Ulysses]] 与 [[RingAttention]]（典型长上下文 SP/CP 基线，HeadFlow 在单机内替代高通信开销的序列并行，并在大规模场景与之正交组合）、[[DeepSpeed]] / [[PyTorch-FSDP]]（提供参数/梯度/优化器并行底座）、[[MegaTrain]]（单卡卸载对比基线）
-- **技术脉络对比**：与在推理阶段按头粒度卸载 KV Cache 的 [[HeadInfer]] 以及借助 SSD 扩展推理 KV 容量的 [[Tutti]]、[[SolidAttention]] 同属细粒度异构分层脉络；但推理 KV 只需解决跨解码步的只读缓存驻留，而 HeadFlow 首次将“头独立性”推进到**训练期前向-反向跨层生命周期调度**，把重算、CPU 锁页内存、GPUDirect Storage 与有界暂存通道纳入统一的暴露代价 ILP 规划框架，使卸载从“显存不足时的保底降级手段”转变为可被长上下文注意力计算掩盖的一等并行维度（§1、§10）。
+- **核心技术概念**：Long-Context-Training、Activation-Offloading、[[GPU-Memory-Management]]、[[FlashAttention]]、Sequence-Parallelism
+- **核心关联系统/框架**：[[FlashAttention]]（HeadFlow 直接包装兼容 FA2/FA3 算子而不改动核心核函数）、Ulysses 与 RingAttention（典型长上下文 SP/CP 基线，HeadFlow 在单机内替代高通信开销的序列并行，并在大规模场景与之正交组合）、[[DeepSpeed]] / PyTorch-FSDP（提供参数/梯度/优化器并行底座）、MegaTrain（单卡卸载对比基线）
+- **技术脉络对比**：与在推理阶段按头粒度卸载 KV Cache 的 HeadInfer 以及借助 SSD 扩展推理 KV 容量的 Tutti、SolidAttention 同属细粒度异构分层脉络；但推理 KV 只需解决跨解码步的只读缓存驻留，而 HeadFlow 首次将“头独立性”推进到**训练期前向-反向跨层生命周期调度**，把重算、CPU 锁页内存、GPUDirect Storage 与有界暂存通道纳入统一的暴露代价 ILP 规划框架，使卸载从“显存不足时的保底降级手段”转变为可被长上下文注意力计算掩盖的一等并行维度（§1、§10）。

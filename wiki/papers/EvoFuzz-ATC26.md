@@ -83,6 +83,6 @@ EvoFuzz 采用“种子选择 → 组合式变异器选择 → 执行与反馈�
 
 ## 关联脉络
 
-- **核心技术概念**：[[Fuzzing]]、[[JIT-Compilation]]、[[Compiler-Testing]]、[[Graph-Based-IR]]。
-- **JVM JIT 模糊测试直接谱系**：本文直接对比并演进自探索编译模式交织的 [[Artemis]] 与探索优化类别交互的 [[MopFuzzer]]，并与模板合成类的 [[JavaTailor]]、覆盖率引导的 [[JITfuzz]] 及协同调度类的 [[SJFuzz]] 共同构成 JVM 测试谱系；同时借鉴了面向 JavaScript JIT 优化主干路径引导的 [[OptFuzz]]、对称差集合度量及基于马尔可夫链建模的灰盒模糊测试思想。
+- **核心技术概念**：[[Fuzzing]]、JIT-Compilation、Compiler-Testing、Graph-Based-IR。
+- **JVM JIT 模糊测试直接谱系**：本文直接对比并演进自探索编译模式交织的 Artemis 与探索优化类别交互的 MopFuzzer，并与模板合成类的 JavaTailor、覆盖率引导的 JITfuzz 及协同调度类的 SJFuzz 共同构成 JVM 测试谱系；同时借鉴了面向 JavaScript JIT 优化主干路径引导的 OptFuzz、对称差集合度量及基于马尔可夫链建模的灰盒模糊测试思想。
 - **同期编译与安全测试工作**：在同届 ATC 2026 的程序分析与模糊测试脉络中，[[DeSan-ATC26]] 与 [[SubSan-ATC26]] 致力于降低内存安全 Sanitizer 在模糊测试与 CI 中的运行时插桩开销，而 EvoFuzz 则聚焦于编译器内部 IR 演化的细粒度反馈与组合调度，两者分别从“提升单次测试执行效率”和“优化编译器内部缺陷探索信号”两个正交维度推进系统级自动化测试。

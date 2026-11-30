@@ -20,7 +20,7 @@ updated: 2026-11-29
 
 1. **CPU-binding（如 IaaS 或指定 `target-cpu=native` 编译）**：能充分利用专用指令集扩展，在部分计算密集型负载上可提升吞吐高达 **40%**（图 2），但在平台侧导致集群资源池严重碎片化、调度受阻与利用率低下，同时将复杂的硬件选型负担转嫁给开发者。
 2. **ISA-binding（传统 FaaS / CaaS 仅选择 x86-64 或 ARM64）**：保证了同构指令集内的调度灵活性，却迫使开发者采用保守的通用指令集编译而白白损失硬件加速收益，且依然无法跨 ISA（如将 x86-64 容器调度至空闲 ARM 节点）运行。
-3. **现有折中方案的局限**：基于 CPUID 的运行时多路径分发（如 OpenSSL、FFmpeg）维护成本高且膨胀二进制体积；多目标打包（uber-packaging）造成存储成倍增长；部署期按目标机器重新编译（如 [[XaaS]]）则引入不可接受的冷启动延迟（§2.2、§4.4）。
+3. **现有折中方案的局限**：基于 CPUID 的运行时多路径分发（如 OpenSSL、FFmpeg）维护成本高且膨胀二进制体积；多目标打包（uber-packaging）造成存储成倍增长；部署期按目标机器重新编译（如 XaaS）则引入不可接受的冷启动延迟（§2.2、§4.4）。
 
 通过对 AWS EC2 三类同规格实例（Intel C7i、AMD C7a、Graviton3 C7g）与 [[SeBS]] 基准套件的深入剖析，作者提炼出两项核心洞察（§2.2–§2.3）：
 
@@ -34,7 +34,7 @@ updated: 2026-11-29
 1. **应用拆分与延迟绑定机制（§3.1，图 5）**：
    - 将应用建模为懒加载 **Tile** 依赖图：开发者仅需提交编译为跨架构可移植 **WebAssembly（Wasm）** 的**用户代码 Tile**，以及描述所调用库与函数的 JSON 清单（**Tile Dependencies**）。
    - 平台拥有全局硬件可观测性，由平台维护 **Tile Registry**，为集群中每种机器类型与微架构预先编译并优化常用性能关键库（如 FFmpeg、ONNX 等）作为原生共享**库 Tile**（亦支持开发者上传自定义库 Tile）。
-   - 应用真正被调度到某台节点后，由节点上的 Mosaic 运行时在 `/init` 阶段按目标机器硬件拉取对应的原生优化库 Tile，并将其以 **host functions** 形式动态注入 Wasm 引擎（底层基于 Rust、[[Wasmtime]] 与 [[WASI]] 实现，§3.3）。后续 `/run` 调用可复用已初始化的 Wasm 引擎，仅每次重建边界检查的线性 **Wasm Memory** 以清空残留状态并避免内存碎片（§3.1.1）。
+   - 应用真正被调度到某台节点后，由节点上的 Mosaic 运行时在 `/init` 阶段按目标机器硬件拉取对应的原生优化库 Tile，并将其以 **host functions** 形式动态注入 Wasm 引擎（底层基于 Rust、Wasmtime 与 WASI 实现，§3.3）。后续 `/run` 调用可复用已初始化的 Wasm 引擎，仅每次重建边界检查的线性 **Wasm Memory** 以清空残留状态并避免内存碎片（§3.1.1）。
 2. **零拷贝 FFI Trampoline 跨界机制（§3.1.2，图 6）**：
    - 解决 Wasm 宿主函数原生仅支持 32/64 位整数与浮点数原语（C1）、以及动态加载共享库缺乏编译期类型检查（C2）两大难题。
    - 每个库 Tile 对外暴露单一的 FFI 分发入口（**trampoline facade**），接收目标函数标识与参数数组。用户代码调用库函数时，仅将位于线性 Wasm Memory 中的对象（如字符串、数组、图像缓冲区）指针与长度作为整数传入；trampoline 从 Wasm Memory 原地重建高层数据结构指针并直调原生库，避免跨边界深拷贝与序列化开销（图 6）。
@@ -45,7 +45,7 @@ updated: 2026-11-29
 
 ## 关键证据
 
-作者将 [[SeBS]] 10 项代表性基准改编至 Rust，在 AWS EC2（`c7i.4xlarge` Intel Xeon、`c7a.4xlarge` AMD EPYC、`c7g.4xlarge` Graviton3，均为 16 vCPU / 32 GB DDR5）以及本地 Xeon Gold 6530 节点上，与 CPU-binding、ISA-binding、[[XaaS]] 和 uber-packaging 进行对比评估（§4）：
+作者将 [[SeBS]] 10 项代表性基准改编至 Rust，在 AWS EC2（`c7i.4xlarge` Intel Xeon、`c7a.4xlarge` AMD EPYC、`c7g.4xlarge` Graviton3，均为 16 vCPU / 32 GB DDR5）以及本地 Xeon Gold 6530 节点上，与 CPU-binding、ISA-binding、XaaS 和 uber-packaging 进行对比评估（§4）：
 
 - **真实 Trace 下的调度尾延迟与利用率（§4.2，图 8，表 2）**：
   - 回放 Azure Functions 公开 trace 第 2 天第 15 小时（1 小时共 **42,376,709** 次调用、**23,598** 个函数），按 Cloudspecs 比例构建 100 节点异构虚拟集群（53% C7i、17% C7a、30% C7g）。
@@ -67,6 +67,6 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **核心技术与机制**：[[Serverless-Computing]]、[[WebAssembly]]、[[Lazy-Binding]]、[[Hardware-Heterogeneity]]、[[Performance-Portability]]。
-- **对比与支撑生态**：[[XaaS]]（部署期源码/IR 编译容器）、[[SeBS]]（Serverless 基准套件）、[[OpenWhisk]]、[[Wasmtime]]、[[WASI]]、[[Firecracker]]。
+- **核心技术与机制**：[[Serverless-Computing]]、WebAssembly、Lazy-Binding、Hardware-Heterogeneity、Performance-Portability。
+- **对比与支撑生态**：XaaS（部署期源码/IR 编译容器）、[[SeBS]]（Serverless 基准套件）、OpenWhisk、Wasmtime、WASI、[[Firecracker]]。
 - **同届与相关 Serverless 系统**：[[Faastion-ATC26]]（同样基于 [[SeBS]] 揭示原生库主导 Serverless 执行时间，但专注解决原生库越界与宿主/跨调用隔离问题）、[[HybridFaaS-ATC26]]（面向异构 GPU Serverless 的并行策略混合自动扩缩容）。

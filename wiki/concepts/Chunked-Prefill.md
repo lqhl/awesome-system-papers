@@ -8,7 +8,7 @@ updated: 2026-11-30
 
 # 分块预填充（Chunked Prefill） (Chunked-Prefill)
 
-**分块预填充（Chunked Prefill）** 最初由 [[Sarathi]] / [[Sarathi-Serve]] 提出并在 [[vLLM]] 等推理引擎中成为默认机制：将长序列的 Prefill 阶段切分为固定上限的词元块（token chunks），与正在进行的 Decode 步合并批处理（piggybacking），从而在不显著牺牲算力利用率的前提下缓解长提示词对短请求与解码阶段的队头阻塞（[[Head-of-Line-Blocking]]）。
+**分块预填充（Chunked Prefill）** 最初由 Sarathi / Sarathi-Serve 提出并在 [[vLLM]] 等推理引擎中成为默认机制：将长序列的 Prefill 阶段切分为固定上限的词元块（token chunks），与正在进行的 Decode 步合并批处理（piggybacking），从而在不显著牺牲算力利用率的前提下缓解长提示词对短请求与解码阶段的队头阻塞（Head-of-Line-Blocking）。
 
 在 ATC 2026 的最新系统研究中，Chunked Prefill 的角色正从**引擎内部的批处理计算原语**，进一步演化为打通**上游检索/重排、多智能体数据流与异构多模态调度**的关键执行与控制边界（[[AgentMesh-ATC26]]、[[TwinCache-ATC26]]、[[RPS-Serve-ATC26]]）。
 
@@ -54,7 +54,7 @@ OSDI 2026 又把它推到两个新位置：一是**并行流水线的气泡控�
 
 - **准入成本聚类而非静态模态映射**：针对不同模型视觉编码与 LLM Prefill 耗时占比的巨大差异，前端结合线性回归（文本）与 90 分位回归（图像/视频）预测 `(latency, memory)` 准入成本，并通过 $k=3$ 聚类将请求动态划分为 **Sand（沙砾，轻量延迟敏感）**、**Pebbles（卵石，中等开销）** 与 **Rocks（巨石，重型长序列）**，避免超长文本被误判为轻量或短视频被过重惩罚（§3.3–§3.4）。
 - **老化优先级与块边界穿插**：Scheduler 每次迭代按跨队列动态优先级（静态层级权重 + 有界指数老化项，防止 Rocks 饥饿）计算调度分值，借助 vLLM Chunked Prefill 边界让刚到达的轻量 `Sand` 请求直接穿插进长 `Rock` 请求各 chunk 之间执行；若显存受限则复用 vLLM 基于重计算的抢占机制（§3.5, §4.1）。
-- **实测效果**：在 4× H100 单节点上相比全卡 TP vLLM 将归一化延迟降低 **5%–30%** 同时维持 **1%–15%** 低空闲率；相比分离式基线 [[ModServe]]，跨模型平均提升 GPU 利用率 **65%**、平均 TTFT 最高降低 **9.3×**（LLaVA-72B 从 28 秒降至 3 秒）（§4.2）。
+- **实测效果**：在 4× H100 单节点上相比全卡 TP vLLM 将归一化延迟降低 **5%–30%** 同时维持 **1%–15%** 低空闲率；相比分离式基线 ModServe，跨模型平均提升 GPU 利用率 **65%**、平均 TTFT 最高降低 **9.3×**（LLaVA-72B 从 28 秒降至 3 秒）（§4.2）。
 
 ### 4. 并行流水线中的 chunk 控制与全局指标耦合（OSDI 2026）
 **对 ATC 的定位：演进 + 印证。** ATC 已把 chunk 边界当作调度介入点（RPS 的抢占边界、AgentMesh 的流控变量）；OSDI 2026 证明它在 PP 流水线与全局路由中同样是第一类控制变量。
@@ -77,7 +77,7 @@ OSDI 2026 又把它推到两个新位置：一是**并行流水线的气泡控�
 | **OSDI 2026 对照** | [[Hwang-PipelineServing-OSDI26]]：PP 内动态/预测式 chunk + microbatch 再平衡，TP 达成率 1.9% vs PP_static 92.5% | [[Strata-OSDI26]]：`loading_bound` 组批 + delay hit + decode 气泡填充 | [[Zhang-SimpleScheduler-OSDI26]]：P-token 把排队 prefill token 暴露为全局指标 |
 
 ### 共识与演进脉络
-1. **从「保 Decode」走向「消屏障与压 TTFT」**：[[Sarathi-Serve]] 最初用 Chunked Prefill 解决长 Prefill 拖垮同批 Decode 延迟（TPOT）；而在 ATC 2026 这批系统中，Chunked Prefill 的首要价值扩展为**打破跨阶段等待屏障**（[[AgentMesh-ATC26]]、[[TwinCache-ATC26]]）与**在共享集群中为高优先级轻量请求切出低 TTFT 缝隙**（[[RPS-Serve-ATC26]]）。
+1. **从「保 Decode」走向「消屏障与压 TTFT」**：Sarathi-Serve 最初用 Chunked Prefill 解决长 Prefill 拖垮同批 Decode 延迟（TPOT）；而在 ATC 2026 这批系统中，Chunked Prefill 的首要价值扩展为**打破跨阶段等待屏障**（[[AgentMesh-ATC26]]、[[TwinCache-ATC26]]）与**在共享集群中为高优先级轻量请求切出低 TTFT 缝隙**（[[RPS-Serve-ATC26]]）。
 2. **与非顺序语义/分支重构正交**：Chunked Prefill 本质上仍沿着因果前缀（causal prefix）按顺序增量推进计算；而当上下文由多个独立子任务组成时，[[AgentMesh-ATC26]] 进一步指出纯线性分块不足以消除掉队分支等待，需与 **Branch-Parallel Prefill（BPP）** 结合——先对各分支独立流式预填充，再在解码前通过不到 1 ms 的 RoPE 原地旋转完成位置重对齐（§4.3）。
 3. **从「实例内私有参数」到「跨层控制变量」（OSDI 2026 演进）**：Hwang 让 chunk 受流水深度约束（调一次等 $D_p$ 轮），Strata 让它受 I/O 比值约束，LMETRIC 把它暴露为全局路由指标；Hwang 在可行域内取最小 chunk，也与 AgentMesh 的边际敏感度调块、TwinCache 的优先级层触发同向——**块大小应由下游约束反解**。
 
@@ -106,4 +106,4 @@ OSDI 2026 又把它推到两个新位置：一是**并行流水线的气泡控�
 - [[RPS-Serve-ATC26]] — 复用 vLLM Chunked Prefill 边界实现多模态请求的模态感知抢占与穿插调度
 - [[Hwang-PipelineServing-OSDI26]] — 在 PP 流水线内把固定 chunk 变成预测式控制环
 - [[Strata-OSDI26]] — 以 loading_bound 把分块边界变为 I/O 配平单位
-- [[vLLM]] / [[Sarathi-Serve]] / [[KV-Cache]] / [[Head-of-Line-Blocking]]
+- [[vLLM]] / Sarathi-Serve / [[KV-Cache]] / Head-of-Line-Blocking

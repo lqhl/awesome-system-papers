@@ -73,6 +73,6 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **核心技术概念**：[[NVMe-FDP]]、[[LSM-Tree]]、[[Write-Amplification]]、[[Compaction-Policy]]、[[Data-Placement]]
-- **核心关联系统与平台**：[[RocksDB]]、[[WARP]]（FAST '26 提出的高保真 FDP SSD 仿真平台，为本工作提供底层媒体可见性基准）、[[CacheLib]]（Meta 将缓存池映射至 FDP handle 的对照实践）、[[FDPFS]]、[[DOGI]]（FAST '26 提出的面向分区存储的 ML 寿命聚类框架）
-- **同会与领域对照**：同在 ATC '26 的 [[REFlash-ATC26]] 面向 TLC–QLC 分层写缓存利用“有界生命周期”与 [[NVMe-FDP]] 隔离主机写与 GC 流以降低总耐久成本；而 FDP-Rocks 聚焦单层 [[RocksDB]] 引擎内部，揭示了直接将 LSM 层级视为寿命代理的失效机理，展示了 ML 预测与主动 compaction 纠偏协同释放 FDP 硬件潜力的完整路径。
+- **核心技术概念**：NVMe-FDP、LSM-Tree、Write-Amplification、Compaction-Policy、Data-Placement
+- **核心关联系统与平台**：[[RocksDB]]、WARP（FAST '26 提出的高保真 FDP SSD 仿真平台，为本工作提供底层媒体可见性基准）、CacheLib（Meta 将缓存池映射至 FDP handle 的对照实践）、FDPFS、DOGI（FAST '26 提出的面向分区存储的 ML 寿命聚类框架）
+- **同会与领域对照**：同在 ATC '26 的 [[REFlash-ATC26]] 面向 TLC–QLC 分层写缓存利用“有界生命周期”与 NVMe-FDP 隔离主机写与 GC 流以降低总耐久成本；而 FDP-Rocks 聚焦单层 [[RocksDB]] 引擎内部，揭示了直接将 LSM 层级视为寿命代理的失效机理，展示了 ML 预测与主动 compaction 纠偏协同释放 FDP 硬件潜力的完整路径。

@@ -29,7 +29,7 @@ updated: 2026-11-30
 
 ### 1. 有状态容器实时迁移的端到端评估载体（[[SwiftBaton-ATC26]]）
 
-[[SwiftBaton-ATC26]] 将运行 **YCSB-A**（32 线程）的 **2 GB 内存 Redis 容器**作为核心端到端评估与参数消融负载，深入剖析了经 [[RDMA]] 强化的传统 [[CRIU]] hybrid-copy 迁移瓶颈：
+[[SwiftBaton-ATC26]] 将运行 **YCSB-A**（32 线程）的 **2 GB 内存 Redis 容器**作为核心端到端评估与参数消融负载，深入剖析了经 [[RDMA]] 强化的传统 CRIU hybrid-copy 迁移瓶颈：
 
 - **停机与恢复瓶颈剖析**：在 2 GB Redis 容器迁移中，优化后的 hybrid-copy 仍需 **570 ms** 停机时间（含 checkpoint 116 ms、内存准备屏障 `vmsplice`-and-pipe 166 ms、restore 288 ms）；其中结构性状态串行重建占主导（仅 Network 重建即需 178.77 ms、Mounts dump 需 58.28 ms），且用户态缺页延迟高达约 70 µs。
 - **分阶段重建与性能突破**：SwiftBaton 通过占位符松弛将低易变结构重建前移至预暂停（PS）阶段，并以按页提取（`SwiftBaton-K` 单页缺页约 7 µs，`SwiftBaton-U` 约 15 µs）与稀疏 A/D 位热页分桶消除内存导出屏障。在 25 Gbps 限流下，2 GB Redis 容器停机压缩至 **40 ms**，`TTR_50`、`TTR_90`、`TTR_100` 分别达到 **40 ms、72 ms、188 ms**（较优化版 hybrid-copy 分别提升 **14.2×、17.7×、14.6×、6.3×**），且 PS 轻量采样对 Redis 吞吐影响低于 **2%**（p99 延迟升高 5%）。
@@ -103,4 +103,4 @@ updated: 2026-11-30
 - **核心相关论文**：[[SwiftBaton-ATC26]]、[[CBC-ATC26]]、[[HeapLENS-ATC26]]
 - **OSDI 2026 相关论文**：[[FORGE-OSDI26]]、[[PeeR-OSDI26]]、[[M3U-OSDI26]]、[[RamRyder-OSDI26]]、[[Zeng-CompactionFree-Defrag-OSDI26]]、[[Janus-OSDI26]]、[[MwaitSched-OSDI26]]、[[Mimesys-OSDI26]]、[[Xkernel-OSDI26]]、[[DPA-Store-OSDI26]]、[[WriteGuards-OSDI26]]
 - **其他关联论文**：[[FM2-ATC26]]、[[Scalpel-ATC26]]、[[ZswapBoost-ATC26]]、[[Courier-ATC26]]、[[IBTpoline-ATC26]]、[[SubSan-ATC26]]、[[Paznikov-TSanOpt-ATC26]]、[[FaaSRep-ATC26]]、[[HybridFaaS-ATC26]]、[[MCPGateway-ATC26]]、[[CacheFS-ATC26]]
-- **相关概念与机制**：[[Container-Live-Migration]]、[[Memory-Tiering]]、[[CXL]]、[[Huge-Pages]]、[[Memory-Layout]]、[[Cache-Locality]]、[[RDMA]]
+- **相关概念与机制**：Container-Live-Migration、[[Memory-Tiering]]、[[CXL]]、Huge-Pages、Memory-Layout、Cache-Locality、[[RDMA]]

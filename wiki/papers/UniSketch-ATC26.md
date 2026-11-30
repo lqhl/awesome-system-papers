@@ -101,6 +101,6 @@ UniSketch 由 **Record-All（MV2B，占 $M_1$ 内存）** 与 **Heavy Part（桶
 
 ## 关联脉络
 
-- **核心概念**：[[Flow-Spread-Measurement]] · [[Sketch-Data-Structures]] · [[Martingale-Estimation]] · [[Programmable-Switches]]
-- **相关系统与平台**：[[UniSketch]] · [[Intel-Tofino]] · [[M2D]] · [[SpreadSketch]] · [[rSkt]]
-- **评测数据集**：[[CAIDA]] · [[Flickr]] · [[LiveJournal]]
+- **核心概念**：Flow-Spread-Measurement · Sketch-Data-Structures · Martingale-Estimation · Programmable-Switches
+- **相关系统与平台**：UniSketch · [[Intel-Tofino]] · M2D · SpreadSketch · rSkt
+- **评测数据集**：CAIDA · Flickr · LiveJournal

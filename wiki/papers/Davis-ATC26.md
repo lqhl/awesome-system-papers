@@ -78,5 +78,5 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **核心技术概念**：[[Atomicity-Violation-Detection]]、[[Distributed-Transaction-Testing]]、[[State-Aware-Fault-Injection]]、[[Cross-Partition-Workload-Synthesis]]。
-- **直接关联与对比系统**：本文基于 [[ChaosBlade]] 与 [[LLVM]] 构建面向 [[MySQL-NDB-Cluster]]、[[TiDB]]、[[PolarDB-X]]、[[MariaDB-Galera-Cluster]]、[[OceanBase]] 和 [[Citus]] 的分布式事务原子性检测体系；在方法论上直接对比系统级故障注入框架 [[Jepsen]]、[[Mallory]]、[[Depstate]] 以及面向单机或特定事务语义的测试工具 [[DDLumos]]、[[TxCheck]]、[[IsoRel]]、[[Elle]] 与 [[Cobra]]。与同届关注端侧网络操作系统消息级竞争的 [[NosRacer-ATC26]] 相比，二者均采用“抽象通信模型 + 运行时主动扰动注入 + 状态偏离预言”思路解决静默状态破坏缺陷，但 Davis 聚焦多节点分布式事务提交协议与跨分片数据一致性重放验证。
+- **核心技术概念**：Atomicity-Violation-Detection、Distributed-Transaction-Testing、State-Aware-Fault-Injection、Cross-Partition-Workload-Synthesis。
+- **直接关联与对比系统**：本文基于 ChaosBlade 与 [[LLVM]] 构建面向 MySQL-NDB-Cluster、TiDB、PolarDB-X、MariaDB-Galera-Cluster、OceanBase 和 Citus 的分布式事务原子性检测体系；在方法论上直接对比系统级故障注入框架 Jepsen、Mallory、Depstate 以及面向单机或特定事务语义的测试工具 DDLumos、TxCheck、IsoRel、Elle 与 Cobra。与同届关注端侧网络操作系统消息级竞争的 [[NosRacer-ATC26]] 相比，二者均采用“抽象通信模型 + 运行时主动扰动注入 + 状态偏离预言”思路解决静默状态破坏缺陷，但 Davis 聚焦多节点分布式事务提交协议与跨分片数据一致性重放验证。

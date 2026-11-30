@@ -77,5 +77,5 @@ RAIF 构建于 `Syzkaller` 之上，围绕“资源工作负载生成—资源�
 
 ## 关联脉络
 
-- **核心技术概念**：[[OS-Service-Fuzzing]]、[[Resource-State-Awareness]]、[[IPC-Fuzzing]]、[[Feedback-Guided-Mutation]]。
-- **相关系统与工作**：本文基于 [[Syzkaller]] 构建，在端侧系统服务领域与面向 Android 原生服务的接口分析模糊器 [[FANS]]、[[NASS]] 以及早期协议/资源感知模糊器（`BinderCracker`、`MachFuzzer`、`SyzGen++`、`FUZZNG`）形成直接对比；与同届面向异步消息竞争检测的 [[NosRacer-ATC26]] 相比，二者共同关注跨组件/跨客户端状态交互与消息顺序敏感缺陷，但 `NosRacer` 聚焦无源码中间件改造约束下的生产测试套可控延时扰动，而 `RAIF` 则聚焦覆盖导向灰盒模糊测试中从“到达 handler”向“驱动有状态资源管线跃迁”的跨越。
+- **核心技术概念**：OS-Service-Fuzzing、Resource-State-Awareness、IPC-Fuzzing、Feedback-Guided-Mutation。
+- **相关系统与工作**：本文基于 Syzkaller 构建，在端侧系统服务领域与面向 Android 原生服务的接口分析模糊器 FANS、NASS 以及早期协议/资源感知模糊器（`BinderCracker`、`MachFuzzer`、`SyzGen++`、`FUZZNG`）形成直接对比；与同届面向异步消息竞争检测的 [[NosRacer-ATC26]] 相比，二者共同关注跨组件/跨客户端状态交互与消息顺序敏感缺陷，但 `NosRacer` 聚焦无源码中间件改造约束下的生产测试套可控延时扰动，而 `RAIF` 则聚焦覆盖导向灰盒模糊测试中从“到达 handler”向“驱动有状态资源管线跃迁”的跨越。

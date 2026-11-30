@@ -70,6 +70,6 @@ LifeSketch 围绕四项约束设计：区分单流（`[R1]`）、按生命周期
 
 ## 关联脉络
 
-- **核心技术概念**：[[Cardinality-Estimation]]、[[Adaptive-Sampling]]、[[Programmable-Data-Plane]]、[[Flow-Lifecycle-Management]]
-- **核心实体与基线系统**：[[Intel-Tofino]]、[[P4]]、[[HyperLogLog]]、[[SHE]]、[[SmartCookie]]
-- **学术谱系**：继承了指纹采样与轻量驱逐思想（如 HeavyKeeper、Elastic Sketch），同时弥补了经典插入型基数估计（[[HyperLogLog]]、HLL-TC）与滑动窗口流测量（[[SHE]]、TardySketch）缺乏单流删除语义的空白；与面向硬件数据平面的可删集合结构（SetD4、[[SmartCookie]]）形成互补——后者侧重成员判断，LifeSketch 侧重无偏活跃基数估计。
+- **核心技术概念**：Cardinality-Estimation、Adaptive-Sampling、[[Programmable-Data-Plane]]、Flow-Lifecycle-Management
+- **核心实体与基线系统**：[[Intel-Tofino]]、[[P4]]、HyperLogLog、SHE、SmartCookie
+- **学术谱系**：继承了指纹采样与轻量驱逐思想（如 HeavyKeeper、Elastic Sketch），同时弥补了经典插入型基数估计（HyperLogLog、HLL-TC）与滑动窗口流测量（SHE、TardySketch）缺乏单流删除语义的空白；与面向硬件数据平面的可删集合结构（SetD4、SmartCookie）形成互补——后者侧重成员判断，LifeSketch 侧重无偏活跃基数估计。

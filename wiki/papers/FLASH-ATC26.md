@@ -19,7 +19,7 @@ updated: 2026-11-29
 随着 GPU 机密计算（Confidential Computing，如 Intel TDX / AMD SEV-SNP 搭配 NVIDIA Hopper H100 / Blackwell B200 GPU TEE）被用于保护生产环境 LLM 推理中的模型权重与用户数据，长周期运行（尤其是累积大量 KV cache 的 Agentic 推理会话）的高可用与容错成为紧迫需求（§1）。然而，在 GPU CC 威胁模型下，云厂商和 Hypervisor 不可信，既无法直接读取或快照 GPU 显存，也明确声明不支持机密 GPU VM 的备份与热迁移。同时，在机密 GPU 上构建检查点/恢复（Checkpoint/Restore，C/R）面临两重结构性瓶颈（§4）：
 
 1. **PCIe 加密路径的 5.5× 带宽惩罚与双重加解密开销（§4.1，表 1）**：由于 CPU–GPU 间的 PCIe 总线不可信，任何离开 GPU HBM 的数据都必须先由 GPU Copy Engine（CE）在 Compute Protected Region（CPR）内部使用 SPDM 会话密钥 $K_{D2H}$ 进行 AES-GCM 加密，再通过非受保护的 bounce buffer 完成 push-pull 传输，最后在 CVM 内解密。实测 H100 PCIe 开启 TDX CC 后，无论是同步还是异步 `cudaMemcpy`，H2D/D2H 带宽均从 Legacy 模式的 40.88 / 40.81 GB/s 暴跌至 7.31 / 7.37 GB/s（约 5.5× 下降），其中 AES-GCM 加解密占 49.6%、bounce buffer 拷贝占 30.6%，合计 80.2% 开销位于主机侧。一次 stop-the-world 全量转储（80 GB HBM）需停顿 10.9 s；基线安全 C/R 模型（§3，图 2）还需在 CPU 侧将 $K_{D2H}$ 密文解密后再用检查点密钥 $K_{CKPT}$ 重新加密落盘，引入冗余密码学开销。
-2. **传统脏页追踪粒度与 LLM 推理特征不匹配（§4.2，图 3）**：LLM 推理实际脏数据写速率较低（≤ 1 GB/s），但 GPU 缺乏硬件脏位（dirty bit）。现有基于缓冲区的追踪（如 [[PhoenixOS-SOSP25|PhoenixOS]]）只要内核传入可变指针便标记整个预分配 KV cache 缓冲区，导致平均脏速率虚高至 2.8 GB/s（并发拷贝窗口内几乎全量变脏，停顿仍达 11.3 s）；而基于离线 PTX 静态分析的字节级追踪（如 GCR）依赖特定内核实现，遇到运行时编译或间接寻址即退化为缓冲区粒度，且其采用的增量检查点（incremental checkpoint）会导致停顿时间随检查点间隔拉长而逼近全量拷贝。
+2. **传统脏页追踪粒度与 LLM 推理特征不匹配（§4.2，图 3）**：LLM 推理实际脏数据写速率较低（≤ 1 GB/s），但 GPU 缺乏硬件脏位（dirty bit）。现有基于缓冲区的追踪（如 PhoenixOS）只要内核传入可变指针便标记整个预分配 KV cache 缓冲区，导致平均脏速率虚高至 2.8 GB/s（并发拷贝窗口内几乎全量变脏，停顿仍达 11.3 s）；而基于离线 PTX 静态分析的字节级追踪（如 GCR）依赖特定内核实现，遇到运行时编译或间接寻址即退化为缓冲区粒度，且其采用的增量检查点（incremental checkpoint）会导致停顿时间随检查点间隔拉长而逼近全量拷贝。
 
 **核心洞察**：一方面，并发检查点（concurrent checkpoint）的 stop-and-copy 停顿仅取决于脏数据速率与 D2H 带宽，而不随检查点间隔增长；另一方面，驱动层本就通过 bounce buffer 接收已经由 GPU 硬件加密的 $K_{D2H}$ 密文，且 GPU 内存管理单元（GMMU）借助 Unified Virtual Memory（UVM）原生支持基于写保护的缺页拦截。因此，只要在**检查点路径直接保留 $K_{D2H}$ 密文**，并在 **UVM 驱动边界以写错误（write-fault）追踪 2 MB 脏页**，即可在不修改上层推理框架源码或离线分析 PTX 的前提下，将加密路径与脏追踪同时与硬件隔离边界对齐（§4.3）。
 
@@ -35,7 +35,7 @@ FLASH 围绕“混合密钥封装、UVM 写错误追踪、静态分配剔除”�
 2. **基于 UVM 写错误的细粒度脏页追踪（§5.3，图 5）**：
    - **零源码改动的 UVM 接管**：通过 `LD_PRELOAD` 将应用层的 `cudaMalloc` 拦截替换为 `cudaMallocManaged`，并立即调用 `cudaMemPrefetchAsync` 将分配页预取驻留至 GPU HBM，既避免内核启动时产生昂贵的页迁移缺页，又将全部显存纳入 UVM 页权限管理。
    - **并发拷贝–停顿拷贝追踪流程**：检查点启动时将受管页设为只读（Read-Only，RO）并启动异步 IOCTL 并发拷贝；窗口期内的任意 CUDA 内核写操作在提交前被 GPU MMU 拦截为写错误，UVM 驱动将其记入脏位图并恢复为读写（RW）权限，此后该页在当前窗口内不再触发缺页；当应用运行至原生 `cudaDeviceSynchronize` 静默点时进入 stop-and-copy 阶段，仅通过单次多区域聚合 IOCTL 拷贝脏位图标记的增量页面，随后全部恢复 RW。
-   - **抑制缺页放大（Fault Amplification）**：若按 4 KB 追踪会产生海量缺页风暴，而原生 UVM 需 512 个连续 4 KB 页同时缺页才会合并为 2 MB。FLASH 在某 2 MB 区域首次发生 4 KB 写错误时**主动将其升级为单个 2 MB 页错误**（将最多 512 次缺页摊销为 1 次，单次往返延迟约 25 µs），虽相比字节级追踪引入约 1.9× 的过标记，但高度契合 [[vLLM]] [[PagedAttention]] 连续分配与顺序写块的特性，且仅在并发拷贝窗口期开启追踪。
+   - **抑制缺页放大（Fault Amplification）**：若按 4 KB 追踪会产生海量缺页风暴，而原生 UVM 需 512 个连续 4 KB 页同时缺页才会合并为 2 MB。FLASH 在某 2 MB 区域首次发生 4 KB 写错误时**主动将其升级为单个 2 MB 页错误**（将最多 512 次缺页摊销为 1 次，单次往返延迟约 25 µs），虽相比字节级追踪引入约 1.9× 的过标记，但高度契合 [[vLLM]] PagedAttention 连续分配与顺序写块的特性，且仅在并发拷贝窗口期开启追踪。
 
 3. **静态分配分类（Static Allocation Classification，§5.4）**：
    - 推理期间模型权重在加载后永不写入。FLASH 初始将全部页标记为静态候选页，一旦某页在脏位图中出现即永久晋升为动态页，数轮检查点后迅速收敛。
@@ -63,6 +63,6 @@ FLASH 围绕“混合密钥封装、UVM 写错误追踪、静态分配剔除”�
 
 ## 关联脉络
 
-- **GPU 检查点/恢复演进**：早期 stop-the-world 方案（CheCUDA、CRAC、NVIDIA `cuda-checkpoint`、CRIUgpu）在 GPU CC 下不可用或受 5.5× 带宽惩罚导致停顿长达 11 s；[[PhoenixOS-SOSP25|PhoenixOS]] 引入基于 API 追踪与 COW 的并发检查点，GCR（FAST 26）引入基于 PTX 阴影执行的字节级增量检查点，FLASH 则针对机密计算场景填补了加密语义与驱动层页追踪的空白。
-- **机密计算与状态连续性**：建立在 [[Intel-TDX]]、[[NVIDIA-Confidential-Computing]]（SPDM、CPR、Copy Engine AES-GCM）及 TEE 状态连续性与抗回滚机制（Memoir、[[ROTE-USENIXSec17|ROTE]]）之上，并与针对 GPU TEE 协同训练的 GPU Travelling（CCS 25）及机密 IO 演进方向（[[Trusted-IO]]）形成对比与衔接。
-- **LLM 推理与驱动层内存拦截**：利用了 [[vLLM]] / [[PagedAttention]] 的连续 KV cache 池分配特性来控制 2 MB 过标记代价，在通过拦截 CUDA 分配接口与修改开源 UVM 驱动提供透明系统能力方面，与同会议面向显存去重的 [[gKSM-ATC26]] 异曲同工。
+- **GPU 检查点/恢复演进**：早期 stop-the-world 方案（CheCUDA、CRAC、NVIDIA `cuda-checkpoint`、CRIUgpu）在 GPU CC 下不可用或受 5.5× 带宽惩罚导致停顿长达 11 s；PhoenixOS 引入基于 API 追踪与 COW 的并发检查点，GCR（FAST 26）引入基于 PTX 阴影执行的字节级增量检查点，FLASH 则针对机密计算场景填补了加密语义与驱动层页追踪的空白。
+- **机密计算与状态连续性**：建立在 Intel-TDX、NVIDIA-Confidential-Computing（SPDM、CPR、Copy Engine AES-GCM）及 TEE 状态连续性与抗回滚机制（Memoir、ROTE）之上，并与针对 GPU TEE 协同训练的 GPU Travelling（CCS 25）及机密 IO 演进方向（Trusted-IO）形成对比与衔接。
+- **LLM 推理与驱动层内存拦截**：利用了 [[vLLM]] / PagedAttention 的连续 KV cache 池分配特性来控制 2 MB 过标记代价，在通过拦截 CUDA 分配接口与修改开源 UVM 驱动提供透明系统能力方面，与同会议面向显存去重的 [[gKSM-ATC26]] 异曲同工。

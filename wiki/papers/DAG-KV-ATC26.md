@@ -74,6 +74,6 @@ DAG-KV 由离线阶段的**解耦知识管理（Decoupled Knowledge Management�
 
 ## 关联脉络
 
-- **核心技术概念**：[[KV-Cache]]、[[Knowledge-Reuse]]、[[Retrieval-Augmented-Generation]]、[[Knowledge-Graph]]、[[Attention-Propagation]]
-- **核心关联系统/模型**：[[KBLaM]]（DAG-KV 直接复用并扩展其独立知识 token 的 KV 注入接口）、[[CacheBlend]]（上下文 chunk 级 KV 复用与局部重算基线）、[[MSA]]（文档级潜态记忆稀疏注意力基线）、[[AutoSchemaKG]]、[[SubGraphRAG]]、[[AtlasKV]]、[[SGLang]]
-- **技术脉络对比**：不同于 [[CacheBlend]] 为修复重组上下文依赖而付出的在线重算代价，也不同于 [[MSA]] 随文档规模膨胀的 GPU 路由键查找与显存开销，DAG-KV 继承了 [[KBLaM]] 与 [[AtlasKV]] 的细粒度知识 token 复用与局部可更新优势，并首次通过轻量级的在线 DAG 恢复与单步有界矩阵注意力传播弥补了知识单元孤立编码的多跳推理短板。
+- **核心技术概念**：[[KV-Cache]]、Knowledge-Reuse、Retrieval-Augmented-Generation、Knowledge-Graph、Attention-Propagation
+- **核心关联系统/模型**：KBLaM（DAG-KV 直接复用并扩展其独立知识 token 的 KV 注入接口）、[[CacheBlend]]（上下文 chunk 级 KV 复用与局部重算基线）、MSA（文档级潜态记忆稀疏注意力基线）、AutoSchemaKG、SubGraphRAG、AtlasKV、[[SGLang]]
+- **技术脉络对比**：不同于 [[CacheBlend]] 为修复重组上下文依赖而付出的在线重算代价，也不同于 MSA 随文档规模膨胀的 GPU 路由键查找与显存开销，DAG-KV 继承了 KBLaM 与 AtlasKV 的细粒度知识 token 复用与局部可更新优势，并首次通过轻量级的在线 DAG 恢复与单步有界矩阵注意力传播弥补了知识单元孤立编码的多跳推理短板。

@@ -16,7 +16,7 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-在现代云平台中，Kubernetes、Borg 等调度器需要频繁迁移容器以提升资源利用率或应对维护缩容。对于 Redis、Memcached、VoltDB 等**有状态容器**，直接驱逐重启会丢失内存状态并断开活跃连接；而传统基于 [[CRIU]] 的实时迁移策略（stop-copy、pre-copy、post-copy、hybrid-copy）即便升级到高速 [[RDMA]] 传输与全内存数据路径，依然无法同时实现**极短停机时间（Downtime）**与**恢复后快速回到满吞吐（TTR，Time-to-Responsiveness）**（`§2.2`，图 2）。
+在现代云平台中，Kubernetes、Borg 等调度器需要频繁迁移容器以提升资源利用率或应对维护缩容。对于 Redis、Memcached、VoltDB 等**有状态容器**，直接驱逐重启会丢失内存状态并断开活跃连接；而传统基于 CRIU 的实时迁移策略（stop-copy、pre-copy、post-copy、hybrid-copy）即便升级到高速 [[RDMA]] 传输与全内存数据路径，依然无法同时实现**极短停机时间（Downtime）**与**恢复后快速回到满吞吐（TTR，Time-to-Responsiveness）**（`§2.2`，图 2）。
 
 作者剖析了经 RDMA 强化的 hybrid-copy 迁移 2 GB Redis 容器时的开销分布（`§2.2`，图 3），发现瓶颈不在网络带宽本身，而在**状态重建与页面完成方式**：
 1. **结构性状态在停机窗口（IS）内串行重建**：namespaces、cgroups、mounts、设备等低易变性内核对象数据量极小（数 KiB），但需要大量系统调用来 dump 与重建，耗费约 350 ms（仅 network namespace 与设备配置就占约 120 ms）。
@@ -74,5 +74,5 @@ SwiftBaton 由两个编排器与一个协同页面完成数据面构成，贯穿
 
 ## 关联脉络
 
-- **核心机制概念**：[[Container-Live-Migration]]、[[Staged-Reconstruction]]、[[Demand-Aware-Page-Completion]]、[[RDMA]]
-- **关键系统与基线**：[[CRIU]]（重构起点与所有基准底座）、[[PCLive]]（流水线恢复 pre-copy 基线）、[[MITOSIS]] / [[CXLfork]] / [[TrEnv]]（在文中抽象为仅优化远程缺页路径的 RemotePF 对比基准）、[[MigrOS]]（互补工作：迁移容器化 RDMA 应用自身的连接状态）、[[Redis]] / [[Memcached]] / [[VoltDB]]（端到端评估载体）
+- **核心机制概念**：Container-Live-Migration、Staged-Reconstruction、Demand-Aware-Page-Completion、[[RDMA]]
+- **关键系统与基线**：CRIU（重构起点与所有基准底座）、PCLive（流水线恢复 pre-copy 基线）、MITOSIS / CXLfork / TrEnv（在文中抽象为仅优化远程缺页路径的 RemotePF 对比基准）、MigrOS（互补工作：迁移容器化 RDMA 应用自身的连接状态）、[[Redis]] / Memcached / VoltDB（端到端评估载体）

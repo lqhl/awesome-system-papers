@@ -65,6 +65,6 @@ PTracer 采用三阶段流水线架构（§3，图 1），支持无源码 x86 �
 
 ## 关联脉络
 
-- 底层工具与相关追踪基线：结合了 [[Intel-Pin]] 动态二进制插桩框架、[[angr]] 二进制分析平台（`VEX` IR）、[[Valgrind]]（对比基线及下游 Memcheck/Cachegrind 消费端）与 `libipt`；继承并超越了基于循环骨架的静态追踪器 Spindle（ATC 2018）以及采样型硬件追踪器 MemGaze（CLUSTER 2022）。
-- 核心技术概念：围绕 [[Memory-Tracing]]、[[Dynamic-Binary-Instrumentation]]、[[Control-Flow-Tracing]] 与 [[Program-Slicing]] 展开跨层协同设计。
-- 下游应用场景与对照系统：直接赋能远端内存神经预取系统 FarSight（对比 FastSwap），并可在 [[DeathStarBench]] 微服务套件上替代高开销在线检测与无计数器云主机上的硬件性能剖析。
+- 底层工具与相关追踪基线：结合了 Intel-Pin 动态二进制插桩框架、angr 二进制分析平台（`VEX` IR）、Valgrind（对比基线及下游 Memcheck/Cachegrind 消费端）与 `libipt`；继承并超越了基于循环骨架的静态追踪器 Spindle（ATC 2018）以及采样型硬件追踪器 MemGaze（CLUSTER 2022）。
+- 核心技术概念：围绕 Memory-Tracing、Dynamic-Binary-Instrumentation、Control-Flow-Tracing 与 Program-Slicing 展开跨层协同设计。
+- 下游应用场景与对照系统：直接赋能远端内存神经预取系统 FarSight（对比 FastSwap），并可在 DeathStarBench 微服务套件上替代高开销在线检测与无计数器云主机上的硬件性能剖析。

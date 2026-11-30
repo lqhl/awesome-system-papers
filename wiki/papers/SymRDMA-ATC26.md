@@ -77,6 +77,6 @@ SymRDMA 由用户态拦截库 `libnprdma`（约 5,500 LoC，支持 `LD_PRELOAD` 
 
 ## 关联脉络
 
-- **与硬件 ODP 及编程模型的演进关系**：直接针对商用 [[RDMA]] 网卡 [[On-Demand-Paging]] 的同步阻塞与超长重传超时缺陷，在无需类似 PART 的全新网卡硬件或 SVA/PASID 硬件级 I/O 缺页改造（§6、§7）下，突破“拷贝 vs. 全局固定 vs. ODP 崩溃”三难困境。
-- **与内存解耦及存储分页系统的对比**：[[ODRP-NSDI25]] 将分页逻辑卸载至 SmartNIC，[[TeRM-FAST24]] 基于 IOMMU 支持 SSD 扩展内存的单边读并让所有写和原子操作退回 RPC；二者均针对远端为被动内存池的非对称场景，而 SymRDMA 首次系统解决主机 CPU 与远端并发竞争内存的对称环境（[[Host-Remote-Race]] / [[Virtual-Memory-Sharing]]）。
-- **上层生态受益系统**：无缝支撑 [[Spark]] 等 JVM 托管运行时的零拷贝 Shuffle、分层存储的透明 [[Memory-Overcommitment]]，以及替代 [[gRPC]] 序列化与 [[eRPC]] 固定内存分配器的 Call-by-Reference 图计算与 RPC 框架。
+- **与硬件 ODP 及编程模型的演进关系**：直接针对商用 [[RDMA]] 网卡 On-Demand-Paging 的同步阻塞与超长重传超时缺陷，在无需类似 PART 的全新网卡硬件或 SVA/PASID 硬件级 I/O 缺页改造（§6、§7）下，突破“拷贝 vs. 全局固定 vs. ODP 崩溃”三难困境。
+- **与内存解耦及存储分页系统的对比**：ODRP-NSDI25 将分页逻辑卸载至 SmartNIC，TeRM-FAST24 基于 IOMMU 支持 SSD 扩展内存的单边读并让所有写和原子操作退回 RPC；二者均针对远端为被动内存池的非对称场景，而 SymRDMA 首次系统解决主机 CPU 与远端并发竞争内存的对称环境（Host-Remote-Race / Virtual-Memory-Sharing）。
+- **上层生态受益系统**：无缝支撑 Spark 等 JVM 托管运行时的零拷贝 Shuffle、分层存储的透明 Memory-Overcommitment，以及替代 gRPC 序列化与 eRPC 固定内存分配器的 Call-by-Reference 图计算与 RPC 框架。

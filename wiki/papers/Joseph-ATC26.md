@@ -18,9 +18,9 @@ updated: 2026-11-29
 
 Serverless 平台（如 AWS Lambda SnapStart）广泛利用基于 MicroVM 的快照恢复来兼顾强隔离与低冷启动延迟。当快照存放于远端分离式内存池（disaggregated memory）时，传统方案沿 `NIC → 宿主机内核 → VMM → 客户机` 路径按需将页面载入本地 DRAM，使快照恢复本身成为高并发突发场景下的主要性能瓶颈（§1，图 1a）。
 
-作者在 [[Firecracker]] v0.21.0 与 200 Gbps ConnectX-6 RDMA 网络上对 `SeBS`、`FunctionBench` 负载及代表性系统（[[TrEnv]]、[[FaaSnap]]）进行了量化诊断（§2）：
+作者在 [[Firecracker]] v0.21.0 与 200 Gbps ConnectX-6 RDMA 网络上对 `SeBS`、`FunctionBench` 负载及代表性系统（TrEnv、[[FaaSnap]]）进行了量化诊断（§2）：
 1. **远程路径由软件层主导而非网络带宽**：4 KB 本地 SSD 读取（约 20 µs）与宿主机介导栈下的 RDMA 远程分页（约 5–20 µs）延迟相近，但在网络内存文件系统上，缺页处理消耗了总运行时间的 78–93%（本地 SSD 为 19–58%），使远程 SnapStart 总开销高出本地 20–74%（§2.1，图 2）。
-2. **宿主机内核介导的 RDMA 仅为“半内核旁路”**：将基于 swap 的 [[TrEnv]] 部署到 200 Gbps RDMA 硬件后，缺页处理仍占 hypervisor 事件的 41–77% 和端到端延迟的 81–97%，单次缺页耗时达 15–24 µs，相对不可避免的硬件下限（约 2 µs 本地 EPT 处理加约 1 µs RDMA READ，共约 3 µs）高出 5–8×（§2.2，表 1）。根因在于每次缺页均伴随**双拷贝惩罚**（RDMA READ 先落入内核缓冲区，再拷贝/换入客户机内存）及两次额外的**用户态–内核态切换**（完成回调入核拷贝、内核 swap 通知用户态 VMM 更新 EPT）。
+2. **宿主机内核介导的 RDMA 仅为“半内核旁路”**：将基于 swap 的 TrEnv 部署到 200 Gbps RDMA 硬件后，缺页处理仍占 hypervisor 事件的 41–77% 和端到端延迟的 81–97%，单次缺页耗时达 15–24 µs，相对不可避免的硬件下限（约 2 µs 本地 EPT 处理加约 1 µs RDMA READ，共约 3 µs）高出 5–8×（§2.2，表 1）。根因在于每次缺页均伴随**双拷贝惩罚**（RDMA READ 先落入内核缓冲区，再拷贝/换入客户机内存）及两次额外的**用户态–内核态切换**（完成回调入核拷贝、内核 swap 通知用户态 VMM 更新 EPT）。
 3. **高并发下宿主机预取引发 CPU 与 I/O 争用**：即便采用工作集预取，[[FaaSnap]] 在 64 并发下 `pagerank` 与 `ffmpeg` 的执行时间仍分别膨胀 4.88× 与 4.36×，源于主机侧快照反序列化、页缓存填充及并发预取对 CPU 与共享网络资源的争抢（§2.3，图 3）。
 
 **核心洞察**：用户态 VMM 是恢复路径上唯一同时观测到 RDMA 元数据、客户机物理地址（GPA）与客户机内存可见性的层级（§1，§3.1）。此前系统将“网络传输”与“客户机内存可见性”割裂为两个阶段；Joseph 提出**网络到客户机放置契约（network-to-guest placement contract）**——以 VMM 为协同锚点，直接针对缺页目标对应的客户机物理帧发起单边 `RDMA_READ`，并在 RDMA 完成之后才由控制路径安装 EPT 映射，从而构建真正零拷贝、内核旁路的 `RNIC → 客户机` 数据面，同时保持客户机操作系统完全无修改（§1，图 1b，§3.1）。
@@ -45,7 +45,7 @@ Joseph 将数据移动卸载至用户态驱动的 `RNIC → 客户机` 零拷贝
 
 ## 关键证据
 
-作者在两节点 200 Gbps InfiniBand 集群上开展评估（每节点 64 核 Intel Xeon Platinum 8562Y+ 关超线程、128 GB DDR4 DRAM、200 Gbps Mellanox ConnectX-6 RNIC，Ubuntu 22.04.3 / Linux 5.15.0），MicroVM 设为 1 vCPU / 1 GB DRAM（Debian，4.14 内核），每轮实验前清空 OS 页缓存（§8.1）。对比对象包括原生 [[Firecracker]]、适配至 ConnectX-6 RDMA 存储后端的 [[FaaSnap]] 与 [[TrEnv]]，以及快照全驻留本地 DRAM 的理想上界 `DRAM-Cached`（§8.1）：
+作者在两节点 200 Gbps InfiniBand 集群上开展评估（每节点 64 核 Intel Xeon Platinum 8562Y+ 关超线程、128 GB DDR4 DRAM、200 Gbps Mellanox ConnectX-6 RNIC，Ubuntu 22.04.3 / Linux 5.15.0），MicroVM 设为 1 vCPU / 1 GB DRAM（Debian，4.14 内核），每轮实验前清空 OS 页缓存（§8.1）。对比对象包括原生 [[Firecracker]]、适配至 ConnectX-6 RDMA 存储后端的 [[FaaSnap]] 与 TrEnv，以及快照全驻留本地 DRAM 的理想上界 `DRAM-Cached`（§8.1）：
 
 | 评估维度 | 对比基线 | 关键量化结果 | 归因与出处 |
 |---|---|---|---|
@@ -65,5 +65,5 @@ Joseph 将数据移动卸载至用户态驱动的 `RNIC → 客户机` 零拷贝
 
 ## 关联脉络
 
-- **远程快照与 Serverless 内存复用谱系**：直接针对 [[FaaSnap]]（主机侧工作集预取）与 [[TrEnv]]（基于内核 swap 的远端共享池）的宿主机中介瓶颈提出替代方案；与基于持久内存的 [[PASS]]、聚焦嵌套虚拟化下 `EPT02` 预构建的 [[PAVE-ATC26]]、硬件快照压缩 [[Sabre]] 以及聚焦远端容器分叉的 [[MITOSIS]]、[[CXLfork]]、[[FaasMem]] 共同构成快速冷启动与状态恢复的协作图景。
-- **关联概念与系统**：[[MicroVM-SnapStart]]、[[Snapshot-Restore]]、[[RDMA]]、[[Kernel-Bypass]]、[[Disaggregated-Memory]]、[[Copy-on-Write]]、[[Firecracker]]、[[FaaSnap]]、[[TrEnv]]。
+- **远程快照与 Serverless 内存复用谱系**：直接针对 [[FaaSnap]]（主机侧工作集预取）与 TrEnv（基于内核 swap 的远端共享池）的宿主机中介瓶颈提出替代方案；与基于持久内存的 PASS、聚焦嵌套虚拟化下 `EPT02` 预构建的 [[PAVE-ATC26]]、硬件快照压缩 Sabre 以及聚焦远端容器分叉的 MITOSIS、CXLfork、FaasMem 共同构成快速冷启动与状态恢复的协作图景。
+- **关联概念与系统**：MicroVM-SnapStart、[[Snapshot-Restore]]、[[RDMA]]、Kernel-Bypass、[[Disaggregated-Memory]]、Copy-on-Write、[[Firecracker]]、[[FaaSnap]]、TrEnv。

@@ -16,7 +16,7 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-在多租户、多任务云端推理场景中，[[Multi-LoRA-Serving]] 让大量租户共享同一基座模型并按需激活轻量适配器，并通过批处理（如 [[S-LoRA]]、[[Punica]]）摊薄基座计算开销。然而，随着 **MoE（Mixture-of-Experts）** 架构（如 Mixtral、Qwen3-MoE、DeepSeek）和长上下文普及，原有将 LoRA 适配器、基座权重与 [[KV-Cache]] **紧耦合（Coupled）** 在同一 LLM 实例 GPU 显存中的设计遭遇了严重的扩展性瓶颈（§1，§2.3）：
+在多租户、多任务云端推理场景中，Multi-LoRA-Serving 让大量租户共享同一基座模型并按需激活轻量适配器，并通过批处理（如 S-LoRA、Punica）摊薄基座计算开销。然而，随着 **MoE（Mixture-of-Experts）** 架构（如 Mixtral、Qwen3-MoE、DeepSeek）和长上下文普及，原有将 LoRA 适配器、基座权重与 [[KV-Cache]] **紧耦合（Coupled）** 在同一 LLM 实例 GPU 显存中的设计遭遇了严重的扩展性瓶颈（§1，§2.3）：
 - **MoE 导致单 LoRA 显存急剧膨胀**：MoE 模型需为每个专家维护独立适配参数，使单适配器显存占用随专家数线性放大。在 rank=64 时，Llama3-8B 单 LoRA 仅占 0.21 GB（每 100 GB 可缓存 474 个），而 Mixtral 8x7B 达 1.69 GB（59 个/100 GB），128 专家的 Qwen3-30B-A3B 高达 6.18 GB（仅 16 个/100 GB，图 1a）。
 - **低缓存容量引发双重恶化（§2.3）**：在 Mixtral 8x7B（256 个 LoRA、Zipf $s=1.2$、P95 TTFT SLO 0.25 s）的实测中，低 LoRA 缓存占比迫使命中未缓存适配器的请求长期排队等待换入，导致 P95 TTFT 飙升至数百秒（图 4）；同时未被接纳的请求滞留队列，使内存带宽受限的 Decode 阶段有效批大小持续偏低且剧烈波动，严重浪费 GPU 算力与带宽（图 5）。
 - **Scale-out 与 Scale-up 均无法根本破局（§1，图 1b）**：增加实例数（Scale-out）会成倍复制庞大的基座模型权重，挤占后留给 LoRA 缓存的增量空间极其有限；扩大单实例 GPU 数（Scale-up）虽免于重复基座权重，却急剧扩大集体通信域（尤跨节点）并需更大批大小才能填满算力，推高平均 TPOT 并反而压低整体吞吐。
@@ -65,6 +65,6 @@ InfiniLoRA 采用「控制器/调度器 + 无 LoRA 的 LLM 实例（基于 [[vLL
 
 ## 关联脉络
 
-- **前驱与紧耦合对比系统**：[[S-LoRA]]、[[Punica]]（通过统一内存分页与 SGMV/BGMV 核函数实现单机多 LoRA 批处理）、[[dLoRA]]（动态切换合并/非合并模式与跨副本协同迁移）、[[Chameleon]]、[[Cannikin]]（紧耦合架构下的适配器感知调度与公平性优化）、[[FASTLIBRA]]（HBM 内联合管理 KV Cache 与 LoRA 缓存）、[[Toppings]]（Prefill 阶段 CPU 卸载 LoRA）。
-- **细粒度推理分离脉络**：[[DistServe]] / [[Splitwise]] / [[Mooncake]]（Prefill–Decode 分离架构），以及 [[MegaScale-Infer]] / [[Step-3]] / [[Expert-as-a-Service]]（Attention–FFN 与专家并行解耦范式）。
-- **核心机制概念**：[[Disaggregated-Serving]]、[[Multi-LoRA-Serving]]、[[MoE]]、[[RDMA]]（IBGDA）、[[KV-Cache]]。
+- **前驱与紧耦合对比系统**：S-LoRA、Punica（通过统一内存分页与 SGMV/BGMV 核函数实现单机多 LoRA 批处理）、dLoRA（动态切换合并/非合并模式与跨副本协同迁移）、Chameleon、Cannikin（紧耦合架构下的适配器感知调度与公平性优化）、FASTLIBRA（HBM 内联合管理 KV Cache 与 LoRA 缓存）、Toppings（Prefill 阶段 CPU 卸载 LoRA）。
+- **细粒度推理分离脉络**：DistServe / Splitwise / [[Mooncake]]（Prefill–Decode 分离架构），以及 MegaScale-Infer / Step-3 / Expert-as-a-Service（Attention–FFN 与专家并行解耦范式）。
+- **核心机制概念**：[[Disaggregated-Serving]]、Multi-LoRA-Serving、[[MoE]]、[[RDMA]]（IBGDA）、[[KV-Cache]]。

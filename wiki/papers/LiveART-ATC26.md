@@ -68,5 +68,5 @@ LiveART 在复用 WebRTC 基础协议栈的同时，以非侵入式架构围绕 
 
 ## 关联脉络
 
-- **传输协议与低延迟直播演进**：直面传统 [[RTMP]] 队头阻塞与内核态拥塞控制瓶颈，评估并对比了 SRT、RIST、LL-HLS/DASH 以及新兴的 [[MoQ]]（如 Meta RUSH、Twitch WARP），最终构建基于 [[WebRTC]] 与 WHIP（1-RTT 建连）的生产级推流系统，与 [[LiveNet-SIGCOMM22]]、[[Vantage-SIGCOMM19]]、[[Livelyzer-MMSys21]] 共同构成直播上行传输演进脉络。
-- **拥塞控制与跨层码率自适应**：针对 [[TFB-GCC]] 的延迟抖动过度反应问题，HBE 借鉴 [[Orca-SIGCOMM20]] 的双时间尺度理念构建了不依赖特定 CCA 的稳定层（可迁移至 [[Copa-NSDI18]] 等算法）；在编解码与传输协同上，相比依赖专用编解码器或重算力的 [[Salsify-NSDI18]]、[[Concerto-MobiCom19]]，以及依赖服务端神经超分的 [[LiveNAS-SIGCOMM20]]、[[NeuroScaler-SIGCOMM22]]，LiveART 以极低客户端开销实现了面向第三方独立 CDN 的即插即用部署。
+- **传输协议与低延迟直播演进**：直面传统 RTMP 队头阻塞与内核态拥塞控制瓶颈，评估并对比了 SRT、RIST、LL-HLS/DASH 以及新兴的 MoQ（如 Meta RUSH、Twitch WARP），最终构建基于 [[WebRTC]] 与 WHIP（1-RTT 建连）的生产级推流系统，与 LiveNet-SIGCOMM22、Vantage-SIGCOMM19、Livelyzer-MMSys21 共同构成直播上行传输演进脉络。
+- **拥塞控制与跨层码率自适应**：针对 TFB-GCC 的延迟抖动过度反应问题，HBE 借鉴 Orca-SIGCOMM20 的双时间尺度理念构建了不依赖特定 CCA 的稳定层（可迁移至 Copa-NSDI18 等算法）；在编解码与传输协同上，相比依赖专用编解码器或重算力的 Salsify-NSDI18、Concerto-MobiCom19，以及依赖服务端神经超分的 LiveNAS-SIGCOMM20、NeuroScaler-SIGCOMM22，LiveART 以极低客户端开销实现了面向第三方独立 CDN 的即插即用部署。

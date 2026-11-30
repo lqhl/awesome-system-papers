@@ -92,5 +92,5 @@ Model Context Protocol（[[MCP]]）通过标准化 Agent（Host）与外部工�
 ## 关联脉络
 
 - **核心协议与底座**：[[MCP]] 是本文针对的标准化工具调用协议；对比同类早期代理或云网关系统（如 `AgentCore`、`Microsoft MCP Gateway`、`agentgateway`、`LiteLLM`、`ToolHive`，见表 6），本文首次在生产级 L7 网关上完整打通了跨传输桥接、网关—服务双层解耦的会话亲和路由与面向生产偏斜负载的检索流水线。
-- **工具检索与上下文压缩**：针对海量工具引发的 Prompt 膨胀与注意力退化，本文在 [[Tool-Retrieval]] 方向提出了不修改原生协议的 `Tool Search` 元工具范式，并在标准密集/稀疏混合检索之上结合了领域规则重写（`RE-Agent`）与依赖链缓存（`Knowledge Cache`）。
+- **工具检索与上下文压缩**：针对海量工具引发的 Prompt 膨胀与注意力退化，本文在 Tool-Retrieval 方向提出了不修改原生协议的 `Tool Search` 元工具范式，并在标准密集/稀疏混合检索之上结合了领域规则重写（`RE-Agent`）与依赖链缓存（`Knowledge Cache`）。
 - **Agent 基础设施协同**：在更宏观的 [[AI-Agent-Systems]] 栈中，[[vLLM]]、[[SGLang]]、[[Mooncake]] 等系统聚焦 LLM 推理与 KV Cache 调度，而本文与同样关注 Agent 外部交互加速的语义数据缓存工作（如 `Cortex`）正交互补，共同构成云原生 Agent 运行时基础设施的关键拼图。

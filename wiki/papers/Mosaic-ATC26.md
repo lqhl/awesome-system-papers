@@ -16,10 +16,10 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-在长上下文 LLM 推理服务中，受限于 KV cache 显存占用以及 Prefill–Decode 分离架构下由 Prefill 节点向 Decode 节点主机内存传输上下文 KV 的实践，大量历史 KV cache 常驻于 CPU 内存，仅有少量初始 sink token（如前 64 个 token）、局部窗口（如最近 256 个 token）及新生成 token 的 KV 驻留 GPU 显存（§1–§2.2）。尽管块稀疏注意力（[[Block-Sparse-Attention]]）在每步解码仅检索少量关键 KV 块，但现有的两类 CPU 常驻 KV 执行架构均面临显著的异构资源低效问题（§2.2–§2.3，图 1–2）：
+在长上下文 LLM 推理服务中，受限于 KV cache 显存占用以及 Prefill–Decode 分离架构下由 Prefill 节点向 Decode 节点主机内存传输上下文 KV 的实践，大量历史 KV cache 常驻于 CPU 内存，仅有少量初始 sink token（如前 64 个 token）、局部窗口（如最近 256 个 token）及新生成 token 的 KV 驻留 GPU 显存（§1–§2.2）。尽管块稀疏注意力（Block-Sparse-Attention）在每步解码仅检索少量关键 KV 块，但现有的两类 CPU 常驻 KV 执行架构均面临显著的异构资源低效问题（§2.2–§2.3，图 1–2）：
 
 1. **GPU 中心化执行（GPU-Centralized Execution）**：在 GPU 上保存块级元数据并计算相关性得分，再通过 Unified Virtual Addressing（UVA）经 PCIe 按需拉取选中的 CPU 常驻 KV 块。每步解码都需要跨 PCIe 搬运 KV 数据，使推理受限于 PCIe 带宽并额外消耗 GPU 元数据显存。
-2. **CPU–GPU 分区执行（CPU–GPU Partitioned Execution）**：由 GPU 对 GPU 常驻 KV 执行稠密注意力，同时由 CPU 对 CPU 常驻 KV 执行 top-$k$ 块选择与稀疏注意力计算，最后仅将注意力输出传回 GPU 合并（如 [[KTransformers]]、[[RetrievalAttention]]）。该设计减少了 PCIe 传输，却把 CPU 侧稀疏分支直接置于解码关键路径上。作者对 [[Quest]] 的实测表明（图 2a–b），即使在最小配置下 GPU 空闲比例仍高于 60%，随上下文长度与 batch size 增大更可接近 90%。简单压低全局 KV 预算虽能降延迟，但会重创生成质量（如预算从 15% 降至 2% 时，MK3 准确率由约 97% 暴跌至不足 29%，图 2c）；同时，top-$k$ 选择本身在 block size=8、5% 预算下占据 CPU 侧稀疏分支 57% 的时间（图 2d）。
+2. **CPU–GPU 分区执行（CPU–GPU Partitioned Execution）**：由 GPU 对 GPU 常驻 KV 执行稠密注意力，同时由 CPU 对 CPU 常驻 KV 执行 top-$k$ 块选择与稀疏注意力计算，最后仅将注意力输出传回 GPU 合并（如 KTransformers、RetrievalAttention）。该设计减少了 PCIe 传输，却把 CPU 侧稀疏分支直接置于解码关键路径上。作者对 Quest 的实测表明（图 2a–b），即使在最小配置下 GPU 空闲比例仍高于 60%，随上下文长度与 batch size 增大更可接近 90%。简单压低全局 KV 预算虽能降延迟，但会重创生成质量（如预算从 15% 降至 2% 时，MK3 准确率由约 97% 暴跌至不足 29%，图 2c）；同时，top-$k$ 选择本身在 block size=8、5% 预算下占据 CPU 侧稀疏分支 57% 的时间（图 2d）。
 
 **核心洞察**（§3）：
 1. **KV 预算分配应面向“输出贡献”而非“注意力分数”（§3.1，图 3–4）**：由于 attention sink 现象，初始 token 往往占据极高的注意力分数（图 3c），但其 Value 向量范数很小；深层中其他 token 虽然注意力分数偏低，却具有大得多的 Value 范数（图 3b）。即使保留 95% 的注意力总分，仍有 25% 的注意力头出现超过 20% 的相对输出误差（图 3a）。同时，不同头的输出幅度 $\|o_h\|_2$ 差异显著（图 4），且层内 $\log \|o_h\|_2$ 与经过输出投影 $W_O$ 后的贡献 $\log \|o_h W_h\|_2$ 的回归 $R^2$ 均值达 94.2%（加入 $\log \|W_h\|$ 仅增至 96.7%），因此可用投影前头输出范数作为相对贡献的轻量代理，避免对低贡献头过度分配预算。
@@ -74,6 +74,6 @@ Mosaic 由三部分组成（§4，图 6），底层包含约 2K 行 Python 与 3
 
 ## 关联脉络
 
-- **核心技术与机制**：[[Block-Sparse-Attention]]、[[KV-Cache]]、[[KV-Cache-Offloading]]、[[CPU-GPU-Coordination]]、[[GQA]]。
-- **直接对比与前驱工作**：[[Quest]]（块级 min/max 元数据检索基线）、[[StreamingLLM]]（attention sink + 局部滑动窗口）、[[MagicPIG]]（基于 LSH 采样的 CPU–GPU 异构稀疏注意力）、[[InfLLM]]、[[RetrievalAttention]]、[[KTransformers]]。
-- **相关系统级异构与 KV 管理研究**：[[Neo-MLSys25]]（请求/子批粒度的 CPU–GPU 解码卸载协同）、[[MoE-Lightning]]、[[TwinPilots]]、[[LMCache]] 与 [[Mooncake-FAST25]]（Prefill–Decode 分离与主机侧 KV 缓存生态）。
+- **核心技术与机制**：Block-Sparse-Attention、[[KV-Cache]]、KV-Cache-Offloading、CPU-GPU-Coordination、GQA。
+- **直接对比与前驱工作**：Quest（块级 min/max 元数据检索基线）、StreamingLLM（attention sink + 局部滑动窗口）、MagicPIG（基于 LSH 采样的 CPU–GPU 异构稀疏注意力）、InfLLM、RetrievalAttention、KTransformers。
+- **相关系统级异构与 KV 管理研究**：Neo-MLSys25（请求/子批粒度的 CPU–GPU 解码卸载协同）、MoE-Lightning、TwinPilots、LMCache 与 Mooncake-FAST25（Prefill–Decode 分离与主机侧 KV 缓存生态）。

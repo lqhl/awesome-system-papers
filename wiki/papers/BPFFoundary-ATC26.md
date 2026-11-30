@@ -74,6 +74,6 @@ BPFFoundary 已在 Meta 数百万台主机上稳定运行超过五年（与本�
 
 ## 关联脉络
 
-- **核心技术概念**：[[eBPF-Program-Composition]]、[[eBPF-Shared-Maps]]、[[eBPF-Testing-and-CICD]]、[[Multi-Tenant-Kernel-Safety]]。
-- **系统演进与生态对比**：本文构建于 Meta 既有的大规模网络功能编排平台 [[NetEdit-SIGCOMM24]]（负责多节点下发与启停，但不解决节点内多团队组合与状态一致性）及早期原型 BPFComposer 之上，并复用基础设施工具 [[Tupperware]]、[[Conveyor]]、[[Antlir]] 与 [[Kraken]]。与开源社区方案相比（表 8），`libxdp`（`freplace`）聚焦于单一 XDP hook 点而缺乏跨 hook 通用性与返回值隔离，Tail-call 链式跳转缺乏程序级计费与状态治理，`bpfman` 虽提供宿主机集中管理与基础 Map 共享，但未解决版本化演进、populate-before-pin 与组合语义冲突拦截。
+- **核心技术概念**：eBPF-Program-Composition、eBPF-Shared-Maps、eBPF-Testing-and-CICD、Multi-Tenant-Kernel-Safety。
+- **系统演进与生态对比**：本文构建于 Meta 既有的大规模网络功能编排平台 NetEdit-SIGCOMM24（负责多节点下发与启停，但不解决节点内多团队组合与状态一致性）及早期原型 BPFComposer 之上，并复用基础设施工具 Tupperware、Conveyor、Antlir 与 Kraken。与开源社区方案相比（表 8），`libxdp`（`freplace`）聚焦于单一 XDP hook 点而缺乏跨 hook 通用性与返回值隔离，Tail-call 链式跳转缺乏程序级计费与状态治理，`bpfman` 虽提供宿主机集中管理与基础 Map 共享，但未解决版本化演进、populate-before-pin 与组合语义冲突拦截。
 - **同主题技术对照**：与基于开源测试集（`selftests/bpf`、Cilium datapath tests）或单点动态竞争分析的工具（如面向端侧网络操作系统的 [[NosRacer-ATC26]]）不同，BPFFoundary 将焦点放在**生产级多租户 eBPF 基础设施的长期演进治理**上，把“不可信组合的运行时防线”与“高维环境组合的发布前矩阵验证”结合为统一闭环。

@@ -54,6 +54,6 @@ D-Pingmesh 在控制面旁路运行，无需修改交换机硬件，主机端 pi
 
 ## 关联脉络
 
-- **核心技术概念**：[[Active-Probing]]、[[Fault-Localization]]、[[Reconfigurable-Datacenter-Networks]]、[[Traffic-Engineering]]
-- **相关系统与基线**：[[Pingmesh]]、[[deTector]]、[[RD-Probe]]、[[Jupiter-Evolving]]、[[Gemini]]、[[ns-3]]
+- **核心技术概念**：Active-Probing、Fault-Localization、Reconfigurable-Datacenter-Networks、Traffic-Engineering
+- **相关系统与基线**：Pingmesh、deTector、RD-Probe、Jupiter-Evolving、Gemini、ns-3
 - **互补工作**：传统主机主动探测扩展（如 R-Pingmesh、007）以及控制面/数据面一致性运行时验证（VeriDP、Hydra）。

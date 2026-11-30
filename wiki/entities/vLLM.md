@@ -41,13 +41,13 @@ updated: 2026-11-30
 | [[FlashCodec-ATC26]] | 4×A100 PD 分离 MLLM 底座 | 将 Qwen2.5-VL-32B 默认视频解码器替换为异构 GOP 级 `AsyncOmniDecoder` | 0.3 req/s 下 P90/P99 TTFT 降低 4.9–7.7×，可支撑最高 **7.1×** 更严格的 TTFT SLO |
 | [[CacheSched-ATC26]] | Production Stack + LMCache | 作为分级前缀缓存主对比基线参与单节点 L40S PCIe 评估 | CacheSched 在多轮对话与 ShareGPT4 上分别快于该基线最高 **3.16×** 与 **2.55×** |
 | [[ATP-ATC26]] | 底层执行实例池 | 之上构建约 3000 行 Python 全局调度器管理固定 TP 异构池与无迁移排空切换 | 单请求决策耗时 94–310 µs，实现 `DistServe` 的 **2.07×** 与 `LoongServe` 的 **2.27×** Goodput |
-| [[ELDR-ATC26]] | v0.21.0rc1 + ROCm 7.2 + [[NIXL]] | 约 2,000 行 Python 扩展 Prefill 钩子、与 KV 块共索引的 `int8` 签名缓存及均衡聚类路由器 | MI300X 8P16D 上相对 RR 降低 P50 TPOT 5.4%–14.5%（峰值 17.8%），签名内存占 KV Cache 不足 1% |
+| [[ELDR-ATC26]] | v0.21.0rc1 + ROCm 7.2 + NIXL | 约 2,000 行 Python 扩展 Prefill 钩子、与 KV 块共索引的 `int8` 签名缓存及均衡聚类路由器 | MI300X 8P16D 上相对 RR 降低 P50 TPOT 5.4%–14.5%（峰值 17.8%），签名内存占 KV Cache 不足 1% |
 | [[InfiniLoRA-ATC26]] | 无 LoRA 状态基座实例 | 剥离 MoE 专家 FFN LoRA 至 $EP_x\text{--}PP_y$ LoRA Server，经 IBGDA Push RDMA 流水线协同 | 较集成于 vLLM 的 `S-LoRA` 平均提升可服务请求率 **3.05×**、SLO 达标率提升 **54.0%** |
 | [[Axon-ATC26]] | 分布式多实例扩展 | 约 14K 行扩展 `session_id` 全局 KV 管理、ZMQ 控制面与 NCCL/RDMA AQCP 原语 | TTFT 容量上限较最佳基线推高 1.67×–2.25×，KV 命中率较单实例 vLLM 提升近 20%（7B/13B）与 9.5%（72B） |
 | [[IgniteServe-ATC26]] | v0.9.2（V1 引擎） | 约 4k 行重构启动流为状态感知 DAG，实现双元数据并行编译与热点 CUDA Graph 适配 | 全冷态启动平均降 **69.3%**、缓存驻留启动降 **56%**，突发负载 P99 TTFT 平均降 **69%** |
 | [[CacheFS-ATC26]] | FUSE 无修改加载 | 通过 `go-fuse` 挂载只读权重，利用启动与 CUDA 初始化 30–60 s 空窗执行主动 `preload` | 主动 `preload` 使读取耗时降 7%–41%（均值 27%）；大规模突发扩容较 NFS/对象存储快 44×–56× |
 | [[gKSM-ATC26]] | 驱动层零修改拦截 | 拦截 CUDA 分配/拷贝并结合 UVM 缺页实现 2 MB 物理页去重与 COW | 单卡 A100 混部 4 个 Llama3-8B 实例时吞吐达原生 offload 的 **2.05×–2.15×**，5 实例避免 OOM |
-| [[ShaperIO-ATC26]] | KV-Cache SSD Offload 场景 | 替换 [[BaM]] 作为底层 GPU-initiated NVMe I/O 栈，抑制并发写入引起的 SSD 碎片化 | ShareGPT 长上下文下相比 BaM 在 Llama-3.1-8B 提速 **1.58×**、Qwen3-14B 提速 **2.54×** |
+| [[ShaperIO-ATC26]] | KV-Cache SSD Offload 场景 | 替换 BaM 作为底层 GPU-initiated NVMe I/O 栈，抑制并发写入引起的 SSD 碎片化 | ShareGPT 长上下文下相比 BaM 在 Llama-3.1-8B 提速 **1.58×**、Qwen3-14B 提速 **2.54×** |
 | [[Festina-ATC26]] | 底层引擎（PagedAttention/FlashAttention） | 约 2,800 行依托 `asyncio`、`pyNVML` 与 CUDA MPS 实现两层能耗感知分发与联合调频 | 跨模型频率偏斜（EWR）降低逾 85%，基线相对功耗最高达 Festina 的 1.30×–1.56× |
 | [[Janus-ATC26]] | H100 TEE 机密推理负载 | 在 SEV-SNP + H100 机密 GPU 上部署 Llama-3.1-8B-Instruct 评估安全负载均衡 | `JANUS-proxy` 模式 TTFT（156 ms）与原生 TLS 持平，`JANUS-redirection` 为 285 ms |
 | [[FLASH-ATC26]] | v0.8.5（`AsyncLLMEngine`） | 结合 UVM 写错误追踪 2 MB 脏页并复用 PagedAttention 连续分配，恢复时重注入 block table | 平均 stop-and-copy 停顿降至 **1.2 s**（较 PhOS 降 9.4×），在推理负载下维持稳定延迟表现 |

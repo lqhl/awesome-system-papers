@@ -16,12 +16,12 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-操作系统教科书与系统研究长期将 OS 策略简化为少数孤立的经典问题（如 CPU 下一跳任务调度、页面置换算法）。然而随着 LLM 代码生成与机器学习驱动策略（[[Learned-OS-Policies]]）的兴起，生成针对特定工作负载与硬件平台的“实例最优（instance-optimal）”策略成本迅速下降，真正的瓶颈已从“寻找更优策略”转移到“生产级操作系统是否具备可替换、可观测的策略抽象接口”。
+操作系统教科书与系统研究长期将 OS 策略简化为少数孤立的经典问题（如 CPU 下一跳任务调度、页面置换算法）。然而随着 LLM 代码生成与机器学习驱动策略（Learned-OS-Policies）的兴起，生成针对特定工作负载与硬件平台的“实例最优（instance-optimal）”策略成本迅速下降，真正的瓶颈已从“寻找更优策略”转移到“生产级操作系统是否具备可替换、可观测的策略抽象接口”。
 
 为此，本文对 [[Linux]] 6.6.42 LTS 内核的五大核心子系统（CPU 调度、内存管理、块 I/O 调度、电源管理以及 ext2/ext4 文件系统）进行了大规模人工逐行审计，识别出超过 330 项性能相关策略（公开数据库共收录 338 项），并得出以下核心洞察：
 
 1. **大量策略隐匿于机制与常量之中，无法热替换**：在五大子系统中，超过 200 项策略（约占三分之二）无法在不修改或重新编译内核的前提下更改；大量策略以编译期常量、分散辅助函数或与机制代码交织的内联逻辑形式存在。
-2. **各子系统的策略-机制分离度呈两极分化**：CPU 调度（`sched_class`）和电源管理（`cpufreq_governor`）边界最清晰；块 I/O 调度虽可整体替换调度器，但内部回调仍与机制交织；[[Memory-Management]] 占策略总数近 60%（192 项），由大量碎片化微决策级联而成，行为呈涌现（emergent）特征；文件系统则高度依赖格式化、挂载与运行时三层静态配置（51/63 项）。
+2. **各子系统的策略-机制分离度呈两极分化**：CPU 调度（`sched_class`）和电源管理（`cpufreq_governor`）边界最清晰；块 I/O 调度虽可整体替换调度器，但内部回调仍与机制交织；Memory-Management 占策略总数近 60%（192 项），由大量碎片化微决策级联而成，行为呈涌现（emergent）特征；文件系统则高度依赖格式化、挂载与运行时三层静态配置（51/63 项）。
 3. **决策主要依赖局部状态与历史反馈，而非全局遥测**：与直觉相反，绝大多数内核策略并不依赖全系统全局指标，而是以对象局部状态（task、folio、I/O 请求）和历史反馈（如 vruntime deficit、refault 历史、PELT 负载）为核心输入，且在跨子系统间存在隐蔽的权衡冲突。
 
 ---
@@ -49,7 +49,7 @@ updated: 2026-11-29
 | **Configurations** | 暴露给外部的可调参数 | 10 | 52 | 12 | 1 | 51 |
 | **Control functions** | 设定策略的系统调用 | 0 | 3 | 0 | 0 | 0 |
 
-- **CPU 调度（§3.1）**：5 个优先级调度类（`STOP`、`deadline`、`real-time`、`fair` 即 EEVDF、`IDLE`）通过 `class->pick_next_task()` 实现清晰的策略-机制分离（后续 Linux 6.12 仅增 2 个 hook 即接入 [[sched_ext]]）；其余策略多为 `sysctl` 参数（如 `sysctl_sched_base_slice`、`child_runs_first`）或关键常量（如 `MAX_RT_PRIO=100`、`CONFIG_IRQ_TIME_ACCOUNTING`）。
+- **CPU 调度（§3.1）**：5 个优先级调度类（`STOP`、`deadline`、`real-time`、`fair` 即 EEVDF、`IDLE`）通过 `class->pick_next_task()` 实现清晰的策略-机制分离（后续 Linux 6.12 仅增 2 个 hook 即接入 sched_ext）；其余策略多为 `sysctl` 参数（如 `sysctl_sched_base_slice`、`child_runs_first`）或关键常量（如 `MAX_RT_PRIO=100`、`CONFIG_IRQ_TIME_ACCOUNTING`）。
 - **内存管理（§3.2）**：共有 192 项策略，超 40% 为常量/配置（如 `compaction_proactiveness=20`）；虽有 83 个决策函数，但多为完整策略链条中的微决策片段。例如页面回收由 `shrink_lruvec()` 选定 LRU/MGLRU 路径，再经 `inactive_is_low()`、`get_scan_count()`、`lru_note_cost()`、`evict_folios()`、`scan_folios()` 等级联完成，且全局与 cgroup（如 `mem_cgroup_soft_reclaim`）存在平行实现；`shrink_inactive_list` 与 `ondemand_readahead` 因共享数据结构（`scan_control`、`file_ra_state`）而将策略内联于机制中，导致巨页分配等场景出现长达数百毫秒的不可预测延迟。
 - **I/O 调度（§3.3）**：通过 `struct elevator_mq_ops` 挂载 `Kyber`、`mq-deadline`（面向 NVMe/SSD）和 `BFQ`（面向 HDD）。外部虽可整体切换调度器，但内部回调（如 `bfq_dispatch_request()`、`limit_depth()`）在决策同时直接修改内部队列与预算状态；常量常编码硬件物理边界（如 `kyber_depth` 固定读 256 / 写 128），而延迟目标与公平参数（`low_latency`、`slice_idle`）则开放为可调配置。
 - **电源管理（§3.4）**：围绕 `cpufreq_governor` 组织 6 种调频器。`performance`/`powersave`/`userspace` 无复杂决策；`ondemand`/`conservative` 通过 `dbs_governor` 周期采样触发 `gov_dbs_update`；`schedutil` 则跳过采样，直接通过调度器 PELT 机制获取实时负载并结合 I/O wait boost 快速升频。
@@ -69,7 +69,7 @@ updated: 2026-11-29
 2. **通过决策 Fuzzing 量化策略重要性（§5.2）**：修改 EEVDF 的 `select_task_rq_fair()`，在目标 CPU、上次运行 CPU 与最近使用 CPU 间随机扰动，测量不同负载下的性能敏感度。
 3. **338 项策略可检索数据库与跨子系统冲突剖析（§5.3，图 6）**：统计 49 项延迟导向策略，发现内存子系统占 39 项（23 项配置/常量 + 16 项函数/内联），而 I/O 调度占 6 项（4 项显式延迟目标配置 + 2 项函数）。数据库揭示了严重的跨子系统干扰：在内存侧激进调低 `vm.dirty_background_ratio` 以降低写延迟，会触发高频回写，不仅干扰 `ext4` 的 `data=ordered` 日志提交时序，更会在块层队列与前台 I/O 争抢带宽，破坏 `kyber_latency_targets` 与 `read_expire` 对延迟敏感请求的保护，反而恶化端到端延迟。
 
-基于上述实证，作者在 §7 提出面向 [[Learned-OS-Policies]] 的三项**未来 OS 设计原则**：(1) 遥测特征采集与动作选择解耦；(2) 内核机制兜底安全性的声明式策略接口；(3) 跨子系统统一权衡协调（Unified Tradeoff Coordination）。
+基于上述实证，作者在 §7 提出面向 Learned-OS-Policies 的三项**未来 OS 设计原则**：(1) 遥测特征采集与动作选择解耦；(2) 内核机制兜底安全性的声明式策略接口；(3) 跨子系统统一权衡协调（Unified Tradeoff Coordination）。
 
 ---
 
@@ -96,6 +96,6 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **核心技术概念**：[[OS-Policy-Mechanism-Separation]]、[[eBPF-Kernel-Extensibility]]、[[Learned-OS-Policies]]、[[Memory-Management]]
-- **关键系统与组件**：[[Linux]]、[[sched_ext]]、[[ext4]]
+- **核心技术概念**：OS-Policy-Mechanism-Separation、eBPF-Kernel-Extensibility、Learned-OS-Policies、Memory-Management
+- **关键系统与组件**：[[Linux]]、sched_ext、[[ext4]]
 - **延伸阅读方向**：将策略通过 eBPF 暴露为安全可编程接口的系统工作（如调度层的 `ghOSt`、`sched_ext`，内存/页缓存层的 `cache_ext`、`PageFlex`、`ExtMem`），以及结合 LLM 程序演化生成系统启发式的工作（如 `AlphaEvolve`、`OpenEvolve`、Agentic OS 调度器）。

@@ -73,6 +73,6 @@ $$\text{Res} = \text{Metadata} - (\text{Pointer} + \text{size} - 1)$$
 
 ## 关联脉络
 
-- **直接基线与演进来源**：针对 [[HWASan]]（及依赖 [[Arm-TBI]] / [[Intel-LAM]] 的 [[Tagged-Pointer]] 体系）因单粒度标签导致的跨粒度检查瓶颈，与同期追求极致低开销的 Redzone 路线代表（RSan、GiantSan、ASan--）形成正面对比与融合。
+- **直接基线与演进来源**：针对 HWASan（及依赖 Arm-TBI / Intel-LAM 的 Tagged-Pointer 体系）因单粒度标签导致的跨粒度检查瓶颈，与同期追求极致低开销的 Redzone 路线代表（RSan、GiantSan、ASan--）形成正面对比与融合。
 - **同期编译期 Sanitizer 优化工作**：同届 ATC 2026 的 [[DeSan-ATC26]] 聚焦于在 LLVM IR 上基于读写语义消除冗余 Sanitizer 检查切片，而 [[RunaSan-ATC26]] 利用 Rust MIR 语义与指针第 63 位标记动态区分安全/不安全路径；三者共同构成“元数据表达重构（SubSan）—静态切片裁剪（DeSan）—语言级选择性插桩（RunaSan）”的互补优化谱系。
 - **正交增强方向**：结合标签防碰撞分配器（如 ClusterTag）可进一步压缩随机标签碰撞率（§8），结合静态冗余消除与硬件辅助 [[Fuzzing]] 可进一步释放长周期模糊测试的边覆盖潜力。

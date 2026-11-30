@@ -49,7 +49,7 @@ STRIDE 的整体流水线包含前端代价剖析、跨算子协议与注意力�
   权重/缓存对角线 $\mathbf{D}_k$ 同步跨头交错。执行乘法时仅需按 $H$ 个槽位步长旋转即可同时为全部 $H$ 个头推进一个特征维，使槽位利用率提升 $H$ 倍，并将主导延迟的密文旋转与乘法次数同步降低 $H$ 倍。
 - **离线–在线两阶段布局对齐（§6.2, 图 7, Algorithm 1）**：
   - **离线权重重排**：在部署准备阶段直接对明文投影权重 $\mathbf{W}_Q$、$\mathbf{W}_K$（以及 $\mathbf{W}_V$）按交错布局重排输出通道（仅耗时数秒，无运行时密文开销），使投影结果天然满足交错注意力核的输入格式。
-  - **在线 KV-Cache 增量维护**：每次解码生成新键向量 $[[\mathbf{k}_s^{\text{inter}}]]$ 时，利用掩码–旋转–合并（mask–rotation–merge）三步将其直接写入对角编码缓存，并将对应偏移与 Baby-Step Giant-Step（BSGS，步长 $B$）所需旋转偏移合并（Algorithm 1）。对 $d_h$ 个跨头特征切片仅需 $d_h$ 次掩码乘法与 $d_h - 1$ 次旋转。以 LLaMA-7B（$H=32, d_h=128, d=4096$）为例（§6.2, 表 2），Nexus 需要 $2d - 2 = 8190$ 次自同构（旋转）及 32 次掩码乘法，而 STRIDE 仅需 127 次旋转与 128 次掩码乘法。
+  - **在线 KV-Cache 增量维护**：每次解码生成新键向量 $\mathbf{k}_s^{\text{inter}}$ 时，利用掩码–旋转–合并（mask–rotation–merge）三步将其直接写入对角编码缓存，并将对应偏移与 Baby-Step Giant-Step（BSGS，步长 $B$）所需旋转偏移合并（Algorithm 1）。对 $d_h$ 个跨头特征切片仅需 $d_h$ 次掩码乘法与 $d_h - 1$ 次旋转。以 LLaMA-7B（$H=32, d_h=128, d=4096$）为例（§6.2, 表 2），Nexus 需要 $2d - 2 = 8190$ 次自同构（旋转）及 32 次掩码乘法，而 STRIDE 仅需 127 次旋转与 128 次掩码乘法。
 
 ### 3. 多 GPU 并行加速与依赖驱动调度（§7）
 
@@ -79,5 +79,5 @@ STRIDE 的整体流水线包含前端代价剖析、跨算子协议与注意力�
 
 ## 关联脉络
 
-- **混合安全推理优化脉络**：早期的 `BumbleBee`、`BOLT` 与 `Iron` 采用按层/算子类型的静态 HE–MPC 划分；`BLB` 进一步拆解算子并通过算子融合减少转换次数，但仍受限于类型驱动启发式。STRIDE 在相同细粒度视图下引入模型级代价驱动 DP 分配，将 Softmax 与 GELU 留驻 HE、仅将标量逆平方根留给 MPC，几乎消除了网络通信瓶颈（[[Secure-LLM-Inference]]、[[Homomorphic-Encryption]]、[[MPC]]）。
-- **FHE Transformer 布局与 GPU 加速脉络**：`Nexus`、`THOR`、`MOAI` 与 `Powerformer` 围绕纯 FHE 下的密文打包与非线性近似展开，但 `Nexus` 等依赖面向 Prefill 的序列打包或高代价运行时布局转换，在 Decode 阶段槽位利用率骤降。STRIDE 提出的跨头交错编码与离线权重重排–在线增量对齐方案，专门打通了自回归解码 [[KV-Cache]] 场景下的跨算子布局壁垒，并与 `Phantom` 等 GPU HE 库及 [[Tensor-Parallelism]]（对角变体）深度协同。
+- **混合安全推理优化脉络**：早期的 `BumbleBee`、`BOLT` 与 `Iron` 采用按层/算子类型的静态 HE–MPC 划分；`BLB` 进一步拆解算子并通过算子融合减少转换次数，但仍受限于类型驱动启发式。STRIDE 在相同细粒度视图下引入模型级代价驱动 DP 分配，将 Softmax 与 GELU 留驻 HE、仅将标量逆平方根留给 MPC，几乎消除了网络通信瓶颈（Secure-LLM-Inference、Homomorphic-Encryption、MPC）。
+- **FHE Transformer 布局与 GPU 加速脉络**：`Nexus`、`THOR`、`MOAI` 与 `Powerformer` 围绕纯 FHE 下的密文打包与非线性近似展开，但 `Nexus` 等依赖面向 Prefill 的序列打包或高代价运行时布局转换，在 Decode 阶段槽位利用率骤降。STRIDE 提出的跨头交错编码与离线权重重排–在线增量对齐方案，专门打通了自回归解码 [[KV-Cache]] 场景下的跨算子布局壁垒，并与 `Phantom` 等 GPU HE 库及 Tensor-Parallelism（对角变体）深度协同。

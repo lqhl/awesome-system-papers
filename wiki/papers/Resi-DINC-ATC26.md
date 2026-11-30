@@ -77,6 +77,6 @@ Resi-DINC 由应用编程与编译、资源规划、运行时管理与监控三�
 
 ## 关联脉络
 
-- **与 DINC 编程及静态规划系统的演进关系**：继承并扩展了 [[Hermes]] 的 MAT 级资源/依赖/元数据协同 ILP 约束、[[SPEED]] 的跨应用冗余表合并静态分析，以及 [[Lucid]]、[[P4RROT]] 等高级数据平面前端；相较于专注编程拆解与 Day-0 部署的 [[ClickINC]]、[[Flightplan]]、[[DINC]] 与 [[NetRPC]]，将研究边界推进至监控驱动的 Day-2 自动化闭环运维（[[Distributed-In-Network-Computing]] / [[Runtime-Assurance]]）。
-- **与学习型网络资源调度方法的互补**：在模型架构上延续 [[Dapper]] 等基于 GNN-DRL 与约束动作掩码的流水线放置思路，并参考了 [[Teal]] 在广域网流量工程中融合图学习加速优化的范式，通过 [[ILP-Guided-DRL]] 两阶段训练（集成行为克隆 KL 先验 + 部署快照微调）解决了纯 DRL 在强硬件约束下的样本效率与多目标泛化难题。
-- **上层生态与硬件支撑**：面向 [[Intel-Tofino]] / [[PISA]] 可编程交换机生态，依托 [[ONOS]] 与 [[P4Runtime]]/Stratum 控制通道服务于云数据中心 [[Service-Function-Chaining]]、网关安全与广域网骨干 [[Traffic-Engineering]]。
+- **与 DINC 编程及静态规划系统的演进关系**：继承并扩展了 Hermes 的 MAT 级资源/依赖/元数据协同 ILP 约束、SPEED 的跨应用冗余表合并静态分析，以及 Lucid、P4RROT 等高级数据平面前端；相较于专注编程拆解与 Day-0 部署的 ClickINC、Flightplan、DINC 与 NetRPC，将研究边界推进至监控驱动的 Day-2 自动化闭环运维（Distributed-In-Network-Computing / Runtime-Assurance）。
+- **与学习型网络资源调度方法的互补**：在模型架构上延续 Dapper 等基于 GNN-DRL 与约束动作掩码的流水线放置思路，并参考了 Teal 在广域网流量工程中融合图学习加速优化的范式，通过 ILP-Guided-DRL 两阶段训练（集成行为克隆 KL 先验 + 部署快照微调）解决了纯 DRL 在强硬件约束下的样本效率与多目标泛化难题。
+- **上层生态与硬件支撑**：面向 [[Intel-Tofino]] / PISA 可编程交换机生态，依托 ONOS 与 P4Runtime/Stratum 控制通道服务于云数据中心 Service-Function-Chaining、网关安全与广域网骨干 Traffic-Engineering。

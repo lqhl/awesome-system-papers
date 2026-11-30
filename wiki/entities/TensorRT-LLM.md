@@ -17,7 +17,7 @@ updated: 2026-11-30
 
 | 论文 | 涉及版本 / 角色 | 核心结论或批判要点 |
 |---|---|---|
-| [[TensorBridge-ATC26\|TensorBridge]] | TensorRT-LLM v1.0.0（算子对比基线与 [[NVFP4]] 部署生态） | 在 8×H100 上覆盖 40 组 GEMM 配置，TensorBridge 较 TRT-LLM FP8、W4A8 与 W4A16 分别取得 **1.37×**、**1.45×** 与 **1.86×** 的几何平均加速（§5.1、§5.3） |
+| [[TensorBridge-ATC26\|TensorBridge]] | TensorRT-LLM v1.0.0（算子对比基线与 NVFP4 部署生态） | 在 8×H100 上覆盖 40 组 GEMM 配置，TensorBridge 较 TRT-LLM FP8、W4A8 与 W4A16 分别取得 **1.37×**、**1.45×** 与 **1.86×** 的几何平均加速（§5.1、§5.3） |
 | [[gKSM-ATC26\|gKSM]] | 多框架 Serverless 生态背景 | 指出 TensorRT-LLM 与 [[vLLM]]、[[SGLang]] 在批处理、Prefill 调度与显存管理上机制迥异，导致运行相同模型的跨框架实例无法在调度层合并批处理或共享权重显存（§2.2） |
 
 ## 在 OSDI 2026 论文中的角色总览
@@ -47,7 +47,7 @@ ATC 2026 对 TensorRT-LLM 的定位是单维度的：它是低比特算子的性
 
 ### 1. 低比特量化生态与 Hopper 算子性能对比（[[TensorBridge-ATC26]]）
 
-- **[[NVFP4]] Checkpoint 生态**：NVIDIA 推出的微缩放格式 NVFP4（4-bit E2M1 负载 + 每 16 个权重共享 1 字节 E4M3 块缩放因子 + 全局 FP32 缩放因子，均摊约 4.5 bits/权重）已进入 Hugging Face、TensorRT-LLM 与 [[vLLM]] 等主流推理生态，并由 [[Blackwell]] 架构提供硬件原生支持（[[TensorBridge-ATC26]] §1、§2.2）。
+- **NVFP4 Checkpoint 生态**：NVIDIA 推出的微缩放格式 NVFP4（4-bit E2M1 负载 + 每 16 个权重共享 1 字节 E4M3 块缩放因子 + 全局 FP32 缩放因子，均摊约 4.5 bits/权重）已进入 Hugging Face、TensorRT-LLM 与 [[vLLM]] 等主流推理生态，并由 Blackwell 架构提供硬件原生支持（[[TensorBridge-ATC26]] §1、§2.2）。
 - **Hopper 架构上的基准对比**：[[TensorBridge-ATC26]] 在 8×H100 节点（CUDA 12.8、PyTorch 2.11.0）上使用 TensorRT-LLM v1.0.0（commit `ae8270`）作为核心算子基线，在来自 Qwen3-8B、Llama3-70B 与 DeepSeek-V3 的 10 种 GEMM 形状与 4 档批量维度 $M \in \{16, 128, 512, 4096\}$（共 40 组配置）上评测中位延迟（§5.1、§5.3，图 11）。结果显示，TensorBridge 较 **TRT-LLM FP8** 取得 **1.37×**、较 **TRT-LLM W4A8** 取得 **1.45×**、较 **TRT-LLM W4A16** 取得 **1.86×** 的几何平均加速。
 - **既有量化路径的系统权衡**：[[TensorBridge-ATC26]] 将 TensorRT-LLM 等框架在 Hopper（H100/H200）上的既有量化方案归纳为三类受限的折衷路径（§3.1、§5.1）：
   1. **FP8 路径**：可利用 Hopper `WGMMA` 两倍于 FP16 的算力（1979 vs 989 TOPS），但权重访存与显存占用相比 4.5-bit NVFP4 翻倍；
@@ -64,4 +64,4 @@ ATC 2026 对 TensorRT-LLM 的定位是单维度的：它是低比特算子的性
 - **相关论文**：[[TensorBridge-ATC26]]、[[gKSM-ATC26]]
 - **OSDI 2026 相关论文**：[[Strata-OSDI26]]、[[BatchGen-OSDI26]]、[[ADAngel-OSDI26]]、[[MPK-OSDI26]]
 - **相关概念**：[[Quantization]]、[[LLM-Serving]]、[[Serverless-Computing]]、[[GPU-Memory-Management]]
-- **相关实体与生态**：[[vLLM]]、[[SGLang]]、[[NVFP4]]、[[CUTLASS]]
+- **相关实体与生态**：[[vLLM]]、[[SGLang]]、NVFP4、CUTLASS

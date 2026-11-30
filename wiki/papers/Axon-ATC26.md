@@ -84,6 +84,6 @@ Axon 在 [[vLLM]] 之上构建了由**异步全局调度器**、**非对称查�
 
 ## 关联脉络
 
-- **计算向数据移动 vs. 数据向计算移动**：在分布式 [[KV-Cache]] 管理路线中，`Mooncake` 与 `LMCache` 通过全局存储池实现跨实例 KV 共享，但仍需将数据聚合到接纳实例执行；Axon 则通过 [[Context-Parallelism]] 的非对称变体 AQCP 反转范式，仅传输轻量的 Query 张量并在远端实例原位执行注意力，在长上下文智能体场景下显著降低了网络搬运量。
+- **计算向数据移动 vs. 数据向计算移动**：在分布式 [[KV-Cache]] 管理路线中，`Mooncake` 与 `LMCache` 通过全局存储池实现跨实例 KV 共享，但仍需将数据聚合到接纳实例执行；Axon 则通过 Context-Parallelism 的非对称变体 AQCP 反转范式，仅传输轻量的 Query 张量并在远端实例原位执行注意力，在长上下文智能体场景下显著降低了网络搬运量。
 - **跨实例与单实例多轮缓存演进**：与专注单机层级恢复的 `CachedAttention`、`HCache` 相比，Axon 将会话级 KV 调度扩展到集群尺度并利用聚合 PCIe 加速恢复；与同届关注分级前缀缓存调度的 [[CacheSched-ATC26]]、关注 GPU 中心化解码 KV 子系统的 [[DittoCache-ATC26]]、以及关注头粒度非前缀 KV 共享与工作流关键路径调度的 [[KVLite-ATC26]] 共同构成了面向 [[AI-Agent-Systems]] 与 [[LLM-Serving]] 的多维度协同优化谱系。
 - **推理并行与异构协同机制**：传统序列/上下文并行系统（如 `LoongServe`、`RingAttention`）需在所有参与节点间同步推进线性层与注意力层；Axon 将线性层收敛至单个 AxonMaster 并允许同批次不同请求采用非对称上下文分片，与采用 GPU–CPU 协同应对长度偏斜解码的 [[Chorus-ATC26]] 以及在 PD 分离下做负载均衡的 [[ATP-ATC26]] 一样，均体现了针对请求异质性打破刚性同步并行边界的设计趋势。

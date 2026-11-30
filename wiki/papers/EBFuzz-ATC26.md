@@ -74,6 +74,6 @@ EBFuzz（Edge-Breaking Fuzz）围绕“破边（edge-breaking）”方法论构�
 
 ## 关联脉络
 
-- **核心技术概念**：[[Compiler-Testing]]、[[Fuzzing]]、[[Inline-Assembly]]、[[Control-Flow-Graph]]、[[Register-Allocation]]。
-- **对比与相关工具**：[[GCC]]、[[LLVM]]、[[Csmith]]（随机 C 程序生成）、[[YARPGen]]（面向标量/循环优化的随机生成）、[[GrayC]]（覆盖率引导 C 编译器灰盒模糊测试）、[[Creal]]（真实代码片段注入）、[[IRFuzzer]] 与 [[Optimuzz]]（IR 级编译测试）。
+- **核心技术概念**：Compiler-Testing、[[Fuzzing]]、Inline-Assembly、Control-Flow-Graph、Register-Allocation。
+- **对比与相关工具**：GCC、[[LLVM]]、Csmith（随机 C 程序生成）、YARPGen（面向标量/循环优化的随机生成）、GrayC（覆盖率引导 C 编译器灰盒模糊测试）、Creal（真实代码片段注入）、IRFuzzer 与 Optimuzz（IR 级编译测试）。
 - **工程实践背景**：Linux 内核与 glibc 中高频使用 `asm goto` 实现静态键（`jump_label.h`）、tracepoints 与 `static_cpu_has` 等底层原语（§5.2），使得针对此类异常拓扑的编译器健壮性测试具有实际系统基础设施价值。

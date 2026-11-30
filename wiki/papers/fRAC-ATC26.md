@@ -18,7 +18,7 @@ updated: 2026-11-29
 
 现代 Serverless 平台越来越多地由短生命周期、计算密集型函数构成（执行时间在微秒至毫秒级，见表 1），硬件加速器（GPU、FPGA、ASIC）虽然非常适合加速此类计算，但将其接入分布式环境仍受制于**宿主机软件介导的调用路径**（§1–§2，图 1–2）：
 
-1. **RPC 与软件运行时的控制开销**：在传统 RPC（如 gRPC）路径中，宿主机 CPU 需负责网络收包、请求边界恢复、反序列化、通过 PCIe DMA 搬运数据，并经由 [[CUDA]] 或 [[XRT]] 等运行时配置队列与触发 kernel 执行。对于微秒级函数，单次软件控制路径的开销即可匹敌甚至超过加速计算本身（如 Molecule 仅 CPU–FPGA DMA 4 KB 即耗时 50–100 μs，F3 的 FPGA API 调用开销达 10.8 μs，见 §5）。
+1. **RPC 与软件运行时的控制开销**：在传统 RPC（如 gRPC）路径中，宿主机 CPU 需负责网络收包、请求边界恢复、反序列化、通过 PCIe DMA 搬运数据，并经由 CUDA 或 XRT 等运行时配置队列与触发 kernel 执行。对于微秒级函数，单次软件控制路径的开销即可匹敌甚至超过加速计算本身（如 Molecule 仅 CPU–FPGA DMA 4 KB 即耗时 50–100 μs，F3 的 FPGA API 调用开销达 10.8 μs，见 §5）。
 2. **RDMA 与包级卸载的语义鸿沟**：RDMA 虽可把数据直接 DMA 到设备内存，但单边操作仅暴露底层内存读写原语，缺乏应用级请求边界与多加速器实例调度语义，仍需 CPU 轮询完成队列并启动执行（§2.1，图 1）。另一方面，基于 ClickNP 在 Microsoft Catapult 上的实验（图 3）表明，跨 PCIe 经由主机搬运数据的延迟随负载大小迅速恶化；而 SmartNIC 包级卸载（如 ClickNP、PANIC）按单个数据包处理，TCP Offload Engine（TOE）仅还原有序字节流，均无法识别完整应用请求。
 3. **分片请求引发的“调用气泡”**：应用请求常超过网络 MTU 而被分片，但硬件加速器的中间状态分布在流水线寄存器与片上缓冲区中，无法廉价上下文切换，必须以 run-to-completion 方式运行。若将到达的分片直接喂给加速器，网络抖动导致的后续分片延迟会使加速器处于停顿空转（invocation bubbles），在多租户场景下锁死加速器并阻塞其他客户端（§2.2，图 5）。
 
@@ -29,7 +29,7 @@ updated: 2026-11-29
 fRAC 在无主机（hostless）网络直连 FPGA（AMD Alveo U280，100 Gbps QSFP 接口）上实现了 RAC 原型，整体架构见图 4 与图 10（§3–§4）：
 
 ### 1. 无主机硬件传输栈与请求协议（§4，图 10–11，表 3）
-- **精简硬件 TCP/IP 栈**：基于开源 100G 硬件 TCP/IP 栈 [[EasyNet]] 构建，全权在 FPGA 逻辑中管理 TCP 连接建立、有序字节流恢复与连接拆除。由于去除了宿主机，fRAC 彻底移除了 PCIe 通信逻辑与 [[XRT]] shell，使 TCP/IP 栈的资源占用降低约 45%（LUT 从 260.4k 降至 150.5k，BRAM 从 443 降至 200.5，见表 3）。
+- **精简硬件 TCP/IP 栈**：基于开源 100G 硬件 TCP/IP 栈 EasyNet 构建，全权在 FPGA 逻辑中管理 TCP 连接建立、有序字节流恢复与连接拆除。由于去除了宿主机，fRAC 彻底移除了 PCIe 通信逻辑与 XRT shell，使 TCP/IP 栈的资源占用降低约 45%（LUT 从 260.4k 降至 150.5k，BRAM 从 443 降至 200.5，见表 3）。
 - **自定义 64 B 请求头**：在可靠有序字节流之上，每个应用请求的第一个分片携带 64 B 自定义请求头（图 11），包含目标加速器 ID（`Accelerator`，2 B）、请求总大小（`Size`，2 B）以及透传给加速器的不透明参数区（`Parameters`，60 B，如 Top-K 的 $K$ 值或算子配置）。
 
 ### 2. 解耦的片上请求重组与抗阻塞缓冲（§3.1–§3.6，§4，图 5–9）
@@ -43,14 +43,14 @@ fRAC 在无主机（hostless）网络直连 FPGA（AMD Alveo U280，100 Gbps QSF
 
 ## 关键证据
 
-评估在 AMD Alveo U280 FPGA 上进行，测试基线包括运行优化 DPDK 用户态 TCP 栈 [[Libtpa]] 的 AMD EPYC 7763 服务器以及工作在 off-path 模式的 NVIDIA [[BlueField-3]] DPU（Arm 核运行 Libtpa），均通过 100 Gbps 交换机（MTU 9000 B）以持久 TCP 连接测试（§5，附录 C–D）：
+评估在 AMD Alveo U280 FPGA 上进行，测试基线包括运行优化 DPDK 用户态 TCP 栈 Libtpa 的 AMD EPYC 7763 服务器以及工作在 off-path 模式的 NVIDIA BlueField-3 DPU（Arm 核运行 Libtpa），均通过 100 Gbps 交换机（MTU 9000 B）以持久 TCP 连接测试（§5，附录 C–D）：
 
 | 评估维度 | 对比基线 | 关键量化结果 | 原因归因与出处 |
 |---|---|---|---|
 | 框架抽象开销与峰值性能 | 裸硬件 TCP Echo | 24 客户端闭环达约 **90 Gbps** 应用吞吐；fRAC 仅增加约 **0.16 μs** 开销，峰值端到端延迟 **< 7.8 μs** | 全硬件直通、片上 BRAM 缓冲及零主机干预（§1, §5, 图 13）；fRAC 层仅占 0.4% LUT 与 1.0% FF（表 3） |
 | 混合负载性能隔离 | 单客户端隔离基准 | Top-K、Logit、Min-Max（单分片）与 CNN（24 KB，6 分片）混合并发时各类型延迟分布与隔离基准一致 | 独立加速器队列、共享重组缓冲与非抢占完整请求调度（§5, 图 14） |
 | 请求重组效率增益 | 逐分片即时触发 | 2 分片和 4 分片（1024 B/片）下 Logit 与 Min-Max 延迟分别降至分开调用的 **76%** 与 **64%** | 分片在片上合并为单次连续流式执行，摊薄多次触发开销（§5, 图 15） |
-| 高并发延迟扩展性（Top-K） | DPDK CPU & [[BlueField-3]] DPU | 1024 B / 4096 B 下比 CPU 降延 **46–95%** / **73–98%**，比 DPU 降延 **53–95%** / **73–98%**；饱和下至少低 **80%** | 单实例 4096 B 从 1 扩至 28 客户端，fRAC 延迟仅从 8 μs 增至 11 μs，而 CPU 从 30 μs 线性飙升至 624 μs（§5, 图 16–17） |
+| 高并发延迟扩展性（Top-K） | DPDK CPU & BlueField-3 DPU | 1024 B / 4096 B 下比 CPU 降延 **46–95%** / **73–98%**，比 DPU 降延 **53–95%** / **73–98%**；饱和下至少低 **80%** | 单实例 4096 B 从 1 扩至 28 客户端，fRAC 延迟仅从 8 μs 增至 11 μs，而 CPU 从 30 μs 线性飙升至 624 μs（§5, 图 16–17） |
 | 异构算力与平台功耗（CNN） | CPU（TensorFlow C + AVX） | 24 KB 图像推理 fRAC 耗时 **8.6 ms**（CPU 需 **40 ms**）；整机功耗从 **188–250 W** 降至 **28–31 W**（降 **6–8×**，约 **85%**） | 消除主机 CPU、PCIe 根复合体与内存子系统功耗（§1, §5） |
 | 真实 Serverless Trace 回放 | Azure Function Trace 最密 1 小时 | 将函数聚类映射为 A1–A4 与 1–48 分片请求后，各类延迟 CDF 保持稳定紧致 | 共享片上缓冲池有效吸收波峰与异构请求长度波动（§5, 图 18, 附录 D） |
 
@@ -63,6 +63,6 @@ fRAC 在无主机（hostless）网络直连 FPGA（AMD Alveo U280，100 Gbps QSF
 
 ## 关联脉络
 
-- **同源与对比 FPGA 虚拟化系统**：不同于依赖宿主机 OS 与驱动管理数据流与部分重配置的 [[Coyote]]（v1/v2）、[[BlastFunction]]、[[Molecule]]、[[F3]] 及 [[Harmonia]]，也不同于受限静态HTTP卸载的 [[Strega]] 与需主机协调的 [[RpcNIC]]，fRAC 将网络终端、请求重组与重配置控制全部下沉至无主机 FPGA。
-- **SmartNIC 与微秒级网络栈谱系**：对比包级数据面卸载的 [[ClickNP]]、[[PANIC]]、[[SuperNIC]]、[[RingLeader]]，以及仅面向 CPU 软件栈提供高效流/请求递送的 [[Ensō]]、[[nanoPU]]、[[NEBULA]]、[[Split-gRPC]] 与 [[FlexDriver]]，fRAC 填补了“传输层到硬件加速器之间缺乏请求粒度直通路径”的空白（表 4）。
-- **关联概念与技术**：[[FPGA-Virtualization]]、[[In-Network-Computing]]、[[Serverless-Acceleration]]、[[EasyNet]]、[[BlueField-3]]。
+- **同源与对比 FPGA 虚拟化系统**：不同于依赖宿主机 OS 与驱动管理数据流与部分重配置的 Coyote（v1/v2）、BlastFunction、Molecule、F3 及 Harmonia，也不同于受限静态HTTP卸载的 Strega 与需主机协调的 RpcNIC，fRAC 将网络终端、请求重组与重配置控制全部下沉至无主机 FPGA。
+- **SmartNIC 与微秒级网络栈谱系**：对比包级数据面卸载的 ClickNP、PANIC、SuperNIC、RingLeader，以及仅面向 CPU 软件栈提供高效流/请求递送的 Ensō、nanoPU、NEBULA、Split-gRPC 与 FlexDriver，fRAC 填补了“传输层到硬件加速器之间缺乏请求粒度直通路径”的空白（表 4）。
+- **关联概念与技术**：FPGA-Virtualization、[[In-Network-Computing]]、Serverless-Acceleration、EasyNet、BlueField-3。

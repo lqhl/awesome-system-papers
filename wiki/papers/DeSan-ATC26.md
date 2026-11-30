@@ -81,6 +81,6 @@ DeSan 以 LLVM 新 Pass Manager 插件形式实现（约 3.8K 行 C++ 代码，�
 
 ## 关联脉络
 
-- **核心技术概念**：[[Sanitizer-Check-Elimination]]、[[LLVM-IR-Optimization]]、[[Dataflow-Analysis]]、[[Memory-Safety]]。
-- **直接关联与对比系统**：本文在静态与动态 Sanitizer 优化谱系中直接对标 [[ASan--]]（静态去臃肿，同时消除 READ/WRITE）、[[SanRazor]]（Profile 引导 + 静态依赖分析）与 [[ASAP]]（基于开销预算的 Profile 裁剪），均构建于 [[LLVM]]、[[AddressSanitizer]]、[[UndefinedBehaviorSanitizer]] 与 [[MemorySanitizer]] 之上。
+- **核心技术概念**：Sanitizer-Check-Elimination、LLVM-IR-Optimization、Dataflow-Analysis、[[Memory-Safety]]。
+- **直接关联与对比系统**：本文在静态与动态 Sanitizer 优化谱系中直接对标 ASan--（静态去臃肿，同时消除 READ/WRITE）、SanRazor（Profile 引导 + 静态依赖分析）与 ASAP（基于开销预算的 Profile 裁剪），均构建于 [[LLVM]]、AddressSanitizer、UndefinedBehaviorSanitizer 与 MemorySanitizer 之上。
 - **安全测试上下文**：与通过降低 [[Fuzzing]] 阶段插桩开销提升吞吐的研究脉络相辅相成，但与改变底层检测机制的系统（如硬件辅助或语言专用 Sanitizer ERASAN / RustSan）正交，可作为后端编译优化 Pass 叠加部署。

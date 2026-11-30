@@ -16,7 +16,7 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-在 Prefill–Decode（PD）分离式 LLM 服务架构（$xPyD$）中，路由是核心调度决策（§1，§2.2）。现有研究大量聚焦于 Prefill 侧的缓存感知路由以提升 Prefix Caching 命中率（如 [[Preble]]、[[SGLang]]），而 Decode 侧普遍沿用 Round-Robin（RR）、JSQ 或 P2C 等负载均衡策略，隐含假设是“等量请求的 Decode Worker 承担等量工作”。
+在 Prefill–Decode（PD）分离式 LLM 服务架构（$xPyD$）中，路由是核心调度决策（§1，§2.2）。现有研究大量聚焦于 Prefill 侧的缓存感知路由以提升 Prefix Caching 命中率（如 Preble、[[SGLang]]），而 Decode 侧普遍沿用 Round-Robin（RR）、JSQ 或 P2C 等负载均衡策略，隐含假设是“等量请求的 Decode Worker 承担等量工作”。
 
 这一假设在 Dense 模型上成立，但在 **MoE（Mixture-of-Experts）** 模型上彻底失效（§1，§3.1）：Decode 阶段受限于 HBM 显存带宽，每步前向传播的耗时不取决于 batch size，而取决于**该 batch 内所有 token 激活的去重专家集合（active-expert union）大小**。稀疏门控将原本在 Dense 模型中可跨全 batch 摊销的 FFN 权重访存打散，如果同批次内请求的专家选择重叠度低，HBM 专家权重读取量就会急剧膨胀。在单块 AMD MI300X 上测量单层 MoE 耗时（图 1）表明：固定激活专家数时改变 batch size 对延迟影响甚微；而固定 batch size 为 64 时，将 Qwen3-30B-A3B 的激活专家数从 16 增至 128 会使 MoE 层延迟暴增 **4.7×**。
 
@@ -47,11 +47,11 @@ ELDR 在 [[vLLM]] 上实现为一个**无损（lossless）**Decode 路由层（�
 - **零重算增量合成**：Prefill 写入 K/V 块时顺带累加该块的专家计数；发生部分前缀命中时，直接将复用块的已有计数与新计算块的计数逐元素求和，再做 IDF 加权与层掩码归一化，精确还原完整 prompt 的签名；块被驱逐重用时随 KV 块同步重置，无需单独维护前缀树或淘汰策略。求和后的计数向量直接随既有 KV 传输元数据回传至路由器，不引入额外 RPC 通道（§5）。
 
 ### 4. 多卡专家并行（EP）协同放置（§5）
-- 针对跨卡 EP 部署，借鉴 [[METRO]] 按激活专家数均衡负载的思路：离线基于校准集估算每个质心聚类在 Decode 阶段的期望专家激活频次，为每个 `(decoder, layer)` 贪心将高活专家放置到当前负载最轻的 EP rank，使各 Decode Worker 拥有与其接收流量相匹配的专属 EP 布局。
+- 针对跨卡 EP 部署，借鉴 METRO 按激活专家数均衡负载的思路：离线基于校准集估算每个质心聚类在 Decode 阶段的期望专家激活频次，为每个 `(decoder, layer)` 贪心将高活专家放置到当前负载最轻的 EP rank，使各 Decode Worker 拥有与其接收流量相匹配的专属 EP 布局。
 
 ## 关键证据
 
-实验在 5 节点集群（每节点 8× AMD MI300X 192 GB + 8× ConnectX-7 400 Gb/s NDR InfiniBand）上基于 vLLM 0.21.0rc1 + ROCm 7.2 + [[NIXL]] 展开（§6）。主评估采用 8P16D（TP=1，24 GPU），覆盖 Qwen3-30B-A3B、GPT-OSS-120B、Gemma-4-26B-A4B，对比 Random、RR、JSQ、P2C 及持有真实域标签的 Oracle `Domain` 基线（Prefill 统一采用 PrefixHash）：
+实验在 5 节点集群（每节点 8× AMD MI300X 192 GB + 8× ConnectX-7 400 Gb/s NDR InfiniBand）上基于 vLLM 0.21.0rc1 + ROCm 7.2 + NIXL 展开（§6）。主评估采用 8P16D（TP=1，24 GPU），覆盖 Qwen3-30B-A3B、GPT-OSS-120B、Gemma-4-26B-A4B，对比 Random、RR、JSQ、P2C 及持有真实域标签的 Oracle `Domain` 基线（Prefill 统一采用 PrefixHash）：
 
 - **端到端性能（§6.1，图 11–13）**：在 20–100 req/s 泊松到达（输出截断 512 tokens，`ignore_eos`）下，RR 是四种负载均衡基线中 P50 TPOT 最低者。相对 RR：
   - **Task（12 个公开基准混合，11,668 条请求）**：ELDR 平均降低 P50 TPOT **8.6–14.5%**（峰值 **17.8%**），平均降低 P99 TPOT **3.4–5.6%**（峰值 **9.2%**）；相比 Oracle `Domain` 仍平均降低 P50 TPOT **1.4–4.6%**。
@@ -69,14 +69,14 @@ ELDR 在 [[vLLM]] 上实现为一个**无损（lossless）**Decode 路由层（�
 
 ## 隐含假设与批判性分析
 
-1. **短输出截断下的 Prefill–Decode 相关性假设**：所有服务评估均将生成长度截断在 **512 tokens**（§6）。在长思维链推理（Long-CoT）或超长多轮对话中，后期生成 token 的语义可能偏离初始 prompt，导致解码后期激活的专家与 Prefill 签名产生漂移；而 ELDR 仅在交接时刻做一次性静态路由，不像 [[STAR]] 支持解码中途迁移请求。
+1. **短输出截断下的 Prefill–Decode 相关性假设**：所有服务评估均将生成长度截断在 **512 tokens**（§6）。在长思维链推理（Long-CoT）或超长多轮对话中，后期生成 token 的语义可能偏离初始 prompt，导致解码后期激活的专家与 Prefill 签名产生漂移；而 ELDR 仅在交接时刻做一次性静态路由，不像 STAR 支持解码中途迁移请求。
 2. **签名投影空间与 EP 排布的离线固化**：虽然质心每秒在后台动态重拟合，但 **IDF 权重、贪心选择的层掩码以及各 Decoder 的 EP 专家放置**均在离线校准阶段固定并在服务期间保持不变（§4.3.1，§5，§6）。若线上持续涌入校准集未覆盖的全新任务/语种分布，固定层掩码与固定 EP 排布可能出现次优匹配；此外 $\tau=0.1$ 为全局静态超参，尚未根据实时批内非 MoE/MoE 耗时比自适应调节。
 3. **高同质负载收益天花板与尾延迟残余张力**：当请求本身在专家空间高度聚集时（如 Math-only 仅降 1.5% P50 TPOT，表 2），不同请求本就共用相近专家，路由聚拢的边际空间有限。同时，在重度长尾偏斜负载（如 GPT-OSS-120B Language）下，即便启用均衡聚类与 $\tau=0.1$，P99 TPOT 仍有 **1.2–2.3%** 的轻微上升（§6.1，§6.2），表明突发流量的非 MoE 计算排队与专家局部性之间仍存在微弱张力。
 4. **块粒度缓存假设与多卡 EP 收益稀释**：`int8` 块计数（上限 127）默认常规 KV 块大小不会发生单块同专家激活溢出，且依赖于常规未做 Token 级稀疏裁剪的 PagedAttention 块结构；此外在 TP=4/EP=4 大模型配置下，跨卡 All-to-All 通信与分片摊薄了单卡 HBM 权重加载占比，使端到端 P50 TPOT 收益从单卡 TP=1 的 5.4–14.5% 收敛至 2.7–4.3%（§6.3）。
 
 ## 关联脉络
 
-- **PD 分离与缓存感知调度**：[[DistServe]]、[[Splitwise]]、[[Mooncake]]（确立 $xPyD$ 分离式推理架构）、[[Preble]] / [[SGLang]]（专注 Prefill 侧 Prefix Caching 局部性调度，与 ELDR 正交互补）、[[STAR]]（预测剩余长度并在解码期迁移均衡负载）、[[MemServe]] / [[OasisKV]]（面向分离式架构的池化缓存与远程稀疏预取）。
-- **专家并行与批内专家优化**：[[METRO]]（面向内存带宽受限的解码阶段，按激活专家副本而非 token 数均衡 EP rank 负载，ELDR 借鉴其思想实现每 Decoder 专属 EP 排布）、[[Sem-MoE]]（联合调度专家放置与请求/token 减少跨设备通信）、[[Lynx]] / [[XShare]] / [[SERE]]（通过近似重映射专家选择在单 Worker 内部缩减激活专家，与 ELDR 无损跨 Worker 路由形成层级互补）。
-- **MoE 专家卸载系统对比**：[[MoE-Infinity]]、[[MoE-Lego-ATC26]]、[[Pre-gated-MoE]]、[[Fiddler]]（针对显存受限场景优化 Host–GPU 间权重传输；ELDR 则面向 GPU 常驻场景削减每步 HBM 专家权重访存流量，其签名缓存存储激活计数而非模型权重）。
-- **核心机制概念**：[[MoE-Serving]]、[[PD-Disaggregation]]、[[Expert-Locality]]、[[Prefix-Caching]]、[[Expert-Parallelism]]、[[KV-Cache]]。
+- **PD 分离与缓存感知调度**：DistServe、Splitwise、[[Mooncake]]（确立 $xPyD$ 分离式推理架构）、Preble / [[SGLang]]（专注 Prefill 侧 Prefix Caching 局部性调度，与 ELDR 正交互补）、STAR（预测剩余长度并在解码期迁移均衡负载）、MemServe / OasisKV（面向分离式架构的池化缓存与远程稀疏预取）。
+- **专家并行与批内专家优化**：METRO（面向内存带宽受限的解码阶段，按激活专家副本而非 token 数均衡 EP rank 负载，ELDR 借鉴其思想实现每 Decoder 专属 EP 排布）、Sem-MoE（联合调度专家放置与请求/token 减少跨设备通信）、Lynx / XShare / SERE（通过近似重映射专家选择在单 Worker 内部缩减激活专家，与 ELDR 无损跨 Worker 路由形成层级互补）。
+- **MoE 专家卸载系统对比**：MoE-Infinity、[[MoE-Lego-ATC26]]、Pre-gated-MoE、Fiddler（针对显存受限场景优化 Host–GPU 间权重传输；ELDR 则面向 GPU 常驻场景削减每步 HBM 专家权重访存流量，其签名缓存存储激活计数而非模型权重）。
+- **核心机制概念**：MoE-Serving、PD-Disaggregation、Expert-Locality、[[Prefix-Caching]]、Expert-Parallelism、[[KV-Cache]]。

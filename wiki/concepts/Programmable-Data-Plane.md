@@ -43,7 +43,7 @@ updated: 2026-11-30
 - **基于重尾稀疏性的超额虚拟化**：针对边缘剩余资源不足 1%、非边缘仅约 5% 的生产约束，[[Medivh-ATC26]] 利用真实流量下草图通常超过 75%–95% 为零值的特性，由 **Sketchlet Placer**（两级分组 MILP 加速，求解时间从 26.54 s 降至 1.59 s）将多个 Sketch 拆解为行级 sketchlet 部署至多跳残余空间，并由 **Sketchlet Hypervisor** 映射到同一张共享物理哈希表（必要时按 $\lceil m/\mathcal{U} \rceil$ 跨 stage 拆表），在 5%–25% 资源配额下可多部署 **2×–4.4×** 数量的 Sketch。
 
 ### 2.4 编译时冗余消减与闭环运行时重配置（从 Day-0 静态映射到 Day-2 弹性保障）
-- **多范式前端与跨应用 MAT 合并**：[[Resi-DINC-ATC26]] 整合 [[Lucid]]（精确状态机）、[[P4RROT]] 与手写 P4，经标准 P4-16 与 [[SPEED]] 风格静态程序分析合并跨应用等价 MAT，削减 SRAM 与 TCAM 占用。
+- **多范式前端与跨应用 MAT 合并**：[[Resi-DINC-ATC26]] 整合 Lucid（精确状态机）、P4RROT 与手写 P4，经标准 P4-16 与 SPEED 风格静态程序分析合并跨应用等价 MAT，削减 SRAM 与 TCAM 占用。
 - **数据面轻量化状态感知通道**：[[Resi-DINC-ATC26]] 通过解析 Tofino 后端编译日志精确重构各节点 PHV、SRAM、TCAM、ALU 与 Map RAM 的剩余资源视图 $G_{res}$，并为每个网内计算应用选取资源消耗最小的 MAT 作为锚点，注入单个 32-bit 寄存器累计报文长度，由控制面每约 500 ms 拉取以监测吞吐级 SLA 违约。
 - **ILP 引导的快速重规划与并行下发**：结合 GNN-PPO 多专家决策引擎（配合硬/软两层动作掩码在 **26–44 ms** 内给出接近全局 ILP 最优解的重部署方案，归一化成本 NC 为 1.00–1.08）与 uONOS + Stratum/P4Runtime 并行编译下发，将故障恢复与 SLA 保障端到端耗时从人工/串行基线的数十分钟至 1.74 小时压缩至 **11–13 s**。
 
@@ -73,10 +73,10 @@ ATC 2026 的五篇工作都在回答「如何在 12/20 级流水线里塞下更�
 | 论文 | 目标平台与部署范围 | 针对的硬件核心约束 | 关键数据面映射机制 | 实测资源 / 流水线代价 | 核心性能与收益指标 |
 |---|---|---|---|---|---|
 | [[LifeSketch-ATC26]] | Intel Tofino1（11 stages，单机） | 单向无循环、循环依赖、分支开销、12 级深度 | 原子 `RegisterAction` + 类冒泡跨级比较 + 单级 ternary/range 查表 + 选择性环回 | 16 KB：单级峰值 **50.0% Meter ALU**、22.115% Hash、8.333% TCAM、7.5% SRAM；环回 **0.01%–0.15%** | 理论线速 **9,672 Mpps**；MRE 较 HLL 降 **68.03–73.53×**，较 SHE 降 **41.67–46.73×** |
-| [[CAVER-ATC26]] | Intel Tofino1（全网交换机协同） | 单级单次访存、12 级限制、128-bit 寄存器对齐 | Give-and-Take 双阶段路径交易 + 拆分双子表 + ACK/包头源路由捎带 | **0 环回/镜像/组播**；1 万主机 ToR SRAM **16.5%–17.4%**（ALU/TCAM <20%）；包头 +4 B、ACK +10 B | 较 [[ConWeave]] 平均/p99 FCT slowdown 降 **47%/32%**；冷启动 2–3 RTT（20 μs） |
+| [[CAVER-ATC26]] | Intel Tofino1（全网交换机协同） | 单级单次访存、12 级限制、128-bit 寄存器对齐 | Give-and-Take 双阶段路径交易 + 拆分双子表 + ACK/包头源路由捎带 | **0 环回/镜像/组播**；1 万主机 ToR SRAM **16.5%–17.4%**（ALU/TCAM <20%）；包头 +4 B、ACK +10 B | 较 ConWeave 平均/p99 FCT slowdown 降 **47%/32%**；冷启动 2–3 RTT（20 μs） |
 | [[Medivh-ATC26]] | Intel Tofino2（20 stages，多跳残余空间） | 并发功能抢占（stage 100%/SRAM 98.8%）、单级 ALU 数量上限 | 行级 sketchlet + 稀疏共享哈希表 + 专用端口 TTL 有界回流 + Stage Saving + Hash Reuse | CM 增量仅 **2.1% PHV、0.42% SRAM、0% TCAM、0.01% Recirc.**；Stage Saving 省 **26%–32%** stage | 严苛残余配额下精度提升 **24.4%–88.7%**；1 Tbps 零吞吐损失（+10 ns） |
 | [[UniSketch-ATC26]] | Intel Tofino1（12 stages，单机） | 无浮点/对数/除法/循环、单级 64 B 访存限额、12 级深度 | TCAM LPM 替前导零 + 范围查表 + 右移定点近似 + 寄存器拆分 + 低频重提交 | 800 KB（$g=1,b=2$）：5.0% SRAM（单级峰值 47.5%）、2.4% TCAM；重提交 **0.0244%–0.0323%** | **2978.81 Mips**（吞吐损失 <0.04%，较软件提速 **47.18×**）；4 类扩散度任务统一 |
-| [[Resi-DINC-ATC26]] | 多台 Intel Tofino2 + uONOS/Stratum | 单机资源天花板、多应用非线性竞争、运行时拓扑与流量漂移 | [[SPEED]] MAT 合并 + 编译日志解析 + 最小 MAT 32-bit 锚点 + ILP 引导 GNN-PPO 并行重部署 | 每应用 1 个 32-bit 寄存器（500 ms 采样）；DRL 推理 **26–44 ms** | 故障/SLA 恢复成功率 **100%**（NC 1.00–1.08）；闭环 **11–13 s**（提速 **150–480×**） |
+| [[Resi-DINC-ATC26]] | 多台 Intel Tofino2 + uONOS/Stratum | 单机资源天花板、多应用非线性竞争、运行时拓扑与流量漂移 | SPEED MAT 合并 + 编译日志解析 + 最小 MAT 32-bit 锚点 + ILP 引导 GNN-PPO 并行重部署 | 每应用 1 个 32-bit 寄存器（500 ms 采样）；DRL 推理 **26–44 ms** | 故障/SLA 恢复成功率 **100%**（NC 1.00–1.08）；闭环 **11–13 s**（提速 **150–480×**） |
 
 ### 3.2 核心共识、演化趋势与设计张力
 

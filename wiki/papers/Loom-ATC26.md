@@ -116,6 +116,6 @@ $$(\mathbf{x}_{cdt}^\star, \mathbf{b}_{cdt}^\star) = \arg\min_{\mathbf{x}_{cdt},
 
 ## 关联脉络
 
-- **空间数据流编译器与映射框架**：直接对标并超越同时期 Tenstorrent 自动调优编译器 [[TileLoom]]，并与同源工作 [[LISA]]、系统级晶圆编译器以及早期 CGRA/FPGA 映射与建模工作 [[Timeloop]]、[[MAESTRO]]、[[Spatial]]、[[Plasticine]]、[[AMOS]] 形成演进脉络。
-- **Tile 级张量编程与调度优化**：前端承接 [[Helion]] SPMD 表达，方法论上与 [[Triton]]、[[TileLang]]、[[Hidet]]、[[Ansor]] 等依赖 Profiling 调优或学习代价模型的系统形成“免调优符号求解 vs. 实测调优”的路线对比，也呼应了多面体与 SAT 调度工作（如 [[Pluto]]、[[Tiramisu]]、[[SAT-MapIt]]）。
-- **底层基础设施与目标架构**：基于 [[MLIR]] 构建 `loom.sym` 与 `loom.vb` 扩展，面向 [[Tenstorrent]]（Wormhole / Blackhole）硬件及其厂商算子库 [[TTNN]] 进行验证，并在 [[FlashAttention]]、[[FlashDecoding]] 与 [[Mamba]] Chunk Scan 等现代 AI 算子上展示效果。
+- **空间数据流编译器与映射框架**：直接对标并超越同时期 Tenstorrent 自动调优编译器 [[TileLoom-OSDI26|TileLoom]]，并与同源工作 LISA、系统级晶圆编译器以及早期 CGRA/FPGA 映射与建模工作 Timeloop、MAESTRO、Spatial、Plasticine、AMOS 形成演进脉络。
+- **Tile 级张量编程与调度优化**：前端承接 Helion SPMD 表达，方法论上与 [[Triton]]、TileLang、Hidet、Ansor 等依赖 Profiling 调优或学习代价模型的系统形成“免调优符号求解 vs. 实测调优”的路线对比，也呼应了多面体与 SAT 调度工作（如 Pluto、Tiramisu、SAT-MapIt）。
+- **底层基础设施与目标架构**：基于 MLIR 构建 `loom.sym` 与 `loom.vb` 扩展，面向 Tenstorrent（Wormhole / Blackhole）硬件及其厂商算子库 TTNN 进行验证，并在 [[FlashAttention]]、FlashDecoding 与 Mamba Chunk Scan 等现代 AI 算子上展示效果。

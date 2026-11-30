@@ -16,7 +16,7 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-单机十亿级图神经网络（GNN）训练通常采用核外（[[Out-of-Core-GNN|Out-of-Core, OOC]]）架构，将全图拓扑与节点特征存放在 NVMe SSD 上。传统 CPU 中介方案（如 `MariusGNN`）需经由 `SSD → CPU → GPU` 多跳路径加载特征，I/O 在大规模图（如 `IG`）上最高占据训练总耗时的 98.2%（§3.1，图 4）。近期 GPU 主动直连存储（[[GPU-Initiated-Storage|GPU-initiated direct storage]]，如基于 `BaM` 的 `GIDS` 与 `Hyperion`）消除了 CPU 中转开销，但特征加载依然占据 77.4% 以上的训练时间（§3.1，图 4）。
+单机十亿级图神经网络（GNN）训练通常采用核外（Out-of-Core, OOC）架构，将全图拓扑与节点特征存放在 NVMe SSD 上。传统 CPU 中介方案（如 `MariusGNN`）需经由 `SSD → CPU → GPU` 多跳路径加载特征，I/O 在大规模图（如 `IG`）上最高占据训练总耗时的 98.2%（§3.1，图 4）。近期 GPU 主动直连存储（GPU-initiated direct storage，如基于 `BaM` 的 `GIDS` 与 `Hyperion`）消除了 CPU 中转开销，但特征加载依然占据 77.4% 以上的训练时间（§3.1，图 4）。
 
 作者指出当前 GPU-SSD 核外 GNN 训练存在两个根源性瓶颈（§1，§3.2）：
 
@@ -74,6 +74,6 @@ DiGiT 在 GPU 主动直连存储框架 `GIDS` 上实现（其核心思想同样�
 
 ## 关联脉络
 
-- **直接演进与基线对比**：直接构建于 GPU 主动直连存储框架 [[GIDS]]（底层基于 [[BaM]]）之上，正面解决了 [[GIDS]] 与 [[Hyperion]] 在细粒度随机采样下的 SSD 读放大瓶颈，并避免了 [[DiskGNN]] 每 epoch 重复重排子图的高昂预处理开销以及 [[MariusGNN]] 分区边界截断带来的精度损失。
-- **跨领域思想呼应**：与同会向量检索工作 [[GPipeANN-ATC26]] 形成鲜明对照——两者均围绕 [[GPU-SSD]] 存储瓶颈做协同设计，但 [[GPipeANN-ATC26]] 聚焦于内核态固定块读的确定性协程切换以掩盖延迟，而 [[DiGiT-ATC26|DiGiT]] 则针对 GNN 采样引发的亚页级随机小读，从算法采样单元与磁盘布局双向破局。
-- **核心技术脉络**：属于 [[Out-of-Core-GNN]] 与 [[GPU-Initiated-Storage]] 交叉方向，展示了存储系统中典型的「算法-I/O 粒度协同（Algorithm-Storage Co-Design）」与有界冗余换取连续带宽的设计范式。
+- **直接演进与基线对比**：直接构建于 GPU 主动直连存储框架 GIDS（底层基于 BaM）之上，正面解决了 GIDS 与 Hyperion 在细粒度随机采样下的 SSD 读放大瓶颈，并避免了 DiskGNN 每 epoch 重复重排子图的高昂预处理开销以及 MariusGNN 分区边界截断带来的精度损失。
+- **跨领域思想呼应**：与同会向量检索工作 [[GPipeANN-ATC26]] 形成鲜明对照——两者均围绕 GPU-SSD 存储瓶颈做协同设计，但 [[GPipeANN-ATC26]] 聚焦于内核态固定块读的确定性协程切换以掩盖延迟，而 [[DiGiT-ATC26|DiGiT]] 则针对 GNN 采样引发的亚页级随机小读，从算法采样单元与磁盘布局双向破局。
+- **核心技术脉络**：属于 Out-of-Core-GNN 与 GPU-Initiated-Storage 交叉方向，展示了存储系统中典型的「算法-I/O 粒度协同（Algorithm-Storage Co-Design）」与有界冗余换取连续带宽的设计范式。

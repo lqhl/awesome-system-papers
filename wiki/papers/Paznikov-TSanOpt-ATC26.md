@@ -77,5 +77,5 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **核心技术概念**：[[Data-Race-Detection]]、[[Static-Program-Analysis]]、[[Redundant-Check-Elimination]]、[[Compiler-Instrumentation]]。
-- **直接关联与对比系统**：本文基于 [[LLVM]] 编译器与 [[ThreadSanitizer]] 构建，直接面向大规模工程系统（如 [[Chromium]]、Memcached、Redis、MySQL、SQLite）部署；在同代 Sanitizer 优化谱系中，与聚焦内存安全检查消除的 [[DeSan-ATC26]] 形成有趣对照——二者均利用 LLVM IR 轻量静态分析裁剪冗余检查并保持不增漏报，但 DeSan 面向 ASan/UBSan/MSan 的单线程属性覆盖，本文则攻坚多线程 happens-before 语义下的跨基本块支配与动态线程计数过滤；此外亦对比并超越了纯动态并发上下文过滤 [[ReX]] 与基于 SVF/LTO 的重型混合检测方案。
+- **核心技术概念**：Data-Race-Detection、[[Static-Program-Analysis]]、Redundant-Check-Elimination、Compiler-Instrumentation。
+- **直接关联与对比系统**：本文基于 [[LLVM]] 编译器与 ThreadSanitizer 构建，直接面向大规模工程系统（如 Chromium、Memcached、Redis、MySQL、SQLite）部署；在同代 Sanitizer 优化谱系中，与聚焦内存安全检查消除的 [[DeSan-ATC26]] 形成有趣对照——二者均利用 LLVM IR 轻量静态分析裁剪冗余检查并保持不增漏报，但 DeSan 面向 ASan/UBSan/MSan 的单线程属性覆盖，本文则攻坚多线程 happens-before 语义下的跨基本块支配与动态线程计数过滤；此外亦对比并超越了纯动态并发上下文过滤 ReX 与基于 SVF/LTO 的重型混合检测方案。

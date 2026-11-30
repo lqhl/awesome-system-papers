@@ -100,6 +100,6 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **GPU 内核编程 DSL 与编译框架**：对比 [[Triton]]、[[TileLang]]、[[Helion]]、[[CuTe]] / [[CUTLASS]] 的抽象层次权衡，以及早期算法–调度分离工作 [[Halide]]、[[TVM]] 和布局自动综合工作 [[Hexcute]]。
-- **自主内核生成与调优系统**：与基于外层搜索工作流改进的 [[AutoKernel]]、[[STARK]]、[[Astra]]、[[CudaForge]]、[[KernelEvolve]] 形成正交互补；评测与基准生态关联 [[KernelBench]] 与 [[TritonBench]]。
-- **底层硬件算子与参考库**：评估直接对标 Hopper 生态的核心算子库 [[cuBLAS]]、[[cuSPARSELt]]、[[FlashAttention-3]]、[[DeepGEMM]] 与推理引擎 [[vLLM]]。
+- **GPU 内核编程 DSL 与编译框架**：对比 [[Triton]]、TileLang、Helion、CuTe / CUTLASS 的抽象层次权衡，以及早期算法–调度分离工作 Halide、TVM 和布局自动综合工作 Hexcute。
+- **自主内核生成与调优系统**：与基于外层搜索工作流改进的 AutoKernel、STARK、Astra、CudaForge、KernelEvolve 形成正交互补；评测与基准生态关联 KernelBench 与 TritonBench。
+- **底层硬件算子与参考库**：评估直接对标 Hopper 生态的核心算子库 cuBLAS、cuSPARSELt、[[FlashAttention|FlashAttention-3]]、DeepGEMM 与推理引擎 [[vLLM]]。

@@ -95,6 +95,6 @@ DeepSpeed 在 OSDI 2026 的价值集中在**组件而非整机**：Ulysses SP �
 
 ## 关联脉络
 
-- **核心技术概念**：[[Model-Parallelism]]、[[GPU-Memory-Management]]、[[Compute-IO-Overlap]]、[[Long-Context-Inference]]、[[Pipeline-Parallelism]]、[[CPU-Offloading]]、[[Activation-Offloading]]、[[Sequence-Parallelism]]
-- **相关系统与框架**：[[PyTorch-FSDP]]、[[Megatron-LM]]、[[Ulysses]]、[[RingAttention]]、[[Mobius]]、[[vLLM]]、[[FlashAttention]]
+- **核心技术概念**：[[Model-Parallelism]]、[[GPU-Memory-Management]]、[[Compute-IO-Overlap]]、[[Long-Context-Inference]]、Pipeline-Parallelism、CPU-Offloading、Activation-Offloading、Sequence-Parallelism
+- **相关系统与框架**：PyTorch-FSDP、Megatron-LM、Ulysses、RingAttention、Mobius、[[vLLM]]、[[FlashAttention]]
 - **OSDI 2026 相关论文**：[[Hetu-v2-OSDI26]]、[[TrainMover-OSDI26]]、[[GraCE-OSDI26]]、[[BatchGen-OSDI26]]、[[OpGuard-OSDI26]]、[[Kareus-OSDI26]]、[[Cocoon-OSDI26]]、[[Tessera-OSDI26]]、[[Wang-Hybrid-MoE-Serving-OSDI26]]、[[DrsNAS-OSDI26]]

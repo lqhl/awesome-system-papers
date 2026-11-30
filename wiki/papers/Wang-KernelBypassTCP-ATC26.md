@@ -16,7 +16,7 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-以 [[IX]]、[[mTCP]]、[[TAS]] 为代表的内核旁路用户态 TCP 协议栈（uTCP）在小消息 RPC 场景下通常能提供数倍于内核 TCP 协议栈（kTCP，如 [[Linux]]）的吞吐量与低一个数量级的尾延迟。然而，现有研究多采用并排基准测试与性能剖析（如周期分解、硬件计数器或微架构 Top-Down 分析），由于干净重写的 uTCP 与 kTCP 在多个维度同时存在差异，这些方法无法剥离并量化单个设计因素的真实贡献。
+以 IX、mTCP、TAS 为代表的内核旁路用户态 TCP 协议栈（uTCP）在小消息 RPC 场景下通常能提供数倍于内核 TCP 协议栈（kTCP，如 [[Linux]]）的吞吐量与低一个数量级的尾延迟。然而，现有研究多采用并排基准测试与性能剖析（如周期分解、硬件计数器或微架构 Top-Down 分析），由于干净重写的 uTCP 与 kTCP 在多个维度同时存在差异，这些方法无法剥离并量化单个设计因素的真实贡献。
 
 本文对 [[Linux]] 6.6.17 内核执行**迭代消融研究（Iterative Ablation Study）**：先将 kTCP 裁剪至与 uTCP 特性等价（Feature Pruning），再将 uTCP 的高效架构与实现设计逐项嫁接到内核中（Design Grafting），在统一基线上将原版 Linux kTCP（13.84k cycles/req）与最快 uTCP（3.63k cycles/req）之间 **3.81 倍**的每请求处理时间差距缩小至 **5% 以内**（3.74k cycles/req），并获得相近的中位与 p99 延迟。研究得出三项颠覆传统认知的核心洞察：
 
@@ -33,9 +33,9 @@ updated: 2026-11-29
 作者构建了两维解析模型（图 1）：总每请求 CPU 周期 $t = I \cdot \rho = \sum_c I_c \rho_c + I_{\text{app}}\rho_{\text{app}}$，其中指令数 $I$ 拆分为协议事务（NetDev、IP、TCP、Socket）、系统开销（Sched、Lock、IPC、Copy、Mem）与应用处理（App）；每指令周期数 CPI（$\rho$）则通过 Top-Down 微架构分析拆分为 Frontend Bound（FE）、Backend Bound（BE）、Bad Speculation（BS）与有效退休（RE），并采用对称因子分解（Symmetric Factor Decomposition）将每一步消融的周期缩减归因为指令数变化（$\Delta I \bar{\rho} / \Delta t$）与 CPI 变化（$\Delta \rho \bar{I} / \Delta t$）。
 
 在基线评测中（§2.2，图 2），作者对比了三种不同架构流派的开源 uTCP 与 Linux 6.6.17：
-- **[[mTCP]]（Exokernel 库风格）**：作为库链接至应用，每个应用线程配对一个 OS 调度的协议栈线程，通过消息队列+共享内存通信。
-- **[[IX]]（Unikernel 库风格）**：嵌入应用执行上下文采用协作式忙轮询调度，并依赖 Dune 虚拟化层实现硬件隔离。
-- **[[TAS]]（Microkernel 服务风格）**：协议栈运行于独立进程，通过共享内存队列与热-冷路径分离加速 TCP 热路径。
+- **mTCP（Exokernel 库风格）**：作为库链接至应用，每个应用线程配对一个 OS 调度的协议栈线程，通过消息队列+共享内存通信。
+- **IX（Unikernel 库风格）**：嵌入应用执行上下文采用协作式忙轮询调度，并依赖 Dune 虚拟化层实现硬件隔离。
+- **TAS（Microkernel 服务风格）**：协议栈运行于独立进程，通过共享内存队列与热-冷路径分离加速 TCP 热路径。
 
 并排剖析表明（图 2b–d），Linux 不仅指令数是 uTCP 均值的 3.6 倍、CPI 高 1.8 倍（L1I/ITLB 与 L2D miss 显著更高，Backend Bound 突出），连带应用程序自身在 kTCP 下的 CPI 也高出 1.4 倍，各因素高度纠缠。
 
@@ -68,7 +68,7 @@ updated: 2026-11-29
 
 ## 关键证据
 
-默认测试床为两台直连服务器（双路 Intel Xeon Gold 6230R 52 核、128 GB DDR4、NVIDIA ConnectX-5 100Gb NIC、Ubuntu 24.04 + Linux 6.6.17，关闭超线程/睿频/C-state，固定 12 核与每核 128 流），工作负载为 [[Masstree]] 内存 KV 存储（100 万条短键 < 20 B、2 B 值，50% SET / 50% GET Zipf 分布），由 [[Lancet]]（客户端恒用 IX）施压。
+默认测试床为两台直连服务器（双路 Intel Xeon Gold 6230R 52 核、128 GB DDR4、NVIDIA ConnectX-5 100Gb NIC、Ubuntu 24.04 + Linux 6.6.17，关闭超线程/睿频/C-state，固定 12 核与每核 128 流），工作负载为 Masstree 内存 KV 存储（100 万条短键 < 20 B、2 B 值，50% SET / 50% GET Zipf 分布），由 Lancet（客户端恒用 IX）施压。
 
 | 阶段 / 消融步骤 | 关键配置与动作 | 每请求周期 [k] | 指令数 [k] | CPI | 差距缩减贡献 | 来源 |
 |---|---|---|---|---|---|---|
@@ -98,6 +98,6 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **核心技术概念**：[[Kernel-Bypass-Networking]]、[[Shared-Nothing-Architecture]]、[[Busy-Polling-and-Interrupt-Coalescing]]、[[CPU-Microarchitecture-Profiling]]
-- **关键系统与组件**：[[Linux]]、[[IX]]、[[mTCP]]、[[TAS]]、[[io_uring]]、[[Masstree]]
-- **延伸阅读方向**：与仅将 FreeBSD 栈迁入用户态、保留大部分特性因而误将差距归因于中断调度的 F-Stack 对比研究（Cai & Karsten, POMACS 2023），以及用户态-内核协同的新一代数据面（如 [[Demikernel]]、Junction 与 StackMap）。
+- **核心技术概念**：Kernel-Bypass-Networking、Shared-Nothing-Architecture、Busy-Polling-and-Interrupt-Coalescing、CPU-Microarchitecture-Profiling
+- **关键系统与组件**：[[Linux]]、IX、mTCP、TAS、io_uring、Masstree
+- **延伸阅读方向**：与仅将 FreeBSD 栈迁入用户态、保留大部分特性因而误将差距归因于中断调度的 F-Stack 对比研究（Cai & Karsten, POMACS 2023），以及用户态-内核协同的新一代数据面（如 Demikernel、Junction 与 StackMap）。

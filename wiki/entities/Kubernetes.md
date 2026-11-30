@@ -15,7 +15,7 @@ updated: 2026-11-30
 
 ## 系统定位与扩展切入点
 
-结合 Wiki 相关论文与概念页（[[Cluster-Scheduling]]、[[Autoscaling]]、[[Resource-Oversubscription]]、[[Serverless-Cold-Start]]），Kubernetes 在云原生系统研究中的主要切入点包括：
+结合 Wiki 相关论文与概念页（Cluster-Scheduling、Autoscaling、Resource-Oversubscription、Serverless-Cold-Start），Kubernetes 在云原生系统研究中的主要切入点包括：
 
 1. **声明式控制面与调度器扩展**：借助自定义资源（CRD）控制器与 Scheduler Plugin 机制，可在不改动核心控制面与 CNI 网络栈的前提下引入跨层资源池管理、超卖感知装箱与自定义 Pod 生命周期状态机。但 OSDI 2026 [[vBOIDs-OSDI26]] 表明，这套扩展点**只能改「把 Pod 放哪个节点」，改不了「Pod 内多少个线程上多少核」**——后者需直接改内核调度器，说明调度器扩展点的层次比通常假设的浅。
 2. **节点级生命周期与 `cgroup` 资源隔离**：Kubelet 负责 Pod / container 两级 `cgroup` v2 树创建与动态配额下发，其节点侧执行路径直接影响并发冷启动延迟及预置容器的资源隔离精度。但 [[vBOIDs-OSDI26]] 同时指出 `cfs_quota_us` 只有时间维度、没有空间维度（quota=2.0 可在 100 核上跑 20 ms），[[vBPF-OSDI26]] 则选择绕开 cgroup 另建正交命名空间，说明 **cgroup 作为唯一多租户边界的前提正在被放弃**。
@@ -38,8 +38,8 @@ updated: 2026-11-30
 | 论文 | 关联方式 | 核心内容 |
 | :--- | :--- | :--- |
 | [[XCG-ATC26\|XCG]] | **Pod 两级拓扑支持与 Kubelet 适配** | 将 XCG domain 深度设为 2 以支持 Kubernetes **Pod / container** 两级 `cgroup` v2 组织（域根对应 Pod 边界、子目录对应容器）；同时指出由于 XCG 改用目录 `ioctl` 配置且不生成传统属性文件，Kubelet 需适配新接口或回退原生路径 |
-| [[HybridFaaS-ATC26\|HybridFaaS]] | **Serverless 执行底座与 Sidecar** | 基于 [[Knative]] 构建 GPU Serverless 推理系统，并将每卡本地调度器中的 Batch Generator 作为 Kubernetes **sidecar** 容器运行 |
-| [[SwiftBaton-ATC26\|SwiftBaton]] | **调度驱动的迁移需求背景** | 以 Kubernetes、[[Borg]] 等调度器为提升资源利用率或应对维护缩容而频繁迁移有状态容器的云平台场景为研究动机 |
+| [[HybridFaaS-ATC26\|HybridFaaS]] | **Serverless 执行底座与 Sidecar** | 基于 Knative 构建 GPU Serverless 推理系统，并将每卡本地调度器中的 Batch Generator 作为 Kubernetes **sidecar** 容器运行 |
+| [[SwiftBaton-ATC26\|SwiftBaton]] | **调度驱动的迁移需求背景** | 以 Kubernetes、Borg 等调度器为提升资源利用率或应对维护缩容而频繁迁移有状态容器的云平台场景为研究动机 |
 | [[CacheFS-ATC26\|CacheFS]] | **多租户基础设施隔离边界** | 其云推理缓存集群内部控制面与数据面采用明文传输，当前依赖 VPC 与 Kubernetes 命名空间提供多租户基础设施隔离边界（§6.3） |
 | [[Scalpel-ATC26\|Scalpel]] | **开源回归实证样本** | 将 Kubernetes 纳入 11 个主流开源服务端项目的 98 例真实性能回归实证调研，并指出其完整基准套件动辄耗时 4 至 24 小时以上，难以在每次提交后执行 |
 
@@ -83,4 +83,4 @@ OSDI 2026 里 Kubernetes 的出现频率高于 ATC 2026，但**角色发生了�
 - 核心论文：[[Unipool-ATC26]]
 - 相关论文：[[XCG-ATC26]]、[[HybridFaaS-ATC26]]、[[SwiftBaton-ATC26]]、[[CacheFS-ATC26]]、[[Scalpel-ATC26]]
 - OSDI 2026 相关论文：[[vBOIDs-OSDI26]]、[[Chai-Serverless-Batch-OSDI26]]、[[SPADE-OSDI26]]、[[PIMS-OSDI26]]、[[Li-Heterogeneity-Hyperscale-OSDI26]]、[[OpenTela-OSDI26]]、[[RobustRL-OSDI26]]、[[LibDSE-OSDI26]]、[[vBPF-OSDI26]]、[[MwaitSched-OSDI26]]
-- 相关系统与概念：[[Kata-Containers]]、[[Firecracker]]、[[Knative]]、[[Borg]]、[[Linux-Cgroup]]、[[Cluster-Scheduling]]、[[Autoscaling]]、[[Resource-Oversubscription]]、[[Serverless-Cold-Start]]
+- 相关系统与概念：[[Kata-Containers]]、[[Firecracker]]、Knative、Borg、Linux-Cgroup、Cluster-Scheduling、Autoscaling、Resource-Oversubscription、Serverless-Cold-Start

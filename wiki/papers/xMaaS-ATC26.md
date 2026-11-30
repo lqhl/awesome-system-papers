@@ -86,4 +86,4 @@ updated: 2026-11-29
 - **大规模集群 Trace 与基准刻画**：本文直接填补了从通用机器学习集群（`MLaaS`）、LLM 训练集群（`Acme`）以及请求级推理轨迹（`BurstGPT`、`ServeGen`）到**生产级 LLM 推理系统部署层画像**的空白，并与公开的脱敏 `xMaaS` trace 一同成为后续评估 [[LLM-Serving]] 系统的重要实证基准。
 - **[[KV-Cache]] 显存管理与冷模型共享**：本文观测 6 与观测 10 为 [[KV-Cache]] 弹性内存回收与跨服务共享系统（如 `MemServe`、`Weaver`、`Aegaeon`、`Prism`）以及轻量多变体适配器复用系统（如 `Punica`、`SLoRA`、`Chameleon`）提供了强有力的生产级动机，同时指出了在异构 GPU 与多推理引擎（如 [[SGLang]]）并存环境下的工程兼容性痛点（§7.1）。
 - **[[Disaggregated-Serving]]（PD 分离）演进**：与 `DistServe`、`Splitwise`、`Mooncake`、`P/D-Serve` 等先驱工作相比，本文通过生产实证划定了 PD 分离的当前适用边界（大参数模型与高端 GPU），并直接呼应了 `Prefill-as-a-Service`、`TokenScale`、`DOPD` 等面向动态 P/D 比（1:10 至 10:1）与跨池传输优化的新方向（§7.3）。
-- **[[MoE]] 与[[Heterogeneous-GPU-Serving|异构 GPU 调度]]**：本文量化了 [[MoE]] 模型在单变体算力消耗（Dense 的 18 倍）与多卡大显存（400–800+ GB）上的刚性需求，并为 `Mélange`、`Helix`、`Hetis`、`Coral` 等异构推理系统揭示了「模型–卡型覆盖率仅 53.4%」这一运行时生态制约，将系统层调度与算子自动优化（`CuTeGen`、`Astra`）关联起来（§7.2）。
+- **[[MoE]] 与异构 GPU 调度**：本文量化了 [[MoE]] 模型在单变体算力消耗（Dense 的 18 倍）与多卡大显存（400–800+ GB）上的刚性需求，并为 `Mélange`、`Helix`、`Hetis`、`Coral` 等异构推理系统揭示了「模型–卡型覆盖率仅 53.4%」这一运行时生态制约，将系统层调度与算子自动优化（`CuTeGen`、`Astra`）关联起来（§7.2）。

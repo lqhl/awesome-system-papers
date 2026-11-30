@@ -66,5 +66,5 @@ CacheFS 已在大型云推理平台跨四个区域、十万卡级 GPU 集群中�
 ## 关联脉络
 
 - 与推理引擎及冷启动系统互补：[[vLLM]] 与 [[SGLang]] 负责显存与计算侧的 [[KV-Cache]] 管理，而 CacheFS 专注消除其启动前的权重 I/O 瓶颈；[[ServerlessLLM]] 侧重本地多级存储检查点加载，CacheFS 则将优化拓展至跨节点集群级 P2P 内存协同。
-- 与分布式缓存及存储对比：[[Ceph]]、[[JuiceFS]] 与 [[3FS]] 提供完整读写语义与中心化/强一致元数据服务，而 CacheFS 依托 [[Consistent-Hashing]] 协同淘汰与 [[Gossip-Membership]]（SWIM/Serf）专攻只读突发分布；[[Dragonfly]] 与 Kraken 聚焦 OCI 镜像层 HTTP P2P 与中心调度器，CacheFS 则直接提供无中心协调器、兼容 POSIX 的文件接口。
+- 与分布式缓存及存储对比：[[Ceph]]、JuiceFS 与 3FS 提供完整读写语义与中心化/强一致元数据服务，而 CacheFS 依托 Consistent-Hashing 协同淘汰与 Gossip-Membership（SWIM/Serf）专攻只读突发分布；Dragonfly 与 Kraken 聚焦 OCI 镜像层 HTTP P2P 与中心调度器，CacheFS 则直接提供无中心协调器、兼容 POSIX 的文件接口。
 - 未来协同演进方向：文中指出将探索与 [[Mooncake]] 等 KV-Cache 卸载池协同划分宿主机内存（§6.4），以及引入 generation-tagged 键扩展至可共享的 KV-Cache 前缀复用与 GPUDirect RDMA 直传。

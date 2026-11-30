@@ -90,6 +90,6 @@ FlexMARL 采用由 **MEG Store**、**Rollout Engine**、**Joint Orchestrator** �
 
 ## 关联脉络
 
-- **LLM 强化学习与异步后训练基础设施**：FlexMARL 将单智能体异步分离式 RL 系统（如 `OpenRLHF`、`veRL`、`AReaL`、`StreamRL`、`AsyncFlow`、`Rollpacker`）的思路推广至多智能体图结构场景；与专注单 Agent 算法稳定性的 `Dr. MAS` 以及先驱 MARL 框架 `MARTI`、`MARFT`、`Stronger-MAS` 相比，FlexMARL 补齐了图感知的 Rollout—Training 全栈系统协同。详情见 [[LLM-RL-Infrastructure]] 与 [[Disaggregated-RL]]。
-- **多智能体执行图与有向无环调度**：[[Multi-Agent-Execution-Graph]] 将传统静态序列轨迹升级为带版本与依赖关系的双视图 DAG/图存储（MEG Store），在概念上呼应了 [[AgentMesh-ATC26]] 在推理阶段打破「停—等」数据流屏障的思路——`AgentMesh` 加速在线推理数据流，而 FlexMARL 面向离线/在线强化学习后训练的 Rollout 与梯度协同调度。
+- **LLM 强化学习与异步后训练基础设施**：FlexMARL 将单智能体异步分离式 RL 系统（如 `OpenRLHF`、`veRL`、`AReaL`、`StreamRL`、`AsyncFlow`、`Rollpacker`）的思路推广至多智能体图结构场景；与专注单 Agent 算法稳定性的 `Dr. MAS` 以及先驱 MARL 框架 `MARTI`、`MARFT`、`Stronger-MAS` 相比，FlexMARL 补齐了图感知的 Rollout—Training 全栈系统协同。详情见 LLM-RL-Infrastructure 与 Disaggregated-RL。
+- **多智能体执行图与有向无环调度**：Multi-Agent-Execution-Graph 将传统静态序列轨迹升级为带版本与依赖关系的双视图 DAG/图存储（MEG Store），在概念上呼应了 [[AgentMesh-ATC26]] 在推理阶段打破「停—等」数据流屏障的思路——`AgentMesh` 加速在线推理数据流，而 FlexMARL 面向离线/在线强化学习后训练的 Rollout 与梯度协同调度。
 - **推理—训练协同原语**：依托 [[vLLM]] 与 `DeepSpeed` 底座，并通过类似 [[KV-Cache]] / 异构对象服务的统一 `Set/Get` 原语打通 D2D 弹性扩缩与 D2H/H2D/RDMA 状态换页，体现出大规模 [[AI-Agent-Systems]] 基础设施向细粒度状态解耦演进的趋势。

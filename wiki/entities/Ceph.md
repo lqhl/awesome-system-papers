@@ -18,9 +18,9 @@ updated: 2026-11-30
 ## 在 ATC 2026 研究中的主要角色
 
 1. **Crimson OSD 与 SeaStore 存储引擎重构（[[SeaStore-ATC26]]）**：
-   针对 Ceph 经典 OSD 配合 [[BlueStore]] 后端在企业级 NVMe SSD 上遇到的严重 CPU 低效与多核扩展瓶颈，[[SeaStore-ATC26]] 基于 [[Seastar]] share-nothing 异步框架与全新一代 **Crimson** OSD 软件栈，设计并向 Ceph 主线合入了原生后端 **SeaStore**。该工作彻底移除 [[RocksDB]]，以“每核独占分片 + 混合盘上布局 + 乐观流水线 + 无结构变更更新”重构 Ceph 单机存储事务路径。
+   针对 Ceph 经典 OSD 配合 BlueStore 后端在企业级 NVMe SSD 上遇到的严重 CPU 低效与多核扩展瓶颈，[[SeaStore-ATC26]] 基于 Seastar share-nothing 异步框架与全新一代 **Crimson** OSD 软件栈，设计并向 Ceph 主线合入了原生后端 **SeaStore**。该工作彻底移除 [[RocksDB]]，以“每核独占分片 + 混合盘上布局 + 乐观流水线 + 无结构变更更新”重构 Ceph 单机存储事务路径。
 2. **通用强一致分布式文件系统的架构对照（[[CacheFS-ATC26]]）**：
-   [[CacheFS-ATC26]] 在剖析云上弹性 LLM 推理的权重加载 I/O 画像时，将 Ceph（连同 [[JuiceFS]]、[[3FS]]）作为**提供完整读写语义、中心化或强一致元数据服务、写路径日志与锁机制**的通用分布式文件系统代表；指出在只读、全文件顺序加载且多副本同构突发的模型分发场景下，此类通用协议栈会带来不必要的写路径与一致性开销，从而论证专用 P2P 只读缓存文件系统的合理性。
+   [[CacheFS-ATC26]] 在剖析云上弹性 LLM 推理的权重加载 I/O 画像时，将 Ceph（连同 JuiceFS、3FS）作为**提供完整读写语义、中心化或强一致元数据服务、写路径日志与锁机制**的通用分布式文件系统代表；指出在只读、全文件顺序加载且多副本同构突发的模型分发场景下，此类通用协议栈会带来不必要的写路径与一致性开销，从而论证专用 P2P 只读缓存文件系统的合理性。
 
 ---
 
@@ -28,7 +28,7 @@ updated: 2026-11-30
 
 ### 1. 经典 Ceph / BlueStore 的结构性瓶颈
 
-Ceph 要求每个对象写请求封装为包含对象数据、对象元数据、PG 日志（PG log）、PG 信息与用户自定义 KV 属性（omap）的完整事务（§2.1–§2.2）。在基于 AMD Threadripper 7960X 与 Solidigm PS1030 1.5 TiB 企业级 NVMe SSD（Ceph Tentacle）的评估中，经典 `Original`（OSD + [[BlueStore]]）在单 OSD 200 GiB RBD 4KiB 随机写基准下于 8–16 线程即饱和在 **92.7K–95.8K IOPS**，却消耗 **1,620%–1,630% CPU**（推算跑满单盘超过 300K IOPS 持续随机写需 51 个逻辑核）。论文将其归因为三大根因：
+Ceph 要求每个对象写请求封装为包含对象数据、对象元数据、PG 日志（PG log）、PG 信息与用户自定义 KV 属性（omap）的完整事务（§2.1–§2.2）。在基于 AMD Threadripper 7960X 与 Solidigm PS1030 1.5 TiB 企业级 NVMe SSD（Ceph Tentacle）的评估中，经典 `Original`（OSD + BlueStore）在单 OSD 200 GiB RBD 4KiB 随机写基准下于 8–16 线程即饱和在 **92.7K–95.8K IOPS**，却消耗 **1,620%–1,630% CPU**（推算跑满单盘超过 300K IOPS 持续随机写需 51 个逻辑核）。论文将其归因为三大根因：
 
 - **异构紧耦合与单线程串行阻塞**：BlueStore 将元数据与小对象存入嵌入式 [[RocksDB]]，受制于全局单线程 `bstore_kv_sync`（刷新 RocksDB WAL，CPU 占用近 100%）与 `bstore_kv_final`（串行完成通知），导致前端 `msgr_thread` 与 `osd_thread`（单核利用率不足 60%）严重空转；同时 RocksDB 后台 `rocksdb:high`/`rocksdb:low` compaction 线程会抢占 OSD 核资源。
 - **缺乏面向单核的异步流水线事务**：传统 run-to-completion 模型在等待磁盘 I/O 时阻塞核心，拆分为异步流水线又需在不破坏同 PG 事务顺序的前提下协调跨阶段冲突。
@@ -38,7 +38,7 @@ Ceph 要求每个对象写请求封装为包含对象数据、对象元数据、
 
 围绕“用适度增加设备端写入换取主机端低 CPU 开销”的设计哲学，[[SeaStore-ATC26]] 在 Crimson OSD 中为 Ceph 引入了四项关键机制：
 
-- **基于 PG ID 的无锁每核分片与混合布局（CBJ + RBA）**：直接复用 CRUSH 映射中的伪随机 `PG ID` 将磁盘划分为与逻辑核一一对应的独占分片，分片内各自维护前缀压缩 CoW **ONode 树**与 **LBA 树**，物理块空闲区间由无 CoW 的内存 AVL 树管理。新建数据与树节点直接并发写入 **Random Block Area（RBA）**，元数据 delta 与根节点顺序追加至 **Circular Bounded Journal（CBJ）** 并通过有界 trim 回写 RBA（另为消费级或 [[NVMe-FDP]] SSD 提供纯日志后端模式）。
+- **基于 PG ID 的无锁每核分片与混合布局（CBJ + RBA）**：直接复用 CRUSH 映射中的伪随机 `PG ID` 将磁盘划分为与逻辑核一一对应的独占分片，分片内各自维护前缀压缩 CoW **ONode 树**与 **LBA 树**，物理块空闲区间由无 CoW 的内存 AVL 树管理。新建数据与树节点直接并发写入 **Random Block Area（RBA）**，元数据 delta 与根节点顺序追加至 **Circular Bounded Journal（CBJ）** 并通过有界 trim 回写 RBA（另为消费级或 NVMe-FDP SSD 提供纯日志后端模式）。
 - **五阶段协同乐观流水线**：通过 `Prepare Transaction (PT)` → `RBA Write (RBAW)` → `Prepare Record (PR)` → `CBJ Write (CBJW)` → `Post-Processing (PP)` 微任务流水线，让出等待 I/O 的核心；在 `PR` 阶段检测并回退冲突事务，在 `CBJW` 阶段批量协同提交以摊薄串行写延迟。
 - **无结构变更更新与低冲突优化**：以链表式日志布局（Linked Log Layout）将 PG log 作为 delta 直接追加到 CBJ 尾节点，剥离出 CoW B+Tree；利用预分配提示（默认 4 MB）实施 **Delta-Overwrite**，将小块覆写暂存 CBJ 并在 trim 时就地覆写 RBA，减少 LBA 树修改与冲突。
 - **核保持策略**：I/O 完成后短暂保留当前核心（小于 0.4 ms 窗口）以吸收后续请求，降低调度切换开销。
@@ -67,7 +67,7 @@ Ceph 要求每个对象写请求封装为包含对象数据、对象元数据、
 
 ### 印证、降温与一次“平台反向绑架研究设计”
 
-- **两条正交的可扩展性路线（印证）**：ATC 2026 [[SeaStore-ATC26]] 走的是“**单机数据路径**”——删掉 [[BlueStore]]/[[RocksDB]]、按 PG ID 每核分片，代价是要换整个 OSD 栈；OSDI 2026 [[WiseCode-OSDI26]] 走的是“**集群冗余布局**”——只改编码数学，**400 行插件**就接入主线。两者共同承认 Ceph 的可扩展性瓶颈不在“编码不够快”而在“数据路径太重”，但工程代价完全不在一个量级（一个 **400 行**插件 vs 整条 OSD 栈）。有趣的是 WiseCode 依旧跑在原生 OSD 路径上，说明 SeaStore 的 CPU 效率批判**至今未被 Ceph 主线默认吸收**。
+- **两条正交的可扩展性路线（印证）**：ATC 2026 [[SeaStore-ATC26]] 走的是“**单机数据路径**”——删掉 BlueStore/[[RocksDB]]、按 PG ID 每核分片，代价是要换整个 OSD 栈；OSDI 2026 [[WiseCode-OSDI26]] 走的是“**集群冗余布局**”——只改编码数学，**400 行插件**就接入主线。两者共同承认 Ceph 的可扩展性瓶颈不在“编码不够快”而在“数据路径太重”，但工程代价完全不在一个量级（一个 **400 行**插件 vs 整条 OSD 栈）。有趣的是 WiseCode 依旧跑在原生 OSD 路径上，说明 SeaStore 的 CPU 效率批判**至今未被 Ceph 主线默认吸收**。
 - **平台假设反向绑架了研究设计（新证据）**：WiseCode 自己报告：UCLRC 在 Ceph 上**只能用 4 MB 块**，因为 Ceph 按整条带粒度做客户端 I/O，宽条带下 8 MB 块会触发 **OSD OOM**；而调度实验里 UCLRC 用 64 MB。这与 ATC 2026 SeaStore 指出的“通用 TCP/IP 栈无法感知 Ceph PG 映射”**同构**：Ceph 的既有抽象把可探索的配置空间压成了硬约束，而不是参数。
 - **“替代 Ceph”这条路线在本届停止（降温）**：ATC 2026 [[CacheFS-ATC26]] 用“只读突发分发场景下通用强一致 DFS 不划算”来论证绕开 Ceph；OSDI 2026 没有一篇继续这个方向，反而 [[DeclarativeIO-OSDI26]] 把 Ceph 与 HDFS 并列为“已成熟的 append-only 接口对象”。也就是说 Ceph 在 OSDI 2026 从“被重构的瓶颈”降为“被集成的底座”——**评价标准从“引擎快不快”转成了“接口能不能被上层改”**。
 
@@ -77,5 +77,5 @@ Ceph 要求每个对象写请求封装为包含对象数据、对象元数据、
 
 - **核心论文**：[[SeaStore-ATC26]]、[[CacheFS-ATC26]]
 - **OSDI 2026 相关论文**：[[WiseCode-OSDI26]]、[[DeclarativeIO-OSDI26]]、[[Umap-OSDI26]]、[[DiTing-OSDI26]]、[[Chen-Pretrain-DataPipeline-OSDI26]]
-- **关联系统与组件**：[[RocksDB]]、[[BlueStore]]、[[Crimson]]、[[Seastar]]、[[JuiceFS]]、[[3FS]]
-- **核心概念与硬件**：[[NVMe-FDP]]、[[Consistent-Hashing]]
+- **关联系统与组件**：[[RocksDB]]、BlueStore、Crimson、Seastar、JuiceFS、3FS
+- **核心概念与硬件**：NVMe-FDP、Consistent-Hashing

@@ -113,4 +113,4 @@ SGLang 在 OSDI 2026 的多数负面证据并不指向某篇论文的特定机�
 
 - **核心技术概念**：[[LLM-Serving]]、[[Prefix-Caching]]、[[KV-Cache]]、[[Disaggregated-Serving]]、[[Memory-Tiering]]、[[GPU-Memory-Management]]、[[CUDA-Graph]]、[[Sparse-Attention]]、[[Model-Parallelism]]、[[Long-Context-Inference]]、[[AI-Agent-Systems]]
 - **OSDI 2026 直接交互**：[[Prism-OSDI26]]、[[Strata-OSDI26]]、[[ECHO-OSDI26]]、[[BatchGen-OSDI26]]、[[Hwang-PipelineServing-OSDI26]]、[[UEP-OSDI26]]、[[MPK-OSDI26]]、[[DirectKV-OSDI26]]、[[Zhong-SpecToT-OSDI26]]、[[Nixie-OSDI26]]
-- **同类与配套系统**：[[vLLM]]（PagedAttention 生态核心对照系统）、[[Mooncake]]（常与 SGLang 配合用于跨节点 KV 传输与卸载池）、[[FlashInfer]]（SGLang 底层核心注意力算子库）
+- **同类与配套系统**：[[vLLM]]（PagedAttention 生态核心对照系统）、[[Mooncake]]（常与 SGLang 配合用于跨节点 KV 传输与卸载池）、FlashInfer（SGLang 底层核心注意力算子库）

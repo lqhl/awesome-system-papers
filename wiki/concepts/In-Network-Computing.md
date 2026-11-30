@@ -29,12 +29,12 @@ updated: 2026-11-30
 围绕上述物理约束，ATC 2026 的 8 篇代表性研究覆盖了从传输辅助、计算卸载、草图遥测到分布式运行时的完整网内计算技术栈；OSDI 2026 又补入 SmartNIC 数据通路核与可编程 FPGA 网卡两类载体，并把「网内」从包路径推进到服务路径（§2.5）：
 
 ### 2.1 在网传输辅助与拥塞感知选路
-- **跨组件解耦的精准丢包恢复（[[SAIL-ATC26]]）**：针对长距跨数据中心 RDMA 中 BDP（约 500 MB）远超交换机片上缓冲（20–200 MB）与 RNIC 窗口（约 512 包）的扩展性瓶颈，SAIL 不在 DCI 交换机缓存乱序载荷，而是通过**宏流聚合 + 延迟元数据捎带（delayed-piggyback）**在交换机侧以常量空间实现 $O(1)$ 丢包识别（仅需 **360 B SRAM** 与 **31.2 KB** 额外缓冲，对比 [[LR2]] 的 2469–2875 MB 缓冲与 3.5–4.6 MB SRAM），并注入合法 dummy packet 掩盖空洞以防止未修改的商用 RNIC 回退至 Go-Back-N，最终由用户态代理通过备用 UC QP 零拷贝精准覆盖主机内存。
-- **随路 ACK 矢量共享与非单一最优路径分散（[[CAVER-ATC26]]）**：针对数据中心 RDMA 拥塞在亚 RTT 尺度剧变且传统方案（如 [[HULA]]）追逐单一最优路径易引发并发流冲突的问题，CAVER 利用 RoCEv2 大量随路 ACK 报文，通过 **Give-and-Take** 策略在交换机 `BestTable` 与 `GoodTable` 间每跳仅交换一条 `BestPath` 与一条满足残余带宽比例 $\beta$ 的 `GoodPath`（可接受路径），在无探测包、无环回与无组播的前提下实现 2–3 RTT 冷启动的全网路径视野与无冲突流选路。
+- **跨组件解耦的精准丢包恢复（[[SAIL-ATC26]]）**：针对长距跨数据中心 RDMA 中 BDP（约 500 MB）远超交换机片上缓冲（20–200 MB）与 RNIC 窗口（约 512 包）的扩展性瓶颈，SAIL 不在 DCI 交换机缓存乱序载荷，而是通过**宏流聚合 + 延迟元数据捎带（delayed-piggyback）**在交换机侧以常量空间实现 $O(1)$ 丢包识别（仅需 **360 B SRAM** 与 **31.2 KB** 额外缓冲，对比 LR2 的 2469–2875 MB 缓冲与 3.5–4.6 MB SRAM），并注入合法 dummy packet 掩盖空洞以防止未修改的商用 RNIC 回退至 Go-Back-N，最终由用户态代理通过备用 UC QP 零拷贝精准覆盖主机内存。
+- **随路 ACK 矢量共享与非单一最优路径分散（[[CAVER-ATC26]]）**：针对数据中心 RDMA 拥塞在亚 RTT 尺度剧变且传统方案（如 HULA）追逐单一最优路径易引发并发流冲突的问题，CAVER 利用 RoCEv2 大量随路 ACK 报文，通过 **Give-and-Take** 策略在交换机 `BestTable` 与 `GoodTable` 间每跳仅交换一条 `BestPath` 与一条满足残余带宽比例 $\beta$ 的 `GoodPath`（可接受路径），在无探测包、无环回与无组播的前提下实现 2–3 RTT 冷启动的全网路径视野与无冲突流选路。
 
 ### 2.2 在网计算卸载与无主机硬件调用
 - **在网请求去重与集合通信融合（[[EMDedup-ATC26]]）**：针对 TB 级 multi-hot 稀疏嵌入层通信瓶颈，EMDedup 将去重决策移至位于汇聚中心的可编程 ToR/rail-optimized 叶子交换机。交换机在单个 batch 生命周期内维护轻量的 `key bitmap` 与 `state bitmap`，对重复 `REQ` 包打无效标记，对唯一 `RESP` 包线速组播，并在反向阶段直接衔接 [[ATP-ATC26|ATP]] 执行在网梯度聚合；配合单轮 all-to-all 合并、multi-hot 整体哈希及按全局 TID/SID 对齐的 $P=8$ 位置感知多键打包，实现了不依赖交换机持久化存储的线速冗余消除。
-- **无主机 FPGA 的端到端远程加速器调用（[[fRAC-ATC26]]）**：将可编程数据面从交换机 ASIC 拓展至直连 100G 网络的 AMD Alveo U280 FPGA。fRAC 裁剪掉 PCIe 与 [[XRT]] shell（使 [[EasyNet]] 硬件 TCP/IP 栈 LUT/BRAM 开销降低约 45%），在传输层之上构建加速器无关的共享片上 BRAM 重组缓冲与单分片快车道（Eligible RR 调度），在完整请求就绪后再触发加速器运行，消除分片到达间隙导致的“调用气泡”，并通过 ICAP 部分重配置实现 4.12–9.92 ms 的多租户算子动态切换。
+- **无主机 FPGA 的端到端远程加速器调用（[[fRAC-ATC26]]）**：将可编程数据面从交换机 ASIC 拓展至直连 100G 网络的 AMD Alveo U280 FPGA。fRAC 裁剪掉 PCIe 与 XRT shell（使 EasyNet 硬件 TCP/IP 栈 LUT/BRAM 开销降低约 45%），在传输层之上构建加速器无关的共享片上 BRAM 重组缓冲与单分片快车道（Eligible RR 调度），在完整请求就绪后再触发加速器运行，消除分片到达间隙导致的“调用气泡”，并通过 ICAP 部分重配置实现 4.12–9.92 ms 的多租户算子动态切换。
 
 ### 2.3 硬件受限数据平面 Sketch 遥测
 - **生命周期感知的流基数估计（[[LifeSketch-ATC26]]）**：解决固定/滑动窗口对长寿命低速率流低估、对已关闭短流高估的偏差，在草图中显式建模流的状态转移并支持 `delete` 原语。通过“飞镖盘”自适应指纹采样与虚拟桶 guard 阈值 $G$（及峰值回落后的两阶段阈值再生 `LifeSketch+RE`），配合原子 `RegisterAction`、选择性低频环回（0.01%–0.15%）、跨 stage 类冒泡比较与单阶段 ternary/range 查表，在 Tofino1 的 11 个 stage 内实现 9,672 Mpps 线速部署。
@@ -42,7 +42,7 @@ updated: 2026-11-30
 - **基于稀疏性虚拟化的多租户兼容测量（[[Medivh-ATC26]]）**：正视生产交换机残余资源极少（边缘低于 1%、非边缘约 5%）的现实，利用网络重尾流量使草图槽位长期保持高稀疏性（通常超过 75%–95% 为零值）的特征，由 **Sketchlet Placer**（两级分组 MILP 加速）将多个 Sketch 拆解为行级 sketchlet 部署到沿途残余空间，并由 **Sketchlet Hypervisor** 将多条逻辑 sketchlet 映射到同一张共享物理哈希表。碰撞旧表项通过隔离专用回流端口的 TTL 有界回流构成“轻量二级存储”，配合首跳索引捎带（Stage Saving，减少 26%–32% stage）、Hash Reuse 与同级更新标签，在 1 Tbps 压测下实现零吞吐损失（仅增 10 ns 延迟）与 24.4%–88.7% 的精度提升。
 
 ### 2.4 分布式网内计算编排与闭环运行时保障
-- **Day-2 闭环运维框架（[[Resi-DINC-ATC26]]）**：将分布式网内计算（DINC）从 Day-0 静态拆解部署推进至 Day-2 自动化弹性保障。前端整合 [[Lucid]]、[[P4RROT]] 与 [[SPEED]] 风格跨应用 MAT 合并，控制面通过拓扑事件监听、解析 Tofino 编译日志构建剩余资源视图 $G_{res}$，以及最小开销 MAT 锚点注入 32-bit 计数器（每 500 ms 采样）持续感知硬故障与软 SLA 违约；决策引擎采用 **ILP 引导的两阶段 GNN-PPO 多专家架构**（配合硬/软两层动作掩码）在 26–44 ms 内输出接近全局最优的增量迁移解（归一化成本 NC 为 1.00–1.08），并由 uONOS + Stratum/P4Runtime 并行编译下发，将故障与 SLA 恢复时间从人工/串行的数十分钟至 1.74 小时压缩至 11–13 s。
+- **Day-2 闭环运维框架（[[Resi-DINC-ATC26]]）**：将分布式网内计算（DINC）从 Day-0 静态拆解部署推进至 Day-2 自动化弹性保障。前端整合 Lucid、P4RROT 与 SPEED 风格跨应用 MAT 合并，控制面通过拓扑事件监听、解析 Tofino 编译日志构建剩余资源视图 $G_{res}$，以及最小开销 MAT 锚点注入 32-bit 计数器（每 500 ms 采样）持续感知硬故障与软 SLA 违约；决策引擎采用 **ILP 引导的两阶段 GNN-PPO 多专家架构**（配合硬/软两层动作掩码）在 26–44 ms 内输出接近全局最优的增量迁移解（归一化成本 NC 为 1.00–1.08），并由 uONOS + Stratum/P4Runtime 并行编译下发，将故障与 SLA 恢复时间从人工/串行的数十分钟至 1.74 小时压缩至 11–13 s。
 
 ### 2.5 载体扩张：SmartNIC 数据通路核与可编程 FPGA 网卡（OSDI 2026）
 
@@ -66,13 +66,13 @@ ATC 2026 的八篇工作把网内计算钉在交换机 ASIC 与无主机 FPGA �
 | 论文 | 部署平台与粒度 | 核心数据面/系统机制 | 硬件资源与环回代价 | 代表性量化收益 |
 |---|---|---|---|---|
 | [[SAIL-ATC26]] | Tofino1 DCI 交换机 + 主机代理 | 宏流聚合 + 延迟元数据捎带 + Dummy 包注入 + 备用 UC QP | 仅 **360 B SRAM**、31.2 KB 缓冲（8.13% SRAM）；Tofino1 队列模拟每包约 1 次环回 | 1% 丢包下 goodput 为 RNIC-GBN **8.8×**；P99 FCT 降 **74.6%–86.9%**；CPU 较 Flor-1KB 降 **92%** |
-| [[CAVER-ATC26]] | Tofino1 交换机（流/包粒度） | 跨流 ACK Give-and-Take + 可接受路径 $\beta$ 筛选 | **0 环回/镜像/组播**；1 万主机 ToR SRAM 占 **16.5%–17.4%**；包头 +4 B、ACK +10 B | 较 [[ConWeave]] 平均/p99 FCT slowdown 降 **47%/32%**；冷启动 2–3 RTT（20 μs） |
+| [[CAVER-ATC26]] | Tofino1 交换机（流/包粒度） | 跨流 ACK Give-and-Take + 可接受路径 $\beta$ 筛选 | **0 环回/镜像/组播**；1 万主机 ToR SRAM 占 **16.5%–17.4%**；包头 +4 B、ACK +10 B | 较 ConWeave 平均/p99 FCT slowdown 降 **47%/32%**；冷启动 2–3 RTT（20 μs） |
 | [[EMDedup-ATC26]] | Tofino / Tofino2 ToR 或 Rail 叶子 | 在网稀疏特征去重 + 组播 + [[ATP-ATC26\|ATP]] 梯度聚合 + SID 槽位对齐 | 单遍无环回解析 $P=8$ 键；Tofino1 梯度仅聚前 16 B（Tofino2 最高 Dim=64） | 物理测试床训练/推理平均提速 **1.74×/1.94×**；大规模仿真达 **39.05×/8.32×** |
-| [[fRAC-ATC26]] | AMD Alveo U280 无主机 FPGA | 精简 100G 硬件 TCP 栈 + 共享 BRAM 重组缓冲 + ICAP 热重配置 | TCP/IP 降耗约 **45%**；fRAC 层仅占 0.4% LUT；重配置 **4.12–9.92 ms** | 达约 **90 Gbps**、延迟 **<7.8 μs**；较 CPU/[[BlueField-3]] 降延 **46%–98%**；功耗降 **6–8×** |
+| [[fRAC-ATC26]] | AMD Alveo U280 无主机 FPGA | 精简 100G 硬件 TCP 栈 + 共享 BRAM 重组缓冲 + ICAP 热重配置 | TCP/IP 降耗约 **45%**；fRAC 层仅占 0.4% LUT；重配置 **4.12–9.92 ms** | 达约 **90 Gbps**、延迟 **<7.8 μs**；较 CPU/BlueField-3 降延 **46%–98%**；功耗降 **6–8×** |
 | [[LifeSketch-ATC26]] | Tofino1 交换机（11 stages） | 飞镖盘自适应采样 + 显式删除 + `LifeSketch+RE` 再生 | 16 KB 内存：单 stage 峰值 **50.0% Meter ALU**；选择性环回 **0.01%–0.15%** | 9,672 Mpps 线速；MRE 较 HLL 降 **68.03–73.53×**、较 SHE 降 **41.67–46.73×** |
 | [[UniSketch-ATC26]] | Tofino1 交换机（12 stages） | MV2B + Heavy Part + VME 估测 + TCAM/右移定点近似 | 800 KB（$g=1,b=2$）：5.0% SRAM（单级峰值 47.5%）；重提交 **0.0244%–0.0323%** | 2978.81 Mips（吞吐损失 <0.04%）；软件版 PFSE MRE 降 16.14–479.35× |
 | [[Medivh-ATC26]] | Tofino2（20 stages）+ 多跳残余空间 | 行级 sketchlet + 稀疏共享哈希表 + 专用端口 TTL 有界回流 | CM 增量仅 **2.1% PHV、0.42% SRAM、0.01% Recirc.**；Stage Saving 省 **26%–32%** stage | 严苛残余配额下精度提升 **24.4%–88.7%**；1 Tbps 零吞吐损失（+10 ns） |
-| [[Resi-DINC-ATC26]] | 多台 Tofino2 + uONOS/Stratum | [[SPEED]] MAT 合并 + ILP 引导 GNN-PPO 多专家 + 最小 MAT 锚点 | 每应用 1 个 32-bit 计数器（500 ms 轮询）；DRL 推理 **26–44 ms** | 故障与 SLA 恢复成功率 **100%**（NC 1.00–1.08）；端到端 **11–13 s**（提速 **150–480×**） |
+| [[Resi-DINC-ATC26]] | 多台 Tofino2 + uONOS/Stratum | SPEED MAT 合并 + ILP 引导 GNN-PPO 多专家 + 最小 MAT 锚点 | 每应用 1 个 32-bit 计数器（500 ms 轮询）；DRL 推理 **26–44 ms** | 故障与 SLA 恢复成功率 **100%**（NC 1.00–1.08）；端到端 **11–13 s**（提速 **150–480×**） |
 
 ### 核心演进脉络与设计张力
 
@@ -82,7 +82,7 @@ ATC 2026 的八篇工作把网内计算钉在交换机 ASIC 与无主机 FPGA �
    - [[Medivh-ATC26]] 则进一步演进：利用 Tofino2 隔离的专用 recirculation 端口将环回转化为与主业务带宽解耦的“二级存储”，在 1 Tbps 线速下实现零业务吞吐损耗。与之形成对比的是 [[SAIL-ATC26]] 在 Tofino1 上因缺乏可编程队列而用 recirculation 模拟有序队列，满载时平均每包环回 1 次（消耗等倍处理带宽），暴露出旧代 ASIC 在队列可编程性上的局限。
 
 2. **网内状态轻量化 / 跨层解耦 vs. 片上大容量承载**
-   - 早期网内方案常因在交换机缓存全量数据而撞上 SRAM 天花板。[[SAIL-ATC26]] 明确否定了如 [[LR2]] 般在 DCI 交换机缓存 BDP 级乱序包的做法，将“存储职责”剥离回主机内存；[[EMDedup-ATC26]] 也区别于 NetCache 等在网 KV 缓存，仅在单批生命期内维护轻量级键/端口位图，使交换机内存需求与 TB 级模型解耦。
+   - 早期网内方案常因在交换机缓存全量数据而撞上 SRAM 天花板。[[SAIL-ATC26]] 明确否定了如 LR2 般在 DCI 交换机缓存 BDP 级乱序包的做法，将“存储职责”剥离回主机内存；[[EMDedup-ATC26]] 也区别于 NetCache 等在网 KV 缓存，仅在单批生命期内维护轻量级键/端口位图，使交换机内存需求与 TB 级模型解耦。
    - 测量类工作同样遵循极简状态原则，但路径分化：[[LifeSketch-ATC26]] 与 [[UniSketch-ATC26]] 通过指纹采样、分层位图和固定大小 Heavy Part 将自身状态压至 KB 级；[[Medivh-ATC26]] 则从共享复用角度，利用流量稀疏性把多条逻辑草图折叠进同一物理哈希表。相反，[[fRAC-ATC26]] 在无主机 FPGA 场景下必须承担端侧接收缓冲职责（保留数 MB BRAM），以换取彻底移除主机 CPU 和消除加速器调用气泡。
 
 3. **跨流/跨跳元数据捎带（Piggybacking）与 PHV/包头开销的张力**

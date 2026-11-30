@@ -101,5 +101,5 @@ OSDI 2026 把插桩接入成本压到「写一个 Pass」：[[kSTEP-OSDI26]]（S
 
 - **ATC 2026 相关论文**：[[DeSan-ATC26]]、[[Paznikov-TSanOpt-ATC26]]、[[DVSR-ATC26]]、[[Fiddle-ATC26]]、[[EBFuzz-ATC26]]、[[NosRacer-ATC26]]
 - **OSDI 2026 相关论文**：[[Mohabi-OSDI26]]、[[GraCE-OSDI26]]、[[kSTEP-OSDI26]]、[[OBASE-OSDI26]]、[[Hu-AppDefined-Resources-OSDI26]]、[[vBPF-OSDI26]]、[[TypeCraft-OSDI26]]、[[Blink-OSDI26]]、[[TileLoom-OSDI26]]、[[UCSan-OSDI26]]、[[ECO-OSDI26]]
-- **核心技术概念**：[[LLVM-IR-Optimization]]、[[Sanitizer-Check-Elimination]]、[[Compiler-Instrumentation]]、[[Compiler-Testing]]、[[Cold-Patching]]、[[Static-Program-Analysis]]、[[Memory-Safety]]、[[CUDA-Graph]]
-- **相关系统与工具**：[[GCC]]、[[AddressSanitizer]]、[[ThreadSanitizer]]、[[UndefinedBehaviorSanitizer]]、[[MemorySanitizer]]、[[SVF]]、[[mold]]、[[GNU-ld]]、[[Triton]]
+- **核心技术概念**：LLVM-IR-Optimization、Sanitizer-Check-Elimination、Compiler-Instrumentation、Compiler-Testing、Cold-Patching、[[Static-Program-Analysis]]、[[Memory-Safety]]、[[CUDA-Graph]]
+- **相关系统与工具**：GCC、AddressSanitizer、ThreadSanitizer、UndefinedBehaviorSanitizer、MemorySanitizer、SVF、mold、GNU-ld、[[Triton]]

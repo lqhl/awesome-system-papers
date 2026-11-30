@@ -26,7 +26,7 @@ updated: 2026-11-29
 1. **基于 ECS VM 的云中继（Cloud Relay）**：只能部署在已开服的高成本 Region 内（无法触达 Region 外廉价 EdgePoP），且单台 4 核 ECS 仅能维持最高 15 Gbps 转发吞吐，计算成本反超带宽节省，整体呈负收益（§3.2，表 4）。
 2. **基于传统 QoS 队列的区分服务**：无论是直接使用低优先级 Copper 队列（Gold:Copper = 40:1 WRR），还是联合网络团队定制 Gold:Silver:Copper = 40:8:1 的 Silver 队列，在链路故障触发容量减半时，同队列内不同业务仍会发生剧烈的突发抢占与丢包（§3.4）。
 
-**核心洞察**：廉价与闲置带宽早已存在，真正阻碍 OSS 使用它们的是**传统分层抽象边界**——应用层将网络视为黑盒，既无法影响 BGP 入口/出口选路，也无法向底层声明“应用层已通过 3AZ 冗余具备容灾能力，不需要底层网络重复提供双平面保障”。唯有打破边界，开展**应用-基础设施协同设计（Application-Infrastructure Coordination）**，并采用硬件原生支持的 **[[SRv6]]** 作为统一原语，才能同时满足三项核心需求（§4）：
+**核心洞察**：廉价与闲置带宽早已存在，真正阻碍 OSS 使用它们的是**传统分层抽象边界**——应用层将网络视为黑盒，既无法影响 BGP 入口/出口选路，也无法向底层声明“应用层已通过 3AZ 冗余具备容灾能力，不需要底层网络重复提供双平面保障”。唯有打破边界，开展**应用-基础设施协同设计（Application-Infrastructure Coordination）**，并采用硬件原生支持的 **SRv6** 作为统一原语，才能同时满足三项核心需求（§4）：
 - **R1（任意 EdgePoP 部署）**：转发逻辑下沉至无现场算力的路由器设备（OSS × EdgePoP）。
 - **R2（任意流量调度）**：在控制正向入口的同时锁定反向回程出口，绕过运营商防欺骗 ACL（OSS × ALB）。
 - **R3（跨业务 QoS 物理隔离）**：在共享光网络设施上切分物理独占通道，实现“共享设施、专用通道”（OSS × OTN）。
@@ -79,4 +79,4 @@ Lean 已在阿里云 OSS 生产环境稳定运行 4 年，覆盖 **7 个 Region�
 ## 关联脉络
 
 - **同主题对比与互补工作**：传统广域网流量工程如 B4、SWAN 与 BwE 集中优化骨干网利用率，Espresso 与 Edge Fabric 聚焦边缘 Peering 选路，Skyplane 则从多云覆盖网视角优化跨云传输成本；与这些“将应用视为黑盒”的方案不同，Lean 跨越接入、跨区与 Region 内三层异构成本结构，将应用容灾语义直接透传到光传输层（§8）。
-- **延伸阅读概念与系统**：[[SRv6]]、[[Cross-Layer-Codesign]]、[[Network-Cost-Optimization]]、[[QoS-Isolation]]、[[Object-Storage]]、[[OSS]]、[[OTN]]。
+- **延伸阅读概念与系统**：SRv6、Cross-Layer-Codesign、Network-Cost-Optimization、QoS-Isolation、Object-Storage、OSS、OTN。

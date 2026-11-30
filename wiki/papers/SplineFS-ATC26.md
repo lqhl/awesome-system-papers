@@ -73,6 +73,6 @@ SplineFS 在 Linux 6.16.5 的 ext4 上实现（新增约 5,700 行 C 代码与�
 
 ## 关联脉络
 
-- **学习型索引与存储引擎**：将静态单遍学习型索引 [[RadixSpline]] 与 [[PGM-Index]]、[[ALEX]]、[[LIPP]] 等动态结构及 [[BOURBON]]（SSTable 嵌入学习型索引）的思想引入 POSIX 文件系统目录层，用“不可变底座 + 追加增量 + 后台压缩”绕开了直接动态化学习型索引带来的结构复杂性。
-- **文件系统目录索引与局部性利用**：与 [[ext4]] htree、[[XFS]]、[[Btrfs]] 和 [[F2FS]] 相比，SplineFS 在不改变全局路径遍历语义（对比 [[BetrFS]] 的全路径索引）的前提下，将 [[TableFS]] 的增量缓冲压缩与类似 [[Spyglass]]、[[SmartScan]]、[[DJFS]] 的命名空间局部性洞察结合至单机目录索引布局中。
+- **学习型索引与存储引擎**：将静态单遍学习型索引 RadixSpline 与 PGM-Index、ALEX、LIPP 等动态结构及 BOURBON（SSTable 嵌入学习型索引）的思想引入 POSIX 文件系统目录层，用“不可变底座 + 追加增量 + 后台压缩”绕开了直接动态化学习型索引带来的结构复杂性。
+- **文件系统目录索引与局部性利用**：与 [[ext4]] htree、XFS、Btrfs 和 F2FS 相比，SplineFS 在不改变全局路径遍历语义（对比 BetrFS 的全路径索引）的前提下，将 TableFS 的增量缓冲压缩与类似 Spyglass、SmartScan、DJFS 的命名空间局部性洞察结合至单机目录索引布局中。
 - **内存受限云与 AI 基础设施场景**：直接服务于多租户容器/Serverless 冷启动、代码沙盒（如 E2B）、RAG 语料库与 ML 数据加载等高密度命名空间场景，与同在受限内存下优化大文件或权重加载的 [[CacheFS-ATC26]] 在“权重 I/O”与“海量小文件目录查找”两端形成互补。

@@ -83,6 +83,6 @@ DAC 通过进程内存布局扩展、内核 Screen Manager 模块及应用侧兼
 
 ## 关联脉络
 
-- **内核旁路与关键路径去中介化**：DAC 延续了操作系统中通过 [[Kernel-Bypass]] 与内核—应用协同消除用户态服务代理及 IPC 开销的经典思想（§1、§2.3），但与专注网络/存储的 `io_uring` 或用户态协议栈不同，本文指出通用环形缓冲区无法替代显示子系统的 `z-order` 裁决与 DRM 平面编排，从而选择将轻量控制面下沉至 Linux 内核 [[DRM-KMS]] 栈与进程 [[Screen-Segment]] 内存映射。
-- **移动与桌面显示系统演进**：直接面向 [[Android]]（[[InputFlinger]]、[[SurfaceFlinger]]、[[HWComposer]]）的 APP-Service 架构痛点，并与集中式 [[X-Window]] 及去中心化用户态合成器 [[Wayland]] 形成架构谱系对照（§2.1、§2.3、§6、表 1）。
-- **操作系统安全与隔离机制**：在绕过用户态可信代理的背景下，通过扩展 `task_struct`/`mm_struct` 边界检查、硬件同步标记校验与 DRM 原子提交实现内核态防劫持与防注入，与 [[SELinux]] 等传统强制访问控制机制协同工作（§3.6、表 2）。
+- **内核旁路与关键路径去中介化**：DAC 延续了操作系统中通过 Kernel-Bypass 与内核—应用协同消除用户态服务代理及 IPC 开销的经典思想（§1、§2.3），但与专注网络/存储的 `io_uring` 或用户态协议栈不同，本文指出通用环形缓冲区无法替代显示子系统的 `z-order` 裁决与 DRM 平面编排，从而选择将轻量控制面下沉至 Linux 内核 DRM-KMS 栈与进程 Screen-Segment 内存映射。
+- **移动与桌面显示系统演进**：直接面向 Android（InputFlinger、[[SurfaceFlinger]]、HWComposer）的 APP-Service 架构痛点，并与集中式 X-Window 及去中心化用户态合成器 Wayland 形成架构谱系对照（§2.1、§2.3、§6、表 1）。
+- **操作系统安全与隔离机制**：在绕过用户态可信代理的背景下，通过扩展 `task_struct`/`mm_struct` 边界检查、硬件同步标记校验与 DRM 原子提交实现内核态防劫持与防注入，与 SELinux 等传统强制访问控制机制协同工作（§3.6、表 2）。

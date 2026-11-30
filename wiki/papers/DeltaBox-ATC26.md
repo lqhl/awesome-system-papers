@@ -69,6 +69,6 @@ DeltaBox 构建在 Firecracker microVM 之上（也可迁移至 Kata Containers 
 
 ## 关联脉络
 
-- **直接对比基准**：[[E2B]]、[[CubeSandbox]]（基于 reflink + soft-dirty 的 VM 级快照）、[[Firecracker]]、[[DSec]]（DeepSeek 大规模智能体训练沙箱，仅创建期组合 overlayfs 层而无运行期回滚）、[[ZeroBoot]]（KVM 级 CoW VM 分叉）。
-- **底层机制与相关探索**：[[OverlayFS]]（运行期 `hotswitch` 扩展基础）、[[CRIU]]（增量转储与 `userfaultfd` lazy-pages 兜底）、[[XFS-Reflink]]（块级 CoW 消除写放大）、[[BranchFS]]（面向智能体探索的 FUSE 文件系统分支原语）、[[Crab]]（基于 eBPF 的语义感知检查点粒度控制，与 DeltaBox 机制优化互补）。
-- **上层工作负载与框架**：[[SWE-bench]] / [[SWE-Search]]、[[SWE-agent]]、[[OpenHands]]、[[LangGraph]]、[[vLLM]]（RL 生成引擎）、[[verl]] / [[OpenRLHF]]。
+- **直接对比基准**：E2B、CubeSandbox（基于 reflink + soft-dirty 的 VM 级快照）、[[Firecracker]]、DSec（DeepSeek 大规模智能体训练沙箱，仅创建期组合 overlayfs 层而无运行期回滚）、ZeroBoot（KVM 级 CoW VM 分叉）。
+- **底层机制与相关探索**：OverlayFS（运行期 `hotswitch` 扩展基础）、CRIU（增量转储与 `userfaultfd` lazy-pages 兜底）、XFS-Reflink（块级 CoW 消除写放大）、BranchFS（面向智能体探索的 FUSE 文件系统分支原语）、Crab（基于 eBPF 的语义感知检查点粒度控制，与 DeltaBox 机制优化互补）。
+- **上层工作负载与框架**：SWE-bench / SWE-Search、SWE-agent、OpenHands、LangGraph、[[vLLM]]（RL 生成引擎）、verl / OpenRLHF。

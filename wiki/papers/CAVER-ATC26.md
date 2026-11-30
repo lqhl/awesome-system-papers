@@ -75,6 +75,6 @@ CAVER 是一个完全运行在交换机数据面的拥塞感知 RDMA 负载均�
 
 ## 关联脉络
 
-- **直接对比与基线系统**：[[CONGA]]（引入 DRE 估算链路 CE）、[[HULA]]（可编程数据面主动探测最优路径）、[[ConWeave]]（ToR 乱序重排与流重路由）、[[ECMP]]、[[MP-RDMA]]、[[STrack]]、[[FLB]]、[[SGLB]]。
-- **核心网络技术**：[[RDMA-Load-Balancing]]、[[In-Network-Telemetry]]、[[Programmable-Switches]]、[[Data-Center-Networking]]。
-- **典型应用场景**：[[Distributed-LLM-Training]]、云存储与高并发 RPC（AliCloud Storage、Solar RPC）。
+- **直接对比与基线系统**：CONGA（引入 DRE 估算链路 CE）、HULA（可编程数据面主动探测最优路径）、ConWeave（ToR 乱序重排与流重路由）、ECMP、MP-RDMA、STrack、FLB、SGLB。
+- **核心网络技术**：RDMA-Load-Balancing、In-Network-Telemetry、Programmable-Switches、Data-Center-Networking。
+- **典型应用场景**：Distributed-LLM-Training、云存储与高并发 RPC（AliCloud Storage、Solar RPC）。

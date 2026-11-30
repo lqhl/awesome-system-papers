@@ -72,6 +72,6 @@ HybridQC 采用**Python 配置管线 + Rust 原生离散事件引擎**双层架�
 
 ## 关联脉络
 
-- **同领域量子系统与云仿真**：与侧重量子虚拟化的 [[HyperQ]]、聚焦量子云任务调度的 [[iQuantum]] 与 [[QSimPy]] 相比，HybridQC 将建模粒度下沉到节点内控制器、缓冲区与互连边；与经典系统仿真器 [[gem5]]、[[SST-macro]]、[[CloudSim]] 及量子网络仿真器 [[NetSquid]]、[[SeQUeNCe]] 形成互补（表 1）。
-- **核心概念**：[[Quantum-Classical-Hybrid-Systems]]、[[Discrete-Event-Simulation]]、[[Resource-Contention]]、[[QPU-Controller-Bottleneck]]。
-- **关键实测硬件与生态实体**：[[D-Wave-Advantage]]、[[IBM-Quantum]]、[[Qiskit]]、[[NVIDIA-NVQLink]]。
+- **同领域量子系统与云仿真**：与侧重量子虚拟化的 HyperQ、聚焦量子云任务调度的 iQuantum 与 QSimPy 相比，HybridQC 将建模粒度下沉到节点内控制器、缓冲区与互连边；与经典系统仿真器 gem5、SST-macro、CloudSim 及量子网络仿真器 NetSquid、SeQUeNCe 形成互补（表 1）。
+- **核心概念**：Quantum-Classical-Hybrid-Systems、Discrete-Event-Simulation、Resource-Contention、QPU-Controller-Bottleneck。
+- **关键实测硬件与生态实体**：D-Wave-Advantage、IBM-Quantum、Qiskit、NVIDIA-NVQLink。

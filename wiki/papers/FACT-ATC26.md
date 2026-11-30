@@ -75,6 +75,6 @@ FACT（Fine-grained AI Cloud Telemetry）采用两层解耦架构（§3.2，图 
 
 ## 关联脉络
 
-- **与主机侧及端网协同诊断系统的对比**：不同于依赖终端代理或主机可观测性的 [[Pingmesh-SIGCOMM15]]、[[007-NSDI18]]、[[R-Pingmesh-SIGCOMM24]]、[[ByteTracker-SIGCOMM25]] 以及面向大模型训练的 [[Aegis-NSDI25]]、[[Holmes-NSDI25]]、[[EROICA-NSDI26]]、[[SkeletonHunter-SIGCOMM25]]，FACT 严守公有云裸金属隐私边界，实现了零主机侵入的纯网络侧定位（归属于 [[Network-Telemetry]] 与 [[Fault-Localization]] 脉络）。
-- **与可编程数据面及传统交换机遥测的承接**：针对 [[LossRadar-CoNEXT16]]（基于可编程交换机 Bloom filter 统计流守恒）与 [[Hawkeye-SIGCOMM25]]（基于可编程数据面追踪 PFC 溯源）、[[NetSeer-SIGCOMM20]] 等高硬件门槛方案，FACT 将包守恒与事件镜像思想降维适配至仅支持 ACL/基础计数器/ERSPAN 的商用芯片（延续了 [[EverFlow-SIGCOMM15]] 的 match-and-mirror 范式，并克服了 [[FlowRadar-NSDI16]] 依赖在 [[RDMA]] 中极少存在的 flowlet 边界的局限）。
-- **与日志/告警聚合推理的互补**：在告警下游，FACT 的两层结构与 [[SkyNet-SIGCOMM25]]（海量告警关联）及 [[BiAN-SIGCOMM25]]（基于 LLM 的日志故障定位）形成天然互补——FACT 解决了“无日志静默故障的客观信号获取”与“基于持续吞吐指标的训练拥塞感知”，而上游信号也可进一步接入高层智能运维推理框架；底层则紧密围绕 [[RoCEv2]]、[[PFC]] 与 [[ECMP]] 等 [[AI-Networking]] 基础设施核心原语展开。
+- **与主机侧及端网协同诊断系统的对比**：不同于依赖终端代理或主机可观测性的 Pingmesh-SIGCOMM15、007-NSDI18、R-Pingmesh-SIGCOMM24、ByteTracker-SIGCOMM25 以及面向大模型训练的 Aegis-NSDI25、Holmes-NSDI25、EROICA-NSDI26、SkeletonHunter-SIGCOMM25，FACT 严守公有云裸金属隐私边界，实现了零主机侵入的纯网络侧定位（归属于 [[Network-Telemetry]] 与 Fault-Localization 脉络）。
+- **与可编程数据面及传统交换机遥测的承接**：针对 LossRadar-CoNEXT16（基于可编程交换机 Bloom filter 统计流守恒）与 Hawkeye-SIGCOMM25（基于可编程数据面追踪 PFC 溯源）、NetSeer-SIGCOMM20 等高硬件门槛方案，FACT 将包守恒与事件镜像思想降维适配至仅支持 ACL/基础计数器/ERSPAN 的商用芯片（延续了 EverFlow-SIGCOMM15 的 match-and-mirror 范式，并克服了 FlowRadar-NSDI16 依赖在 [[RDMA]] 中极少存在的 flowlet 边界的局限）。
+- **与日志/告警聚合推理的互补**：在告警下游，FACT 的两层结构与 SkyNet-SIGCOMM25（海量告警关联）及 BiAN-SIGCOMM25（基于 LLM 的日志故障定位）形成天然互补——FACT 解决了“无日志静默故障的客观信号获取”与“基于持续吞吐指标的训练拥塞感知”，而上游信号也可进一步接入高层智能运维推理框架；底层则紧密围绕 RoCEv2、PFC 与 ECMP 等 AI-Networking 基础设施核心原语展开。

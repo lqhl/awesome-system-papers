@@ -67,5 +67,5 @@ SynDebug 围绕五项设计原则（通用性 R1、零空间开销 R2、极小�
 ## 关联脉络
 
 - **直接理论与方法渊源**：将面向 NISQ 逻辑电路的统计断言（Huang & Martonosi, ISCA 2019；以及后续投影断言、CUDA-Q 统计断言与 AssertsQ 等，§4.2，§7）首次系统化下沉至基于稳定子码抽象的 FTQC 编码执行流。
-- **工具链与互补生态**：底层直接集成 [[Stim]] 稳定子模拟器、[[MQT-QECC]]（提供 `CSSCode` 与态制备合成）及 [[Qiskit]]（§5）；在验证光谱上与面向 QEC 程序的符号执行和形式化验证工作（如 Fang & Ying PLDI 2024、Huang 等人 PLDI 2025）形成互补（§4.4，§7）。
-- **相关概念与领域交叉**：涉及 [[Quantum-Error-Correction]]（CSS 码、Surface/Color 码、稳定子测量）、[[Quantum-Software-Debugging]]（统计假设检验断言与检查点调试）及 [[Fault-Tolerant-Quantum-Computing]] 系统软件栈。
+- **工具链与互补生态**：底层直接集成 Stim 稳定子模拟器、MQT-QECC（提供 `CSSCode` 与态制备合成）及 Qiskit（§5）；在验证光谱上与面向 QEC 程序的符号执行和形式化验证工作（如 Fang & Ying PLDI 2024、Huang 等人 PLDI 2025）形成互补（§4.4，§7）。
+- **相关概念与领域交叉**：涉及 Quantum-Error-Correction（CSS 码、Surface/Color 码、稳定子测量）、Quantum-Software-Debugging（统计假设检验断言与检查点调试）及 Fault-Tolerant-Quantum-Computing 系统软件栈。

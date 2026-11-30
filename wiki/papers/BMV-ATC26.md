@@ -72,5 +72,5 @@ BMV 通过轻量剪枝引擎、同构前缀状态共享与异步反馈调度三�
 
 ## 关联脉络
 
-- **与分阶段/早退投机解码的对比与演进**：在 [[Speculative-Decoding]] 与 [[Early-Exit]] 交叉方向上，BMV 与同时期工作如通过早退层自草稿并周期性全验证的 `HiSpec`、利用模内路由构建瘦验证器并允许改写 token 的 `VIA-SD`、借助部分 KV 状态加速长上下文的 `SpecPV` 以及预测早退点并触发全 `lm_head` 提交的 `SpecEE`（§7）形成鲜明对比——BMV 严格将中间层证据（[[Tuned-Lens]]）与稀疏投影（CLP）限定在「无损准入过滤」，所有 token 接受语义完全由 S3 兜底。
-- **与草稿树构造及流水线推理系统的协同**：BMV 位于验证侧入口，与优化草稿质量的 [[EAGLE-3]]、[[Medusa]]、动态规划构造硬件感知树的 [[Sequoia]] 以及分布式流水线调度器 `FlowSpec`（§6.1、§6.6、§7）正交互补；在系统底座上则直接依托 [[SGLang]] 及 [[KV-Cache]] 分页复用机制（如 PagedAttention 思想），将 [[Pipeline-Scheduling]] 中的阶段协调与前缀状态共享融为一体。
+- **与分阶段/早退投机解码的对比与演进**：在 Speculative-Decoding 与 Early-Exit 交叉方向上，BMV 与同时期工作如通过早退层自草稿并周期性全验证的 `HiSpec`、利用模内路由构建瘦验证器并允许改写 token 的 `VIA-SD`、借助部分 KV 状态加速长上下文的 `SpecPV` 以及预测早退点并触发全 `lm_head` 提交的 `SpecEE`（§7）形成鲜明对比——BMV 严格将中间层证据（Tuned-Lens）与稀疏投影（CLP）限定在「无损准入过滤」，所有 token 接受语义完全由 S3 兜底。
+- **与草稿树构造及流水线推理系统的协同**：BMV 位于验证侧入口，与优化草稿质量的 EAGLE-3、Medusa、动态规划构造硬件感知树的 Sequoia 以及分布式流水线调度器 `FlowSpec`（§6.1、§6.6、§7）正交互补；在系统底座上则直接依托 [[SGLang]] 及 [[KV-Cache]] 分页复用机制（如 PagedAttention 思想），将 Pipeline-Scheduling 中的阶段协调与前缀状态共享融为一体。

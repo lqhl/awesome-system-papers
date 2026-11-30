@@ -83,6 +83,6 @@ Mica 保留原生单 Realm 证明以兼容非 Mica 服务，并新增 `RSI_ATTES
 
 ## 关联脉络
 
-- **底层机制基础**：直接建立在 [[Arm-CCA]] 固件扩展模型与 CAEC 的跨 Realm 受保护共享内存机制之上，通过将内存分配与策略激活解耦来消除 CAEC 原本的组件互信前提。
-- **对比同代隔离方案**：与 [[Ryoan]]、[[Veil]]、[[Erebor]]、[[VeriSMo]] 等在单 TEE 内做沙箱或 Paravisor 隔离的路线形成互补/替代关系——Mica 将隔离边界外移至平台固件层（RMM），支持原生未修改组件与跨 TEE 传递性证明。
+- **底层机制基础**：直接建立在 Arm-CCA 固件扩展模型与 CAEC 的跨 Realm 受保护共享内存机制之上，通过将内存分配与策略激活解耦来消除 CAEC 原本的组件互信前提。
+- **对比同代隔离方案**：与 Ryoan、Veil、Erebor、VeriSMo 等在单 TEE 内做沙箱或 Paravisor 隔离的路线形成互补/替代关系——Mica 将隔离边界外移至平台固件层（RMM），支持原生未修改组件与跨 TEE 传递性证明。
 - **典型受益场景**：高度契合 [[AI-Agent-Systems]] 中不可信动态代码执行、本地 [[LLM-Serving]] 模型保护与安全护栏（Guardrails）强制编排，以及多方联合数据处理流水线。

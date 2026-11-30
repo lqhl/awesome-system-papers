@@ -66,6 +66,6 @@ Hopper FP8 `WGMMA`（`m64nNk32`）要求 $B$ 操作数必须来自共享内存�
 
 ## 关联脉络
 
-- **核心技术依赖与前驱工作**：[[AxCore]]（提出面向低比特推理的浮点乘法近似 FPMA 思想）、[[LiquidGEMM]]（提供 Dual-MMA 预交织布局与 W4A8 反量化掩蔽思路）、[[MARLIN]]（W4A16/NVFP4A16 基准内核）、[[QServe]]（W4A8KV4 粗粒度整数服务基准）、[[Quant-LLM]]（FP6 细粒度权重反量化与 GPU 协同设计）。
-- **底层生态与硬件标准**：[[NVFP4]]（微缩放 E2M1 + group-16 E4M3 量化格式）、[[WGMMA]] / [[Hopper]]（H100/H200 Tensor Core 异步矩阵乘指令与 TMA）、[[Blackwell]]（原生支持 NVFP4 Tensor Core 的下一代架构）、[[FP8]]。
-- **系统集成与对比基线**：[[vLLM]]（端到端服务引擎集成与对比基线）、[[TensorRT-LLM]]、[[SGLang]]、[[CUTLASS]]（混合精度 LUT 反量化基线）、[[GPTQ]] / [[llmcompressor]]。
+- **核心技术依赖与前驱工作**：AxCore（提出面向低比特推理的浮点乘法近似 FPMA 思想）、LiquidGEMM（提供 Dual-MMA 预交织布局与 W4A8 反量化掩蔽思路）、MARLIN（W4A16/NVFP4A16 基准内核）、QServe（W4A8KV4 粗粒度整数服务基准）、Quant-LLM（FP6 细粒度权重反量化与 GPU 协同设计）。
+- **底层生态与硬件标准**：NVFP4（微缩放 E2M1 + group-16 E4M3 量化格式）、WGMMA / Hopper（H100/H200 Tensor Core 异步矩阵乘指令与 TMA）、Blackwell（原生支持 NVFP4 Tensor Core 的下一代架构）、FP8。
+- **系统集成与对比基线**：[[vLLM]]（端到端服务引擎集成与对比基线）、[[TensorRT-LLM]]、[[SGLang]]、CUTLASS（混合精度 LUT 反量化基线）、GPTQ / llmcompressor。

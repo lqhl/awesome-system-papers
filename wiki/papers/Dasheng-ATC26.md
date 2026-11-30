@@ -91,6 +91,6 @@ Dasheng 在标准助手范式基础上重构了五大核心模块，并将全部
 
 ## 关联脉络
 
-- **LLM 驱动的网络运维与 [[AIOps]]**：与偏重白盒形式化验证、传统判别式 ML（如 `Rex`、`Murphy`、`SkyNet`）以及近年来兴起的对话式/上下文工程式 LLM 运维系统（`Gemini Cloud Assist`、`Azure SRE Agent`、`Confucius`、`VeAIOps`、`NetAssistant`，§8）相比，Dasheng 针对云 Overlay 网络 64 类组件跨层耦合与海量告警淹没痛点，补齐了拓扑上下文动态建模与专家经验压缩归因两块关键拼图。
-- **工具接入协议与规模化检索**：Dasheng 将 139 个异构内部诊断工具统一抽象为 [[MCP]] 接口，并采用 `BM25+ANN` 混合检索叠加渐进式 Tool Profile 加载来缓解长 Prompt 注意力退化；这与同样源自阿里云实践、聚焦跨租户协议适配与大规模 MCP 工具网关路由的 [[MCPGateway-ATC26]] 在底层 [[Tool-Retrieval]] 与生产工具治理思路上高度呼应。
-- **Agent 运行时与异构调度**：Dasheng 在工程上针对不同推理环节拆分使用 [[Qwen]] 系列异构模型（`qwen-turbo` / `qwen-plus-latest` / `qwen-30b`）并采用队列式异步工具调用，与面向多智能体流式并行执行的 [[AgentMesh-ATC26]] 共同体现了生产级 [[AI-Agent-Systems]] 向「分阶段模型路由 + 异步解耦数据流」演进的趋势。
+- **LLM 驱动的网络运维与 AIOps**：与偏重白盒形式化验证、传统判别式 ML（如 `Rex`、`Murphy`、`SkyNet`）以及近年来兴起的对话式/上下文工程式 LLM 运维系统（`Gemini Cloud Assist`、`Azure SRE Agent`、`Confucius`、`VeAIOps`、`NetAssistant`，§8）相比，Dasheng 针对云 Overlay 网络 64 类组件跨层耦合与海量告警淹没痛点，补齐了拓扑上下文动态建模与专家经验压缩归因两块关键拼图。
+- **工具接入协议与规模化检索**：Dasheng 将 139 个异构内部诊断工具统一抽象为 [[MCP]] 接口，并采用 `BM25+ANN` 混合检索叠加渐进式 Tool Profile 加载来缓解长 Prompt 注意力退化；这与同样源自阿里云实践、聚焦跨租户协议适配与大规模 MCP 工具网关路由的 [[MCPGateway-ATC26]] 在底层 Tool-Retrieval 与生产工具治理思路上高度呼应。
+- **Agent 运行时与异构调度**：Dasheng 在工程上针对不同推理环节拆分使用 Qwen 系列异构模型（`qwen-turbo` / `qwen-plus-latest` / `qwen-30b`）并采用队列式异步工具调用，与面向多智能体流式并行执行的 [[AgentMesh-ATC26]] 共同体现了生产级 [[AI-Agent-Systems]] 向「分阶段模型路由 + 异步解耦数据流」演进的趋势。

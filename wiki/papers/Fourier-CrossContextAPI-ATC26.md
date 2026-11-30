@@ -29,7 +29,7 @@ updated: 2026-11-29
 
 ## 核心设计
 
-基于 [[Smatch]] 静态分析框架，系统采用“推断—表示—多步检查”三段式流水线（§3、§4）：
+基于 Smatch 静态分析框架，系统采用“推断—表示—多步检查”三段式流水线（§3、§4）：
 
 ### 1. 基于参数复用统计的约束推断（§3，§4.1）
 
@@ -63,12 +63,12 @@ updated: 2026-11-29
 
 | 评估维度 | 实验设置与对比基线 | 核心定量结果 | 来源定位 |
 |---|---|---|---|
-| **真实 Bug 检出与上游合入** | Linux v6.15 `allyesconfig`；人工排查 115 份告警报告（每份耗时 5–10 分钟） | 检出 39 个未知 bug（35 个补丁已合入上游，4 个已确认并触发深层修复，4 个获分配 CVE）；真阳性率 34%（对比 [[PairMiner]] 21%/97 份、[[PR-Miner]] 24%/98 份）；bug 平均潜伏 10.5 年 | §1, §5.1, §5.2 |
+| **真实 Bug 检出与上游合入** | Linux v6.15 `allyesconfig`；人工排查 115 份告警报告（每份耗时 5–10 分钟） | 检出 39 个未知 bug（35 个补丁已合入上游，4 个已确认并触发深层修复，4 个获分配 CVE）；真阳性率 34%（对比 PairMiner 21%/97 份、PR-Miner 24%/98 份）；bug 平均潜伏 10.5 年 | §1, §5.1, §5.2 |
 | **检出 Bug 的 API 分布** | 覆盖 6 组接口（其中 4 组为 DMA 相关接口） | `dma_map_sg`/`dma_unmap_sg` 15 个（`nents` 错误 12、方向错误 3）；`dma_alloc_coherent`/`dma_free_coherent` 11 个（`size` 7、`buffer` 3、`dma` 1）；`dma_map_single`/`dma_mapping_error` 10 个（缺失检查 9、误用 1）；`pci_iomap`/`iounmap` 1 个（地址）；`request/release_memregion` 1 个（大小）；`sysfs_create/remove_group` 1 个（缺失） | §5.1, 表 1 |
 | **典型跨上下文缺陷形态** | `wan/fsl_ucc_hdlc` 与 Aspeed 加密驱动案例 | 热插拔卸载路径拆分释放合并分配的 RX/TX DMA 缓冲区（Listing 3）；多分支条件与缓冲区耦合导致 `dma_unmap_sg` 方向与对象错配（Listing 4），可导致内存泄漏、IOMMU 页表损坏或恶意设备越权访问 | §5.1, Listing 3–4 |
 | **相关性阈值与规则准确率** | 统计出现于超 100 个文件的常用 API 规则 | 相关性阈值高于 50% 时错误规范数量较低；例如图 1 中阈值 0.75 对应 20 条正确与 4 条错误规范（83% 准确率），阈值 0.80 对应 16 条正确与 4 条错误规范（80%）；放宽至超 50 个文件的低频 API 在 0.75 阈值下生成 42 条规范（8 条错误） | §5.2, 图 1 |
 | **全局分析必要性消融** | 仅对同一 CFG 内共现函数计算参数相关性得分 | 局部版本仅生成 1 条可检出 bug 的有效规则（`dma_map_single()` / `dma_mapping_error()`），其余所有跨上下文规则及其对应 bug 全部漏检 | §5.3 |
-| **与 LLM 方案对比** | 定向 Prompt 与 [[KNighter]]（SOSP '25） | 均未能针对本文检出的跨上下文参数一致性 bug 成功生成有效检查器 | §6 |
+| **与 LLM 方案对比** | 定向 Prompt 与 KNighter（SOSP '25） | 均未能针对本文检出的跨上下文参数一致性 bug 成功生成有效检查器 | §6 |
 
 ---
 
@@ -83,5 +83,5 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **核心技术概念**：[[Static-Program-Analysis]]、[[API-Misuse-Detection]]、[[Alias-Analysis]]、[[Linux-Device-Drivers]]
-- **关键系统与相关工作**：[[Linux]]、[[Smatch]]、[[PR-Miner]]、[[PairMiner]]、[[Seal]]、[[KNighter]]
+- **核心技术概念**：[[Static-Program-Analysis]]、API-Misuse-Detection、Alias-Analysis、Linux-Device-Drivers
+- **关键系统与相关工作**：[[Linux]]、Smatch、PR-Miner、PairMiner、Seal、KNighter

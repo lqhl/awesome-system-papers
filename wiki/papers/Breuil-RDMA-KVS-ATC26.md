@@ -18,7 +18,7 @@ updated: 2026-11-29
 
 围绕基于 [[RDMA]] 的分布式键值存储（KVS），学术界与工业界演化出三类主流架构：**服务端中心（Server-centric）**（客户端发送 RPC，服务端包办执行与复制）、**完全解耦（Disaggregated）**（服务端仅作为低算力内存节点，客户端经单边 RDMA 操作直接管理数据与索引）以及**混合式（Hybrid）**（客户端承担主要 KV 读写，服务端保留索引复制等特定操作）。然而，既有研究通常仅在同一架构家族内部对比（如解耦系统对比解耦系统），且不同原型在代码质量、协程框架、客户端缓存设计（如共享缓存与每线程缓存）及工作负载上差异巨大，导致跨架构的真实性能与资源权衡长期缺乏可比性（§1）。
 
-为此，本文在同一代码基座下重构了代表三类架构的四个前沿设计——[[FaRM]]+[[Mu]]（服务端中心）、[[Fusee]]（完全解耦）、[[Aceso]]（混合式）与 [[Swarm-KV|Swarm]]（超低延迟解耦），在统一硬件、工作负载与底层组件下对吞吐、延迟及 CPU、内存、网络消耗进行了全面评测，得出三项颠覆常规认知的核心洞察（§1、§7）：
+为此，本文在同一代码基座下重构了代表三类架构的四个前沿设计——FaRM+Mu（服务端中心）、Fusee（完全解耦）、Aceso（混合式）与 Swarm（超低延迟解耦），在统一硬件、工作负载与底层组件下对吞吐、延迟及 CPU、内存、网络消耗进行了全面评测，得出三项颠覆常规认知的核心洞察（§1、§7）：
 
 1. **吞吐瓶颈在于 NIC 的 RDMA 操作预算，而非服务端 CPU**：精心优化的服务端中心设计（FaRM）在各类负载下的峰值吞吐均显著高于混合与解耦式 KVS，且服务端 CPU 利用率保持在较低水平。现代单台服务器可处理数亿次本地 KV 操作/秒，而 100 Gbps 网卡的 RDMA IOPS 预算（尤其是原子操作 CAS 仅约 10M ops/s）远低于本地算力，致使解耦式系统远在服务端中心遇到 CPU 瓶颈前便已受制于网卡 IOPS。
 2. **去服务端 CPU 化反而推高系统总 CPU 消耗**：与“解耦节省 CPU”的直觉相反，解耦式设计将廉价的本地索引查找替换为昂贵的网络 RDMA 调用与轮询开销。在只读负载下，解耦式客户端 CPU 消耗与服务端中心“客户端+服务端”总核数相当；在更新密集型负载下，解耦式单请求消耗的客户端 CPU 最高可达服务端中心全集群总 CPU 的 5.7 倍。
@@ -34,10 +34,10 @@ updated: 2026-11-29
 
 | 协议 / 系统 | 架构分类 | 最佳查找（Lookup）网络操作 | 最佳更新（Update）网络操作（副本数 $n$） | 关键设计权衡（§2.2–2.3，表 1） |
 |---|---|---|---|---|
-| **[[FaRM]] + [[Mu]]** | 服务端中心 | 2 WRITEs | $n\text{ WRITEs} + 1\text{ SEND}$ | 零 CAS；服务端维护索引与执行，副本 CPU 不参与复制快路径 |
-| **[[Fusee]]** | 完全解耦 | $n\text{ READs}$（图 3a 为 3 并行 READ） | $n\text{ READs} + n\text{ CAS} + n\text{ WRITEs}$ | 客户端全权管理索引与副本，更新至少 3 RTT（缓存陈旧需 5 RTT） |
-| **[[Aceso]]** | 混合式 | 2 READs | $2\text{ READs} + n\text{ WRITEs} + 1\text{ CAS}$ | 仅用 1 次 CAS 更新主节点索引，主节点后台异步 checkpoint 至从副本 |
-| **[[Swarm-KV\|Swarm]]** | 超低延迟解耦 | $n\text{ READs}$ | $(n+1)\text{ WRITEs} + 2n\text{ CAS}$ | 读与持久化声明均 1 RTT，但需双份存储、定长 KV 及后台第 2 RTT 原地更新 |
+| **FaRM + Mu** | 服务端中心 | 2 WRITEs | $n\text{ WRITEs} + 1\text{ SEND}$ | 零 CAS；服务端维护索引与执行，副本 CPU 不参与复制快路径 |
+| **Fusee** | 完全解耦 | $n\text{ READs}$（图 3a 为 3 并行 READ） | $n\text{ READs} + n\text{ CAS} + n\text{ WRITEs}$ | 客户端全权管理索引与副本，更新至少 3 RTT（缓存陈旧需 5 RTT） |
+| **Aceso** | 混合式 | 2 READs | $2\text{ READs} + n\text{ WRITEs} + 1\text{ CAS}$ | 仅用 1 次 CAS 更新主节点索引，主节点后台异步 checkpoint 至从副本 |
+| **Swarm** | 超低延迟解耦 | $n\text{ READs}$ | $(n+1)\text{ WRITEs} + 2n\text{ CAS}$ | 读与持久化声明均 1 RTT，但需双份存储、定长 KV 及后台第 2 RTT 原地更新 |
 
 - **FaRM（服务端中心，§2.2，图 2）**：采用 FaRM 共享内存日志 RPC 与 Mu 日志复制协议。客户端经单边 RDMA WRITE 向 Leader 请求日志追加请求；Leader 分配单调递增版本号并用单边 RDMA WRITE 写入多数派副本日志（无需副本 CPU 介入），随后执行请求并将结果直接 WRITE 回客户端响应缓冲（更新则发 RDMA SEND 通知）。
 - **Fusee（完全解耦，§2.2，图 3）**：客户端缓存值地址并全权执行单边 RDMA 操作。理想查找并发 3 个 RDMA READ（2 个 128 B READ 读候选哈希桶 + 1 个 READ 读缓存值）；更新需先读取索引与值以校验指纹碰撞，写值到所有副本后依次在从副本与主副本执行 RDMA CAS。
@@ -80,6 +80,6 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **核心技术概念**：[[RDMA]]、[[Disaggregated-Memory]]、[[Key-Value-Store]]、[[Client-Side-Caching]]
-- **关键系统与协议**：[[FaRM]]、[[Mu]]、[[Fusee]]、[[Aceso]]、[[Swarm-KV]]、[[RACE-Hashing]]
+- **核心技术概念**：[[RDMA]]、[[Disaggregated-Memory]]、Key-Value-Store、Client-Side-Caching
+- **关键系统与协议**：FaRM、Mu、Fusee、Aceso、Swarm-KV、RACE-Hashing
 - **延伸阅读方向**：将策略下推至可编程网卡（SmartNIC）或支持拥塞感知自适应卸载的混合 KV/存储架构，以及结合纠删码降低内存池容错冗余的远端内存系统（如 `Hydra`、`Carbink`）。

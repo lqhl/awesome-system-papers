@@ -68,6 +68,6 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **核心技术概念**：[[Dynamic-Analysis]]、[[Unsafe-Rust]]、[[LLVM-IR-Instrumentation]]、[[Memory-Safety]]
-- **系统、工具与基准**：[[URBench]]、[[Rust]]、[[LLVM]]、[[ERASan]]、[[TRust]]
+- **核心技术概念**：Dynamic-Analysis、Unsafe-Rust、LLVM-IR-Instrumentation、[[Memory-Safety]]
+- **系统、工具与基准**：URBench、Rust、[[LLVM]]、ERASan、TRust
 - **同域/相邻论文**：[[DeSan-ATC26]]（同样聚焦 LLVM IR 层的内存 Sanitizer 冗余检查消除，与本文提出的 URBench 及 `unsafe` 行为特征分析在防御开销评估与精准插桩优化上形成直接互补）。

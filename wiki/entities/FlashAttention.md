@@ -26,7 +26,7 @@ OSDI 2026 又给它加了三个新身份：**最优调度的参照规范**（约
 | [[SptcAttn-ATC26\|SptcAttn]] | 内核流水线嵌入与稠密基线对比 | 在 FlashAttention-2 执行循环内嵌入 Sparse Tensor Core（`mma.sp`）流水线，通过列置换、线程内寄存器重解释与 `ldmatrix` 偏移吸收实现无通信稀疏 $PV$ 与局部 online softmax | 核函数相对稠密 FA-2 平均提速 **6.30×**（峰值 **18.14×**）；500K 端到端 Prefill 快 **6.58×**；SWA 达 FA2-SWA 的 **1.01×–1.12×** |
 | [[HACK-ATC26\|HACK]] | 基于 Triton FA-2 改造融合内核，并对标 FA-3 decode | 修改 Triton 版 FlashAttention-2 构建 `attn_prefill` 与 `attn_decode`，在片上内存将 INT2 KV 解包至 INT8 后经 INT8 Tensor Core 执行同态矩阵乘与轻量 epilogue 修正 | H200 128K 微基准对比 Triton BF16 FA-3 风格 decode 内核，HBM 搬运量降约 **7 倍**，核函数延迟快约 **2 倍**（76 $\mu$s vs. 149 $\mu$s） |
 | [[HeadFlow-ATC26\|HeadFlow]] | 无侵入算子封装与显存生命周期扩展 | 直接包装兼容 FlashAttention-2/3 的算子而不改动核心核函数，在头组边界发出 `save`/`load`/`prefetch`/`recompute` 原语以异步卸载训练期注意力激活 | 利用长上下文下 FlashAttention 计算平方增长掩盖拷贝开销，在 8×H20-96G 上首次实现 Mistral-24B 的 **1M** 上下文训练 |
-| [[DittoCache-ATC26\|DittoCache]] | 推理引擎混合缓存消费内核 | 在 [[SGLang]] 集成中采用基于 FlashAttention-2 的混合注意力核函数，与 [[FlashInfer]] 算子协同消费常驻、可替换及近期 KV 缓冲 | 配合 GPU 中心缓存复用与 GDRCopy 零拷贝传输，Hopper 上实现 **1M token** 稀疏解码，较最优 offloading 基线快 **2.77×–2.87×** |
+| [[DittoCache-ATC26\|DittoCache]] | 推理引擎混合缓存消费内核 | 在 [[SGLang]] 集成中采用基于 FlashAttention-2 的混合注意力核函数，与 FlashInfer 算子协同消费常驻、可替换及近期 KV 缓冲 | 配合 GPU 中心缓存复用与 GDRCopy 零拷贝传输，Hopper 上实现 **1M token** 稀疏解码，较最优 offloading 基线快 **2.77×–2.87×** |
 | [[Shi-AIKernelDSL-ATC26\|Shi-AIKernelDSL]] | Hopper 因果注意力性能基准 | 将 LLM Agent 自主调优生成的因果 FlashAttention 内核直接与手工调优的 FlashAttention-3 对比 | 在短序列（512–1024）与长序列（8192–16384，431.1–456.7 vs. 416.0–429.7 TFLOPS）超越 FA-3，中等长度（2048–4096）仍略逊 |
 | [[Loom-ATC26\|Loom]] | 跨架构编译映射验证算子 | 在 Tenstorrent 空间数据流芯片（Wormhole / Blackhole）上验证非因果 FlashAttention 的免调优符号调度与 NoC 复用重写 | 相对厂商手写库 TTNN 在 Wormhole 与 Blackhole 上分别取得 **2.293×** 与 **2.151×** 加速 |
 
@@ -85,5 +85,5 @@ ATC [[Shi-AIKernelDSL-ATC26]] 发现 FA3 在短/长序列上仍有调优空间�
 
 - **关联论文**：[[SptcAttn-ATC26]]、[[HACK-ATC26]]、[[HeadFlow-ATC26]]、[[DittoCache-ATC26]]、[[Shi-AIKernelDSL-ATC26]]、[[Loom-ATC26]]、[[PrefixFlow-ATC26]]
 - **OSDI 2026 相关论文**：[[Soi-WarpSpecialization-OSDI26]]、[[Lei-SDC-Detection-OSDI26]]、[[DirectKV-OSDI26]]、[[StriaTrace-OSDI26]]、[[Li-Heterogeneity-Hyperscale-OSDI26]]、[[BatchGen-OSDI26]]、[[OpGuard-OSDI26]]、[[RobustRL-OSDI26]]、[[TileLoom-OSDI26]]、[[ECHO-OSDI26]]
-- **核心概念**：[[Sparse-Attention]]、[[Long-Context-Inference]]、[[Long-Context-Training]]、[[GPU-Memory-Management]]、[[KV-Cache]]、[[CUDA-Graph]]、[[ML-Compilers-and-Kernels]]
-- **关联生态系统**：[[vLLM]]、[[SGLang]]、[[FlashInfer]]、[[CUTLASS]]、[[Triton]]
+- **核心概念**：[[Sparse-Attention]]、[[Long-Context-Inference]]、Long-Context-Training、[[GPU-Memory-Management]]、[[KV-Cache]]、[[CUDA-Graph]]、[[ML-Compilers-and-Kernels]]
+- **关联生态系统**：[[vLLM]]、[[SGLang]]、FlashInfer、CUTLASS、[[Triton]]

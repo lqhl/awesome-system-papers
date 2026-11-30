@@ -80,6 +80,6 @@ gKSM 在 CUDA 驱动层（约 4,000 行 C++/CUDA 代码，通过符号拦截捕�
 
 ## 关联脉络
 
-- 上承与对比的 Serverless 调度与混部系统：[[ServerlessLLM-OSDI24]]、[[Prism-OSDI26]]、SLInfer（HPCA 2026），以及底层推理引擎 [[vLLM]]、[[SGLang]]；相关概念详见 [[Serverless-LLM-Serving]]。
-- 底层机制演化脉络：继承了操作系统中 KSM / Difference Engine 的页面去重与 COW 思想（[[Copy-on-Write]]、[[GPU-Memory-Deduplication]]），并借鉴了 [[vAttention-ASPLOS25]]、GMLake 对 [[CUDA-VMM]] 虚拟地址与物理句柄解耦机制的探索；与基于计算图/张量层的共享（如 Tetris、[[S-LoRA-MLSys24]]）形成正交互补。
+- 上承与对比的 Serverless 调度与混部系统：ServerlessLLM-OSDI24、[[Prism-OSDI26]]、SLInfer（HPCA 2026），以及底层推理引擎 [[vLLM]]、[[SGLang]]；相关概念详见 Serverless-LLM-Serving。
+- 底层机制演化脉络：继承了操作系统中 KSM / Difference Engine 的页面去重与 COW 思想（Copy-on-Write、GPU-Memory-Deduplication），并借鉴了 vAttention-ASPLOS25、GMLake 对 CUDA-VMM 虚拟地址与物理句柄解耦机制的探索；与基于计算图/张量层的共享（如 Tetris、S-LoRA-MLSys24）形成正交互补。
 - 与 [[Prefix-Caching]] / Prompt Cache 的关系：上层框架仅能在同框架实例内复用逻辑 KV cache，而 gKSM 的稳定页扫描（§3.5.2）在驱动层额外捕获了跨实例的 5.76 GB 稳定 KV cache 冗余，二者在工程上可叠加但需注意避免动态页频繁触发跨特权 COW。

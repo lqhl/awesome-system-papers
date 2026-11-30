@@ -8,6 +8,10 @@ updated: 2026-11-30
 
 按时间倒序记录所有 `ingest`、`query`、`lint` 操作。
 
+## [2026-11-30] lint | 清理 ATC 2026 存量断链并补齐综述遗漏
+- 补全 [[ATC-2026]] 遗漏的 [[AutoTailor-ATC26]] 与 [[KVLite-ATC26]]，实现 135/135 篇全覆盖
+- 全库批量清理 178 个文件中的存量空目标 wikilink：将 14 处可解析别名/跨届论文修正指向既有页面，将 1,993 处未建页外部基线降级为普通文本，全库断链归零
+
 ## [2026-11-30] ingest | OSDI26-Batch (136 papers)
 - 批量读入 OSDI 2026 全部 136 篇论文至 `wiki/papers/`（`*-OSDI26.md`）
 - 新建 12 个概念页：[[ML-Compilers-and-Kernels]]、[[Speculative-Execution]]、[[Memory-Observability]]、[[Cache-Eviction]]、[[Kernel-Scheduling]]、[[VM-Isolation-and-Introspection]]、[[Consensus-Protocols]]、[[Graph-Processing]]、[[Storage-Reliability]]、[[Cloud-Production-Operations]]、[[Energy-Efficient-Computing]]、[[GPU-Collective-Communication]]

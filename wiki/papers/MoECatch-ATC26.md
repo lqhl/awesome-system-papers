@@ -63,10 +63,10 @@ MoECatch 基于 MindSpeed 分布式训练框架实现，将检查点状态划分
 1. **重放轨迹近似性与准确率小幅提升的机制边界（§4.2，§5.3.3）**：VCU 使用恢复点处的 Router 和主干网络重放历史 token，与正常训练中「Router 与专家共同演化」的路由上下文不同（§4.2）。在表 2–4 中，随着 $\beta$ 减小，MoECatch 的下游准确率甚至小幅超过 Full Checkpoint（作者推测由更成熟的 Router 重分配了历史 token 所致，§5.3.3）。但实验仅在 20,000 步内注入单次随机故障，若在超长预训练中发生频繁连续故障，路由上下文偏移对长期收敛性与稳定性的累积影响仍有待验证。
 2. **数据重放的前提假设与数据管线依赖**：VCU 要求系统在故障后能够按迭代区间 $[\kappa m + 1, (\kappa+1)m]$ 确定性地回放原始输入 token 批次（算法 2）。这意味着训练侧必须持久化或可精确重现数据加载器切片位置与顺序，且在流式/在线强化学习数据管线中重放成本或可用性可能受限。
 3. **EP Rank 间冷专家分布不均导致的恢复短板效应（§5.5）**：AGES 按层选择专家而未考虑 Expert Parallelism（EP）rank 之间的空间均衡。当某一 EP rank 上聚集了较多陈旧专家时，该 rank 在 VCU 阶段需要同时容纳更多专家的优化器状态与梯度计算，成为制约全集群 `MaxReplayBatch` 与前向同步的木桶短板（作者在 §5.5 提出跨 rank 均衡预算是未来工作）。
-4. **基线对比覆盖面**：在 §5.3 中对比的 MoC 配置采用了按 EP 顺序持久化（Sequential MoC），而未与 [[MoC-System]] 的 Load-Aware / Dynamic-K 完整策略及同期工作 [[MoEvement]] 进行端到端直接实验对比（仅在 §6 相关工作中做了机制层面的定性比较）。此外，实验硬件平台局限于单机 16 × Ascend 910B NPU（§5.1），跨多机高速网络与多节点并行（尤其是 PP/TP/EP 跨节点通信下）的恢复期异步预取竞争行为尚未实测。
+4. **基线对比覆盖面**：在 §5.3 中对比的 MoC 配置采用了按 EP 顺序持久化（Sequential MoC），而未与 MoC-System 的 Load-Aware / Dynamic-K 完整策略及同期工作 MoEvement 进行端到端直接实验对比（仅在 §6 相关工作中做了机制层面的定性比较）。此外，实验硬件平台局限于单机 16 × Ascend 910B NPU（§5.1），跨多机高速网络与多节点并行（尤其是 PP/TP/EP 跨节点通信下）的恢复期异步预取竞争行为尚未实测。
 
 ## 关联脉络
 
-- **同领域直接前驱与同期系统**：[[MoC-System]]（ASPLOS 2025，提出部分专家检查点 PEC 与两级恢复，但未利用版本元数据对缺失区间执行重放追赶）、[[MoEvement]]（NSDI 2026，通过跨迭代分摊算子快照拼装稠密同步语义检查点，而 MoECatch 采用带版本误差上界的混合版本异步持久化与选择性重放）。
-- **通用大模型检查点优化**：[[CheckFreq]]（自适应频率调度）、[[FastPersist]] / [[ByteCheckpoint]]（面向持久化带宽与异构并行重分片的存储层优化）、[[Gemini]]（内存级快速检查点恢复）、[[Check-N-Run]]（面向推荐模型的差分与量化检查点）。
-- **核心概念与基础设施**：[[Sparse-Checkpointing]]、[[Mixture-of-Experts]]、[[Expert-Parallelism]]、[[Failure-Recovery]]、[[MindSpeed]]。
+- **同领域直接前驱与同期系统**：MoC-System（ASPLOS 2025，提出部分专家检查点 PEC 与两级恢复，但未利用版本元数据对缺失区间执行重放追赶）、MoEvement（NSDI 2026，通过跨迭代分摊算子快照拼装稠密同步语义检查点，而 MoECatch 采用带版本误差上界的混合版本异步持久化与选择性重放）。
+- **通用大模型检查点优化**：CheckFreq（自适应频率调度）、FastPersist / ByteCheckpoint（面向持久化带宽与异构并行重分片的存储层优化）、Gemini（内存级快速检查点恢复）、Check-N-Run（面向推荐模型的差分与量化检查点）。
+- **核心概念与基础设施**：Sparse-Checkpointing、[[MoE|Mixture-of-Experts]]、Expert-Parallelism、Failure-Recovery、MindSpeed。

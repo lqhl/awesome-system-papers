@@ -77,6 +77,6 @@ JetFire 作为可插拔的 Decode 注意力后端集成至 vLLM（§3、§5–§
 
 ## 关联脉络
 
-- **核心技术概念**：[[KV-Cache]]、[[KV-Cache-Quantization]]、[[Long-Context-Inference]]、[[Heterogeneous-Memory]]
+- **核心技术概念**：[[KV-Cache]]、KV-Cache-Quantization、[[Long-Context-Inference]]、Heterogeneous-Memory
 - **核心关联系统/框架**：[[vLLM]]（JetFire 作为其可插拔 Decode 注意力后端并扩展 PagedAttention）、`TurboQuant`、`BitDecoding`、`SnapKV`、`Quest`、`NEO`、`InfiniGen`、`MagicPIG`
-- **技术脉络定位**：在 [[LLM-Serving]] 内存墙问题上，JetFire 处于「全序列低比特量化（如 `KIVI`、`KVQuant`、`TurboQuant`、`GEAR`）」与「CPU–GPU 协同卸载（如 [[NEO]]、`FastDecode`、`HGCA`、`ShadowKV`、`A2ATS`、`TailorKV`）」的交汇点（§8）。相比在缓存条目级补残差的 `GEAR` 或依赖离线校准/分层策略的 `A2ATS` / `TailorKV`，JetFire 无需离线训练或修改模型，通过在线双副本近似—修正与子算子级重叠，将全精度修正的延迟代价从 Decode 关键路径中剥离。
+- **技术脉络定位**：在 [[LLM-Serving]] 内存墙问题上，JetFire 处于「全序列低比特量化（如 `KIVI`、`KVQuant`、`TurboQuant`、`GEAR`）」与「CPU–GPU 协同卸载（如 NEO、`FastDecode`、`HGCA`、`ShadowKV`、`A2ATS`、`TailorKV`）」的交汇点（§8）。相比在缓存条目级补残差的 `GEAR` 或依赖离线校准/分层策略的 `A2ATS` / `TailorKV`，JetFire 无需离线训练或修改模型，通过在线双副本近似—修正与子算子级重叠，将全精度修正的延迟代价从 Decode 关键路径中剥离。

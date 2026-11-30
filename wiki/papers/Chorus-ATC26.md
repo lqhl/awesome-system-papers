@@ -78,5 +78,5 @@ Chorus 摒弃静态长度阈值，在 Decode GPU 达到 KV 显存高水位时才
 ## 关联脉络
 
 - **[[LLM-Serving]] 与 [[Disaggregated-Serving]]**：与 `DistServe`、`Splitwise`、`Mooncake` 等聚焦 GPU 内部 Prefill–Decode 分离的工作，以及 `CascadeInfer`、`Dual-Pool` 等采用独立 GPU 池隔离长短请求的工作相比，Chorus 将长请求 Decode 的隔离边界进一步拓展至**异构 CPU 资源池**，利用 `Mooncake` 实现跨异构后端的状态迁移，避免为长驻留 KV 预留昂贵 GPU HBM（§2, §7）。
-- **[[Heterogeneous-Inference]]（异构 CPU–GPU 推理）**：本文通过严谨剖析划清了算子级卸载（`NEO`、`KTransformers`、`MoE-Lightning`、`LIA`）与内存分层卸载（`FlexGen`、`Pie`）的本质局限——前者受困于每步同步停顿，后者受困于 PCIe 往返带宽——确立了**请求级一次性整请求迁移**的新范式（§2, §7）。
-- **[[KV-Cache]] 内存管理与 [[Intel-AMX]] 内核优化**：从架构上把 KV 容量问题重定义为「驻留时间 × 容量」的乘积问题（式 1），并借助 Adaptive SDM（面向 GQA/MLA 长前缀与混合批）、受保护的 MoE 专家融合与面向 [[RDMA]] 的 `ACAR` 集合通信，将 [[SGLang]] 与 `UCC` 的 CPU 分布式解码推入交互式 TPOT 可用区间（§3, §4.4, §5）。
+- **Heterogeneous-Inference（异构 CPU–GPU 推理）**：本文通过严谨剖析划清了算子级卸载（`NEO`、`KTransformers`、`MoE-Lightning`、`LIA`）与内存分层卸载（`FlexGen`、`Pie`）的本质局限——前者受困于每步同步停顿，后者受困于 PCIe 往返带宽——确立了**请求级一次性整请求迁移**的新范式（§2, §7）。
+- **[[KV-Cache]] 内存管理与 Intel-AMX 内核优化**：从架构上把 KV 容量问题重定义为「驻留时间 × 容量」的乘积问题（式 1），并借助 Adaptive SDM（面向 GQA/MLA 长前缀与混合批）、受保护的 MoE 专家融合与面向 [[RDMA]] 的 `ACAR` 集合通信，将 [[SGLang]] 与 `UCC` 的 CPU 分布式解码推入交互式 TPOT 可用区间（§3, §4.4, §5）。

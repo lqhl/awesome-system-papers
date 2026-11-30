@@ -21,7 +21,7 @@ updated: 2026-11-29
 既有恢复机制在“高码率、多包一帧”体制下均显不足（`§2.2`）：
 - **无差别重传与粗粒度区分**：传统 NACK 重传对帧内所有丢包一视同仁；而基于截止时间（如 Deadline-Aware）或帧类型（区分 I 帧/P 帧）的策略，无法分辨共享同一截止时间与帧类型的**帧内不同数据包**。
 - **前向纠错（FEC）**：在未知哪一包会丢失前即施加固定冗余，高码率下会带来持续的高带宽开销（测量显示 WebRTC 默认 FEC 在真实链路下可引入超过 20% 的带宽开销）。
-- **编解码/传输紧耦合方案**：如 SVC、[[Salsify]] 或基于神经编解码的 [[GRACE]]，需要深度修改编码器、解码器或传输协议，部署门槛与计算开销较高。
+- **编解码/传输紧耦合方案**：如 SVC、Salsify 或基于神经编解码的 GRACE，需要深度修改编码器、解码器或传输协议，部署门槛与计算开销较高。
 
 **核心洞察**：作者在 YouTube-UGC 数据集（按光流运动强度分为 4 类，图 3）和 6 种主流编解码器（H.264、H.265、H.266、VP8、VP9、AV1）上的系统测量发现（`§2.3`，图 2–6）：
 1. **帧内丢包的视觉影响高度异质**：同一帧内，靠前位置的丢包往往造成严重画质崩塌，而靠后位置的丢包经解码器内置**错误隐藏（Error Concealment）**后依然基本可辨（图 2、图 4）。
@@ -53,7 +53,7 @@ LetItGo 是一个纯接收端驱动的细粒度丢包恢复框架，仅修改传
 
 ## 关键证据
 
-作者使用生产服务器真实网络轨迹（60 fps、5–30 Mbps、总丢包率 2.1%、6.02% 的帧遭遇至少一次丢包）与 20 余段 1080p YouTube-UGC 视频（5–30 Mbps、均值 19 Mbps），在 Mahimahi 仿真环境下对比 [[Hairpin]]、[[Salsify]]、纯 Error Concealment、Deadline Aware（最多 3 次重传）和 Fully Recovered（`§5.2`–`§5.4`）：
+作者使用生产服务器真实网络轨迹（60 fps、5–30 Mbps、总丢包率 2.1%、6.02% 的帧遭遇至少一次丢包）与 20 余段 1080p YouTube-UGC 视频（5–30 Mbps、均值 19 Mbps），在 Mahimahi 仿真环境下对比 Hairpin、Salsify、纯 Error Concealment、Deadline Aware（最多 3 次重传）和 Fully Recovered（`§5.2`–`§5.4`）：
 
 | 评估维度 | 关键量化结果 | 对应位置 |
 |---|---|---|
@@ -73,6 +73,6 @@ LetItGo 是一个纯接收端驱动的细粒度丢包恢复框架，仅修改传
 
 ## 关联脉络
 
-- **核心技术概念**：[[Video-Streaming]]、[[Loss-Recovery]]、[[Error-Concealment]]、[[Head-of-Line-Blocking]]
-- **相关系统与协议**：[[WebRTC]]、[[Hairpin]]（NSDI 24，平衡重传与冗余的低延迟视频恢复强基线）、[[Salsify]]（NSDI 18，编解码与传输紧耦合低延迟视频系统）、[[GRACE]]（NSDI 24，神经编解码抗丢包）、[[Tooth]]（NSDI 25，云游戏细粒度 FEC）、[[Pudica]]（NSDI 24）
-- **技术定位**：与传统发送端 FEC（如 [[Hairpin]]、[[Tooth]]）及帧级/截止时间调度（如 DTP）形成互补，证明仅在接收端利用“位置先验 + 轻量预解码”即可在不修改编解码标准的前提下打破高码率帧的包级 HoL 阻塞。
+- **核心技术概念**：Video-Streaming、Loss-Recovery、Error-Concealment、Head-of-Line-Blocking
+- **相关系统与协议**：[[WebRTC]]、Hairpin（NSDI 24，平衡重传与冗余的低延迟视频恢复强基线）、Salsify（NSDI 18，编解码与传输紧耦合低延迟视频系统）、GRACE（NSDI 24，神经编解码抗丢包）、Tooth（NSDI 25，云游戏细粒度 FEC）、Pudica（NSDI 24）
+- **技术定位**：与传统发送端 FEC（如 Hairpin、Tooth）及帧级/截止时间调度（如 DTP）形成互补，证明仅在接收端利用“位置先验 + 轻量预解码”即可在不修改编解码标准的前提下打破高码率帧的包级 HoL 阻塞。

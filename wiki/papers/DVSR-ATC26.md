@@ -70,6 +70,6 @@ DVSR 由编译期全程序分析（DVSA）、编译器前后端改造与运行�
 
 ## 关联脉络
 
-- **纯数据攻击演进与自动化挖掘**：回应了 [[Non-Control-Data-Security05]] 揭示的非控制数据威胁，以及 [[DOP-SP16]]、[[BOPC-CCS18]]、[[VIPER-Security23]]、[[EINSTEIN-Security24]] 等自动化攻击链生成框架的挑战（本文直接以 VIPER 目标集与 BOPC 链评估防御效果）。
-- **轻量级随机化与数据完整性谱系**：继承 [[ASLR]] 与代码布局随机化（如 [[CCR-SP18]]）“无持续插桩、加载期注入熵”的哲学，填补了指令常量这一维度空白；与高开销的 [[DFI-OSDI06]]、[[HDFI-SP16]] 及按访存加解密的 [[DSR-DIMVA08]]、[[DynPTA-SP21]] 形成鲜明对比与互补。
-- **底层分析与硬件协同**：分析管线依托 [[LLVM]] IR 与 [[SVF]] 指针分析框架，运行时安全性直接绑定 [[XoM]] / [[Intel-MPK]] 等只执行内存硬件原语。
+- **纯数据攻击演进与自动化挖掘**：回应了 Non-Control-Data-Security05 揭示的非控制数据威胁，以及 DOP-SP16、BOPC-CCS18、VIPER-Security23、EINSTEIN-Security24 等自动化攻击链生成框架的挑战（本文直接以 VIPER 目标集与 BOPC 链评估防御效果）。
+- **轻量级随机化与数据完整性谱系**：继承 ASLR 与代码布局随机化（如 CCR-SP18）“无持续插桩、加载期注入熵”的哲学，填补了指令常量这一维度空白；与高开销的 DFI-OSDI06、HDFI-SP16 及按访存加解密的 DSR-DIMVA08、DynPTA-SP21 形成鲜明对比与互补。
+- **底层分析与硬件协同**：分析管线依托 [[LLVM]] IR 与 SVF 指针分析框架，运行时安全性直接绑定 XoM / Intel-MPK 等只执行内存硬件原语。

@@ -79,6 +79,6 @@ HACK（图 5）集成于 [[vLLM]] 与 FlashAttention-2，由全生命周期精�
 
 ## 关联脉络
 
-- **分离式 LLM 推理与 KV 传输优化**：在 [[Disaggregated-Serving]] 范式下，HACK 延续了 [[DistServe-OSDI24]]、[[Splitwise-ISCA24]]、[[Mooncake-FAST25]] 与 `DejaVu` 对 prefill-decode 解耦与流水线调度的探索，同时针对低带宽异构云实例场景，从「压缩格式与计算合一」的角度解决了与 [[CacheGen-SIGCOMM24]]、[[KVQuant-NeurIPS24]] 等方案伴生的逐迭代反量化瓶颈。
-- **压缩域/同态计算与低比特注意力内核**：HACK 将面向分布式梯度聚合的张量同态压缩 [[THC-NSDI24]] 扩展至注意力矩阵乘；与仅作用于单机推理的 W4A8/W4A4 低比特方案（如 `QServe`、`Atom`、`QuaRot`、`TurboAttention`，§8）相比，HACK 坚持「存储即计算操作数」且无需每步重建对称 INT8 码，实现了 2-bit（约 87.5% 压缩率）下的直接乘加，与 [[KV-Cache]] 驱逐（eviction）方法形成正交互补。
+- **分离式 LLM 推理与 KV 传输优化**：在 [[Disaggregated-Serving]] 范式下，HACK 延续了 DistServe-OSDI24、Splitwise-ISCA24、Mooncake-FAST25 与 `DejaVu` 对 prefill-decode 解耦与流水线调度的探索，同时针对低带宽异构云实例场景，从「压缩格式与计算合一」的角度解决了与 CacheGen-SIGCOMM24、KVQuant-NeurIPS24 等方案伴生的逐迭代反量化瓶颈。
+- **压缩域/同态计算与低比特注意力内核**：HACK 将面向分布式梯度聚合的张量同态压缩 THC-NSDI24 扩展至注意力矩阵乘；与仅作用于单机推理的 W4A8/W4A4 低比特方案（如 `QServe`、`Atom`、`QuaRot`、`TurboAttention`，§8）相比，HACK 坚持「存储即计算操作数」且无需每步重建对称 INT8 码，实现了 2-bit（约 87.5% 压缩率）下的直接乘加，与 [[KV-Cache]] 驱逐（eviction）方法形成正交互补。
 - **系统生态与同期工作**：HACK 直接基于 [[vLLM]] 与 [[FlashAttention]]-2 Triton 后端构建；在同届 ATC 2026 中，与聚焦多智能体或工作流级 KV 复用的 [[KVLite-ATC26]]、[[DAG-KV-ATC26]] 相比，HACK 专注于底层张量表示与注意力核函数协同，二者在算子层与调度层具有潜在结合空间。

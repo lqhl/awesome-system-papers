@@ -76,6 +76,6 @@ $$\mathbf{w}_t^* = \arg\min_{\mathbf{w} \in [0,1]^d} \mathrm{MR}_t(\mathbf{w})$$
 
 ## 关联脉络
 
-- **核心技术概念**：[[Cache-Eviction]]、[[Learned-Caching]]、[[Workload-Adaptation]]、[[CMA-ES]]
-- **核心关联系统/框架**：[[Cachelib]]（RSM 原型构建其上，用于验证真实内存缓存吞吐与 CPU 开销）、[[libCacheSim]]（5,768 条 trace 大规模仿真评估平台）、[[LRB]]、[[Raven]]、[[3L-Cache]]、[[GL-Cache]]、[[S3-FIFO]]、[[LHD]]
-- **技术脉络对比**：传统学习型缓存（如 [[LRB]] 使用 GBM、[[Raven]] 使用深度密度估计网络）以及后续降低推理频率的 [[GL-Cache]] 与 [[3L-Cache]]，本质上仍在“预测对象静态效用”的框架内做局部加速或分组近似；[[LeCaR]] 与 [[CACHEUS]] 则在两个固定启发式间做后悔最小化切换。RSM 另辟蹊径，以可微/无梯度参数化公式作为中间表示层，既消除了关键路径上的模型推理阻塞，又突破了单启发式或二元策略组合的表达天花板。
+- **核心技术概念**：[[Cache-Eviction]]、Learned-Caching、Workload-Adaptation、CMA-ES
+- **核心关联系统/框架**：Cachelib（RSM 原型构建其上，用于验证真实内存缓存吞吐与 CPU 开销）、libCacheSim（5,768 条 trace 大规模仿真评估平台）、LRB、Raven、3L-Cache、GL-Cache、S3-FIFO、LHD
+- **技术脉络对比**：传统学习型缓存（如 LRB 使用 GBM、Raven 使用深度密度估计网络）以及后续降低推理频率的 GL-Cache 与 3L-Cache，本质上仍在“预测对象静态效用”的框架内做局部加速或分组近似；LeCaR 与 CACHEUS 则在两个固定启发式间做后悔最小化切换。RSM 另辟蹊径，以可微/无梯度参数化公式作为中间表示层，既消除了关键路径上的模型推理阻塞，又突破了单启发式或二元策略组合的表达天花板。

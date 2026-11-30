@@ -73,6 +73,6 @@ IgniteServe 基于「状态感知执行编排 + 精细化阶段内优化」双�
 
 ## 关联脉络
 
-- **与模型加载加速工作的关系**：[[ServerlessLLM]]、[[BlitzScale]]、HydraServe（[28]）与 Tangram（[57]）等重点攻克检查点读取、网络/PCIe 流水线传输及 GPU 显存复用等「模型加载」瓶颈；IgniteServe 与之正交互补，解决了权重加速之后暴露出来的「推理优化阶段（编译与 CUDA Graph）」主导的启动瓶颈，并在 cache-resident 场景中进一步压低了残余启动延迟（§1，§5.1）。
-- **与启动状态物化及缓存系统的对比**：Medusa（[51]）通过状态物化与粗粒度阶段并行缩减 KV Cache 与图捕获耗时，而 [[PipeBoost]]、Optimus（[13]）等关注结构共享或粗粒度流水线。IgniteServe 将启动粒度下沉到基于真实依赖的 DAG 节点与编译子图（[[Model-Compilation]] / [[CUDA-Graph]]），并结合运行时效用过滤长尾图，从而同时覆盖无缓存与缓存驻留两类关键路径（§5.1，§7）。
+- **与模型加载加速工作的关系**：[[ServerlessLLM]]、BlitzScale、HydraServe（[28]）与 Tangram（[57]）等重点攻克检查点读取、网络/PCIe 流水线传输及 GPU 显存复用等「模型加载」瓶颈；IgniteServe 与之正交互补，解决了权重加速之后暴露出来的「推理优化阶段（编译与 CUDA Graph）」主导的启动瓶颈，并在 cache-resident 场景中进一步压低了残余启动延迟（§1，§5.1）。
+- **与启动状态物化及缓存系统的对比**：Medusa（[51]）通过状态物化与粗粒度阶段并行缩减 KV Cache 与图捕获耗时，而 PipeBoost、Optimus（[13]）等关注结构共享或粗粒度流水线。IgniteServe 将启动粒度下沉到基于真实依赖的 DAG 节点与编译子图（Model-Compilation / [[CUDA-Graph]]），并结合运行时效用过滤长尾图，从而同时覆盖无缓存与缓存驻留两类关键路径（§5.1，§7）。
 - **在现代 LLM 服务引擎中的演化趋势**：[[vLLM]] 与 [[SGLang]] 等主流引擎正不断将量化、投机采样、算子调优与分布式通信初始化前置到启动路径（§6）；IgniteServe 将引擎启动从「固定代码序」重构为「状态感知的可调度 DAG」这一抽象，为未来更多有状态启动优化的接入提供了通用编排底座。

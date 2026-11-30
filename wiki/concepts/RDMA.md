@@ -19,7 +19,7 @@ OSDI 2026 的 6 篇工作把问题推进到下一层：**“控制面该住在�
 围绕高速 RDMA 在云原生、内存解耦与 AI 基础设施中的落地，现有研究聚焦于解决六类结构性瓶颈：
 
 1. **虚拟内存管理与硬件地址转换僵局**：商用 RNIC 依赖片上静态虚拟-物理地址转换表（MTT），迫使应用在“缓冲拷贝/动态注册高 CPU 开销（39%–97% 延迟惩罚）”、“全局内存固定导致 3–7 倍内存膨胀且不兼容移动式 GC”与“硬件按需分页（ODP）引发同步阻塞和数毫秒至数秒级重传超时”之间艰难权衡（[[SymRDMA-ATC26]]）；同时，高并发容器与 MicroVM 状态恢复场景亦受制于 MTT 容量与按需寄存器注册成本（[[Joseph-ATC26]]）。
-2. **宿主机软件“半内核旁路”与重建屏障**：即便底层换装 100–200 Gbps RDMA 网卡，传统虚拟化或容器迁移路径仍需经过宿主机内核缓冲拷贝、多次用户态/内核态切换（如 [[TrEnv]] 单次远程缺页仍需 15–24 µs，相对约 3 µs 硬件下限放大 5–8×）或批量导出屏障（`vmsplice`-and-pipe 耗时约 170 ms，[[CRIU]] 结构性重建耗时约 350 ms），使软件中介而非网络成为绝对瓶颈（[[Joseph-ATC26]]、[[SwiftBaton-ATC26]]）。
+2. **宿主机软件“半内核旁路”与重建屏障**：即便底层换装 100–200 Gbps RDMA 网卡，传统虚拟化或容器迁移路径仍需经过宿主机内核缓冲拷贝、多次用户态/内核态切换（如 TrEnv 单次远程缺页仍需 15–24 µs，相对约 3 µs 硬件下限放大 5–8×）或批量导出屏障（`vmsplice`-and-pipe 耗时约 170 ms，CRIU 结构性重建耗时约 350 ms），使软件中介而非网络成为绝对瓶颈（[[Joseph-ATC26]]、[[SwiftBaton-ATC26]]）。
 3. **网卡操作预算与并发原语天花板**：现代 100 Gbps ConnectX-6 网卡的小区段 RDMA READ 吞吐可达 150M ops/s，但原子操作 CAS 上限仅约 10M ops/s，远低于多核服务器每秒数亿次本地访存能力；同时跨节点网络放大（如纠删码校验写与粗粒度读放大）极易打满 NIC 带宽预算（[[Breuil-RDMA-KVS-ATC26]]、[[Starfish-ATC26]]）。
 4. **大规模网络传输效率、丢包恢复与多路径争抢**：在跨数据中心长距链路（如 400 Gbps、10 ms RTT 下 BDP 约 500 MB）上，PFC 无法跨地域部署且商用 RC RNIC 的 Go-Back-N（GBN）会触发整 BDP 级重传，而 RNIC 片上 Selective Repeat（SR）窗口仅数百个包（[[SAIL-ATC26]]）；在数据中心内部，局部拥塞感知的负载均衡容易导致并发流集体撞向同一“最优路径”（[[CAVER-ATC26]]）；在推荐系统与 LLM 服务中，传统 RC 点对点与双边同步原语（如 NCCL rendezvous、PyTorch 三轮 all-to-all）难以适配异步多对一推理与高扇出嵌入分发（[[InfiniLoRA-ATC26]]、[[EMDedup-ATC26]]、[[CacheFS-ATC26]]）。
 5. **公有云隐私约束下的故障可观测性缺口**：在十万卡级裸金属 RoCEv2 AI 集群中，云厂商既无法在租户主机部署探针读取 RNIC 计数器，也难以全网替换为可编程交换机，致使静默丢包、静默报文损坏与持续吞吐退化极难快速定位（[[FACT-ATC26]]）。
@@ -34,7 +34,7 @@ OSDI 2026 的 6 篇工作把问题推进到下一层：**“控制面该住在�
 | 系统 | 场景与带宽基线 | 传统 RDMA 瓶颈 | 核心协同机制 | 关键量化收益 |
 |---|---|---|---|---|
 | [[SymRDMA-ATC26]] | 对称式原位远程虚拟内存共享（100G ConnectX-5/6） | ODP 缺页触发 QP 阻塞与 2–16+ ms 超时（ConnectX-7 达 8.6 s） | 2 GB 大页旁路 MTT、IOMMU 动态映射、哨兵/黑洞页（<4 KB）与 Remote Seqlock（≥4 KB）+ 服务端反向修复 | Minor fault 读/写 3.5/5.7 µs（比 ODP 快 594×/364×）；Spark 内存降 3–7×，稳态零拷贝齐平固定内存 |
-| [[Joseph-ATC26]] | 远程 MicroVM SnapStart（200G ConnectX-6） | 宿主机内核双拷贝与切核使缺页达 15–24 µs，占总延迟 81%–97% | VMM 锚定的网络到客户机放置契约、闭式 GPA 映射、动态窗口 $W$ SGE 聚合、持久 RC QP 池与 `UFFDIO_MAP` | 平均缺页压至 4.5 µs；端到端较 [[FaaSnap]]/[[TrEnv]] 降 39%/44%，47 GB 撑 200 并发 |
+| [[Joseph-ATC26]] | 远程 MicroVM SnapStart（200G ConnectX-6） | 宿主机内核双拷贝与切核使缺页达 15–24 µs，占总延迟 81%–97% | VMM 锚定的网络到客户机放置契约、闭式 GPA 映射、动态窗口 $W$ SGE 聚合、持久 RC QP 池与 `UFFDIO_MAP` | 平均缺页压至 4.5 µs；端到端较 [[FaaSnap]]/TrEnv 降 39%/44%，47 GB 撑 200 并发 |
 | [[SwiftBaton-ATC26]] | 有状态容器实时迁移（100G ConnectX-6 限速 25G） | 结构串行重建与批量内存导出屏障（约 520 ms），用户态缺页 70 µs | 依赖感知占位符前移重建 + 稀疏 A/D 位热页分桶 + 按页提取与严格优先级队列（`SwiftBaton-K/U`） | 单页远程缺页 7 µs（K）/ 15 µs（U）；2 GB Redis 停机 40 ms（提速 14.2×） |
 | [[Starfish-ATC26]] | 容错远端内存系统（100G IB，RS(4,2)） | 固定页/span 纠删码（Hydra/Carbink）引发换出与访问放大及内存端紧缩 | 对象优先架构：干净换出远端备份复用、重算配方、槽位级部分 EC 更新消除内存端紧缩 | 总网络流量较 Carbink/Hydra 降 8.5×/8.2×，平均吞吐高 1.9×/2.1×，KV-B P99 5.3 µs |
 
@@ -46,7 +46,7 @@ OSDI 2026 的 6 篇工作把问题推进到下一层：**“控制面该住在�
 
 | 系统 | 传输模式 / 原语 | 目标负载 | 针对痛点与核心设计 | 实测能力边界 |
 |---|---|---|---|---|
-| [[Breuil-RDMA-KVS-ATC26]] | 单边 READ/WRITE/CAS vs 无原子双 WRITE RPC | 分布式键值存储（100G CX-6 / 56G CX-3） | 同一 C 基座下对比 [[FaRM]]+[[Mu]]、[[Fusee]]、[[Aceso]]、[[Swarm-KV\|Swarm]]，剖析网卡 IOPS 与 CPU 权衡 | CAS 上限约 10M ops/s 远低于 READ 150M ops/s；写密集下 FaRM 吞吐达 Swarm 10× |
+| [[Breuil-RDMA-KVS-ATC26]] | 单边 READ/WRITE/CAS vs 无原子双 WRITE RPC | 分布式键值存储（100G CX-6 / 56G CX-3） | 同一 C 基座下对比 FaRM+Mu、Fusee、Aceso、Swarm，剖析网卡 IOPS 与 CPU 权衡 | CAS 上限约 10M ops/s 远低于 READ 150M ops/s；写密集下 FaRM 吞吐达 Swarm 10× |
 | [[InfiniLoRA-ATC26]] | IBGDA GPU 核函数直发双向 Push-based 单边 WRITE | 解耦式多 LoRA MoE 推理（400G IB） | 弃用需 rendezvous 同步的 NCCL P2P，GPU 持久化内核轮询感知并由主从双向 Push 掩盖于基座计算下 | 4 MB 传输较 Pull 快 2.63×；5 模型平均可服务请求率升 3.05×，P95 TTFT 消融降 11× |
 | [[CacheFS-ATC26]] | `coro-rpc`（RoCEv2 128 KiB bounce buffer / TCP 回退） | 云规模 LLM 权重 P2P 分发（200G/400G） | 结合一致性哈希协同淘汰、Serf Gossip 与 C++20 协程数据面，按连接探测 RDMA 并透明降级 TCP | RDMA 单卡 360 Gbps、双卡聚合 485 Gbps；50–100 实例冷启提速 44–56× |
 | [[EMDedup-ATC26]] | RDMA UD + 滑动窗口选择性重传 + 交换机硬件组播 | TB 级 multi-hot DLRM 嵌入分发（100G Tofino） | DataLoader 合并三轮输入 all-to-all 为单轮，P4 数据面按 SID 槽位去重、组播 `RESP` 并接管 [[ATP-ATC26\|ATP]] 梯度聚合 | 4 节点物理床训练/推理平均加速 1.74×/1.94×（峰值 2.34×/4.1×）；仿真达 39.05×/8.32× |
@@ -90,13 +90,13 @@ ATC 2026 把 RNIC 当不可修改的既成事实，只在端侧算法（[[Breuil
 ### 2. 张力一：极简去中心单边（Client-Driven）vs 服务端协同（Server-Assisted）
 在“应否让远端 CPU 介入数据路径”这一经典问题上，这批论文呈现了鲜明的场景分化与直接交锋：
 - **坚定去中心/纯单边派**：[[Joseph-ATC26]]（纯单边 `RDMA_READ` 读不可变快照）、[[InfiniLoRA-ATC26]]（IBGDA 双端单边 `WRITE` 彻底绕过主机与服务端控制协调）证明，当数据只读共享或交互模式高度规整且可预分配缓冲区时，消除远端 CPU 同步能带来数倍延迟与密度优势。
-- **反直觉的实证修正**：[[Breuil-RDMA-KVS-ATC26]] 推翻了“内存解耦总能节省集群总 CPU”的常见论断。在需要并发索引协调的分布式 KVS 中，解耦式客户端为完成一次更新需执行多次 RDMA READ、代价高昂的 CAS 与密集轮询，其耗费的客户端 CPU 最高可达服务端中心 [[FaRM]]+[[Mu]] 全集群总核数的 5.7 倍，且在无客户端缓存时平均读延迟（7–9 µs）亦落后于服务端中心（7 µs）。
+- **反直觉的实证修正**：[[Breuil-RDMA-KVS-ATC26]] 推翻了“内存解耦总能节省集群总 CPU”的常见论断。在需要并发索引协调的分布式 KVS 中，解耦式客户端为完成一次更新需执行多次 RDMA READ、代价高昂的 CAS 与密集轮询，其耗费的客户端 CPU 最高可达服务端中心 FaRM+Mu 全集群总核数的 5.7 倍，且在无客户端缓存时平均读延迟（7–9 µs）亦落后于服务端中心（7 µs）。
 - **折中混合模式**：[[SymRDMA-ATC26]] 采用了“热路径纯单边 + 缺页/非幂等原子退回双边”的动态分流策略——不仅用服务端反向修复化解了缺页阻塞，其转由远端 CPU 通过 `lock cmpxchg`/`lock xadd` 批处理执行的 CAS/FAA 在高流水线深度下吞吐反而超出原生 RDMA 原子操作 10%–60%。
 
 ### 3. 张力二：无损静态单径假设（RC+PFC+ECMP）vs 多路径动态性与有损传输
 交换机网络侧的三篇论文直接映射了当前 RoCEv2 架构演进中的核心路线冲突：
 - **诊断假设与动态负载均衡的直接冲突**：[[FACT-ATC26]] 能够在十万卡公有云做到零主机侵入的 100% 丢包召回，完全建立在“RC 模式按流静态 ECMP 保序 + 无损无组播包守恒”两条铁律之上；一旦网络启用包喷洒（packet spraying）或自适应多路径重路由，乱序就会立即诱发接收端虚假 NAK，并瓦解以流为单位的 FET 路径归因。而 [[CAVER-ATC26]] 恰恰指出静态 ECMP 在不对称故障与高负载下会严重恶化尾延迟，积极推动基于 ACK 矢量的流粒度与包粒度动态分流。
-- **跨城有损链路与组播重构**：在无法部署 PFC 的长距链路中，[[SAIL-ATC26]] 没有像 [[Flor]] 那样全面退回主机 UC 软件重传，而是用 DCI 交换机注入 dummy packet 欺骗并保留未修改 RC RNIC 的常见快路径；而 [[EMDedup-ATC26]] 面对 DLRM 多播需求，则反其道彻底放弃 RC，借助可编程交换机与 UD 滑动窗口完成在网去重和一对多硬件组播。
+- **跨城有损链路与组播重构**：在无法部署 PFC 的长距链路中，[[SAIL-ATC26]] 没有像 Flor 那样全面退回主机 UC 软件重传，而是用 DCI 交换机注入 dummy packet 欺骗并保留未修改 RC RNIC 的常见快路径；而 [[EMDedup-ATC26]] 面对 DLRM 多播需求，则反其道彻底放弃 RC，借助可编程交换机与 UD 滑动窗口完成在网去重和一对多硬件组播。
 
 ### 4. 张力三：内存固定（Pinning）与可编程交换机依赖的工程边界
 - **MTT 资源税的不同应对**：[[SymRDMA-ATC26]] 通过 2 GB 大页恒等映射彻底绕开硬件 MTT 条目瓶颈，将碎片与换页压力转移给系统 IOMMU（依赖 1024 项左右的设备端 ATC 局部性）；[[Joseph-ATC26]] 则坚持原生 per-VM 16 MB MR 池方案，虽保证了无额外 Seqlock 开销的直接 DMA，但明确面临高并发下 RNIC MTT 耗尽即阻塞且无缓冲拷贝降级路径的硬约束；[[CacheFS-ATC26]] 采用预注册 bounce buffer 换取实现简单与 TCP 回退兼容性，但在 400G 双卡聚合下因内存页未 pre-fault 停滞于 485 Gbps。

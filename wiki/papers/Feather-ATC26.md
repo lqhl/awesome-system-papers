@@ -88,6 +88,6 @@ CHT 负责选出“与当前批最契合”的候选请求，而何时停止扩�
 
 ## 关联脉络
 
-- **LLM 推理批调度与干扰消除**：在 [[LLM-Serving]] 与 [[Batch-Scheduling]] 脉络中，Feather 与通过 chunked prefill 缓解 PD 干扰的 `Sarathi-Serve`、通过 PD 分离消除干扰的 `DistServe`、按序列长度分桶的 `BucketServe` 以及动态调批的 `DynamicBatching` 正交（§2.2、§5.1）；其独特性在于将**批内前缀同质性**确立为独立于批大小和显存占用的调度一等信号。
+- **LLM 推理批调度与干扰消除**：在 [[LLM-Serving]] 与 Batch-Scheduling 脉络中，Feather 与通过 chunked prefill 缓解 PD 干扰的 `Sarathi-Serve`、通过 PD 分离消除干扰的 `DistServe`、按序列长度分桶的 `BucketServe` 以及动态调批的 `DynamicBatching` 正交（§2.2、§5.1）；其独特性在于将**批内前缀同质性**确立为独立于批大小和显存占用的调度一等信号。
 - **KV Cache 前缀复用与低开销索引**：围绕 [[KV-Cache]] 与 [[Prefix-Caching]]，Feather 直接对标 [[vLLM]]（Merkle 式前缀块哈希与 FCFS）及 [[SGLang]]（RadixAttention 及其 LPM / DFS-W 策略），同时呼应面向离线大批量同源处理的 `BatchLLM` 与 `BlendServe`（§2.2），并证明纯调度层 CHT 在无需重写 CUDA 内核的前提下即可击败 `PAT`、`Fast-Tree`、`DeFT`、`ChunkAttention` 等硬件感知内核方案（§2.2、§5.2）。
 - **与位置无关 KV 复用的互补**：与同期从语义重算和工作流 DAG 切入的 [[KVLite-ATC26]] 或 [[DAG-KV-ATC26]] 不同，Feather 专注于纯标准前缀共享工作负载下 GPU L2/DRAM 硬件预取局部性与 CPU 树遍历瓶颈的系统级消除，二者分别覆盖「非前缀语义复用」与「大规模同质前缀调度」两类典型场景。

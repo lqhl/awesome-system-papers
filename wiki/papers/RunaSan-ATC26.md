@@ -76,6 +76,6 @@ RunaSan 基于 `rustc-1.74.1-dev` 与 `LLVM 17.0.4` 实现（§6），整体工�
 
 ## 关联脉络
 
-- **核心技术概念**：[[Rust-Memory-Safety]]、[[Pointer-Analysis]]、[[Sanitizer-Optimization]]、[[Tagged-Pointer]]。
-- **直接前序与对比工作**：针对 Rust 的早期优化 Sanitizer [[RustSan]] 与 [[ERASan]]（均基于 [[SVF]] 在 [[LLVM]] IR 上做上下文不敏感传播）；本文的 MIR 指针分析底层直接基于 [[Rupta]]，运行时检查与堆栈隔离则分别复用和借鉴了 [[AddressSanitizer]] 与 [[SafeStack]]。
-- **同域/互补技术谱系**：与基于 LLVM IR 静态读写消除的 [[DeSan-ATC26]] 相比，RunaSan 从**语言前端中间表示（MIR）+ 运行时动态标签**切入解决 Rust 语义丢失与路径多态问题；在静态缺陷扫描（如 [[Rudra]]、[[MirChecker]]、[[SafeDrop]]、[[Pincer]]）、动态解释/模糊测试（如 [[Miri]]、[[PanicKiller]]）以及同类的 Rust 进程内隔离方案（如 [[XRust]]、[[TRust]]）中均共享“精准界定 `unsafe` 传播边界”的核心命题。
+- **核心技术概念**：Rust-Memory-Safety、Pointer-Analysis、Sanitizer-Optimization、Tagged-Pointer。
+- **直接前序与对比工作**：针对 Rust 的早期优化 Sanitizer RustSan 与 ERASan（均基于 SVF 在 [[LLVM]] IR 上做上下文不敏感传播）；本文的 MIR 指针分析底层直接基于 Rupta，运行时检查与堆栈隔离则分别复用和借鉴了 AddressSanitizer 与 SafeStack。
+- **同域/互补技术谱系**：与基于 LLVM IR 静态读写消除的 [[DeSan-ATC26]] 相比，RunaSan 从**语言前端中间表示（MIR）+ 运行时动态标签**切入解决 Rust 语义丢失与路径多态问题；在静态缺陷扫描（如 Rudra、MirChecker、SafeDrop、Pincer）、动态解释/模糊测试（如 Miri、PanicKiller）以及同类的 Rust 进程内隔离方案（如 XRust、TRust）中均共享“精准界定 `unsafe` 传播边界”的核心命题。

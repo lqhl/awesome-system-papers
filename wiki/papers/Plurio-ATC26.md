@@ -68,6 +68,6 @@ Plurio 在 Genode 框架之上构建了三项紧密协同的核心机制（§3�
 
 ## 关联脉络
 
-- **微内核性能优化演进**：与通过硬件特性（如 MPK、VMFUNC）加速跨保护域通信的 [[UnderBridge-ATC20]]、[[SkyBridge-EuroSys19]] 路线不同，Plurio 属于在操作系统服务拓扑层面动态合并保护边界的路线，与 [[HongMeng-OSDI24]] 的分离/合并部署模式及 [[LibrettOS-VEE20]] 的多服务/库 OS 切换思想相呼应，并进一步引入了基于能力对象的在线状态无缝复用。
-- **底层平台与多核 OS 架构**：构建于 [[Genode]] 框架之上，针对 [[seL4]]、[[NOVA]] 与 [[Fiasco.OC]] 等 L4 系微内核的跨核 [[Microkernel-IPC]] 瓶颈进行优化；与完全分散内核状态的 Multikernel（如 Barrelfish）和完全放弃多保护域的 Unikernel（如 Unikraft）形成架构光谱上的折中方案。
-- **关键支撑机制**：依赖 [[Capability-Based-Memory]] 实现零拷贝跨实例页复用与非重叠地址空间管理，并结合 [[Thread-Affinity]] 绑核路由与代理层缓存完成请求路径局部化。
+- **微内核性能优化演进**：与通过硬件特性（如 MPK、VMFUNC）加速跨保护域通信的 UnderBridge-ATC20、SkyBridge-EuroSys19 路线不同，Plurio 属于在操作系统服务拓扑层面动态合并保护边界的路线，与 HongMeng-OSDI24 的分离/合并部署模式及 LibrettOS-VEE20 的多服务/库 OS 切换思想相呼应，并进一步引入了基于能力对象的在线状态无缝复用。
+- **底层平台与多核 OS 架构**：构建于 Genode 框架之上，针对 seL4、NOVA 与 Fiasco.OC 等 L4 系微内核的跨核 Microkernel-IPC 瓶颈进行优化；与完全分散内核状态的 Multikernel（如 Barrelfish）和完全放弃多保护域的 Unikernel（如 Unikraft）形成架构光谱上的折中方案。
+- **关键支撑机制**：依赖 Capability-Based-Memory 实现零拷贝跨实例页复用与非重叠地址空间管理，并结合 Thread-Affinity 绑核路由与代理层缓存完成请求路径局部化。

@@ -67,9 +67,9 @@ Octopus 将存储粒度按模型层独立处理（每个 KV 条目对应单层�
 - **强依赖高复用长前缀以摊销离线构图开销**：离线阶段需先对长前缀额外解码 5% 长度再构建完全图聚类，128K 场景下五款模型平均耗时 12.15 分钟（Llama3.1-70B 达 923.8 s，表 4）。尽管 §9 提出了与首请求解码并行重叠的工程设想，但评测并未验证该在线重叠路径；对于单次长文分析或前缀复用率极低的负载，离线构建成本难以回收。
 - **面向高吞吐 CAG 场景，尾部单 token 延迟仍偏高**：作者在 §8.1 明确声明在 SSD 卸载场景下优先优化 I/O 效率与吞吐而非严格单 token 延迟 SLO。表 6 显示在 128K 负载下 Qwen3-M 的 P99 TPOT 仍高达 **942.45 ms**（约每秒 1 个 token 的尾部间隔），说明多盘并行虽大幅拉高平均吞吐，但 SSD 路径本身仍难以满足交互式强实时对话的严格 TPOT SLO。
 - **跨层预取与逐层独立建模的适用边界**：§6.3 依赖“相邻层隐藏状态相似度”用第 $L$ 层 embedding 预测第 $L+1$ 层的激活簇，然而论文未单独汇报跨层预测准确率与误预测惩罚，在注意力分布发生剧烈层间跳变的特定层或新型注意力结构（如 MLA）上的稳定性有待检验；同时每层独立维护 medoid 与调度在超深模型（如 94 层的 Qwen3-L-MoE）下也会带来线性增长的管理开销。
-- **实验基线隔离性强但缺乏完整服务引擎端到端对标**：§9 解释选用 InfLLM、PQCache 与 RAID0 旨在隔离存储组织与并行调度的净收益，未在同等硬件上与集成了 SSD 卸载的生产级推理引擎（如 [[vLLM]] / [[SGLang]] + [[LMCache]] 或 [[IMPRESS-FAST25]]、[[SolidAttention-FAST26]]）直接对比端到端调度、批处理与内存管理开销。
+- **实验基线隔离性强但缺乏完整服务引擎端到端对标**：§9 解释选用 InfLLM、PQCache 与 RAID0 旨在隔离存储组织与并行调度的净收益，未在同等硬件上与集成了 SSD 卸载的生产级推理引擎（如 [[vLLM]] / [[SGLang]] + LMCache 或 IMPRESS-FAST25、SolidAttention-FAST26）直接对比端到端调度、批处理与内存管理开销。
 
 ## 关联脉络
 
-- **多级 KVCache 卸载与 SSD 存储优化**：与面向单盘优化的 [[SolidAttention-FAST26]]（交错布局与投机预取）、面向云端分层前缀存储的 [[IMPRESS-FAST25]]、[[CachedAttention-ATC24]] 以及系统级 KV 卸载层 [[LMCache]]、[[FlexGen-ICML23]] 相比，Octopus 补足了“多 NVMe SSD 聚合并行 I/O”这一关键维度，并与 [[vLLM]]、[[SGLang]] 等服务框架形成正交互补（§9–§10）。
-- **稀疏注意力与语义聚类组织**：[[Quest-arXiv24]]、[[RetrievalAttention-arXiv24]]、[[InfLLM-NeurIPS24]]、[[ClusterKV-arXiv24]] 与 [[PQCache-SIGMOD25]] 主要依据向量相似度或启发式分块筛选重要 KV 条目；Octopus 则首次将**历史共激活概率**作为图聚类与多盘条带化布局的一等指标，将算法层稀疏性转化为实打实的多盘硬件并行带宽（§3.1、§10）。
+- **多级 KVCache 卸载与 SSD 存储优化**：与面向单盘优化的 SolidAttention-FAST26（交错布局与投机预取）、面向云端分层前缀存储的 IMPRESS-FAST25、CachedAttention-ATC24 以及系统级 KV 卸载层 LMCache、FlexGen-ICML23 相比，Octopus 补足了“多 NVMe SSD 聚合并行 I/O”这一关键维度，并与 [[vLLM]]、[[SGLang]] 等服务框架形成正交互补（§9–§10）。
+- **稀疏注意力与语义聚类组织**：Quest-arXiv24、RetrievalAttention-arXiv24、InfLLM-NeurIPS24、ClusterKV-arXiv24 与 PQCache-SIGMOD25 主要依据向量相似度或启发式分块筛选重要 KV 条目；Octopus 则首次将**历史共激活概率**作为图聚类与多盘条带化布局的一等指标，将算法层稀疏性转化为实打实的多盘硬件并行带宽（§3.1、§10）。

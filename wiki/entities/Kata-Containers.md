@@ -22,7 +22,7 @@ updated: 2026-11-30
 | ATC 2026 论文 | Kata 版本与部署形态 | 交互与扩展方式 | 关键发现或量化结果 |
 |---|---|---|---|
 | **[[Unipool-ATC26]]** | Kata `3.19.1` over Cloud Hypervisor（`containerd 2.1.6`、`Linux 6.6.138`、`Cilium 1.16.5`） | 作为安全容器运行时底座，通过 Kubelet 补丁在启动、空闲预置与激活三态间动态调整其 `cgroup` v2 CPU/内存配额 | 25-VM 真实集群削减 **82.0%** 预置 PPR CPU 核时与 **75.2%** 成本（100% PPR 命中率）；激活 P50/P99 延迟为 **91 ms / 461 ms**（较镜像冷启动提速 **49× / 16×**） |
-| **[[Courier-ATC26]]** | Kata Containers `3.0`（8 vCPU / 16 GB，嵌套运行于 32 vCPU / 128 GB 的 $L_1$ [[PVM]] 云 VM 内） | 作为 $L_2$ 嵌套安全容器主要评测载体，以 $L_1$ 影子 IOMMU 与影子 virtqueue（叠加内核补丁）替代传统半虚拟化网络，对比 `virtio-net`、`vhost-net`、`vIOMMU` 与 `RunC` | 揭示嵌套下 `virtio-net` / `vhost-net` 吞吐较原生 `RunC` 暴跌 **91.7% / 61.4%**；Courier 使 TCP 吞吐较 `virtio-net` 提升 **9.36×**、4 实例混部满足 **1 ms** SLO 且比 `RunC` 优 **31.7%** |
+| **[[Courier-ATC26]]** | Kata Containers `3.0`（8 vCPU / 16 GB，嵌套运行于 32 vCPU / 128 GB 的 $L_1$ PVM 云 VM 内） | 作为 $L_2$ 嵌套安全容器主要评测载体，以 $L_1$ 影子 IOMMU 与影子 virtqueue（叠加内核补丁）替代传统半虚拟化网络，对比 `virtio-net`、`vhost-net`、`vIOMMU` 与 `RunC` | 揭示嵌套下 `virtio-net` / `vhost-net` 吞吐较原生 `RunC` 暴跌 **91.7% / 61.4%**；Courier 使 TCP 吞吐较 `virtio-net` 提升 **9.36×**、4 实例混部满足 **1 ms** SLO 且比 `RunC` 优 **31.7%** |
 | **[[DeltaBox-ATC26]]** | 可迁移微虚机沙箱目标环境（原型基于 Firecracker） | 提出 `DeltaFS` + `DeltaCR` 毫秒级增量检查点与回滚架构，并指出可直接迁移适配 Kata Containers 等安全容器环境 | 将智能体高频状态探索的分支恢复延迟压低至毫秒级（模板路径均值 **1.86 ms**） |
 
 ---
@@ -53,7 +53,7 @@ updated: 2026-11-30
 由于公有云大规格裸金属实例交付慢（阿里云实测 192 vCPU 实例启动需 **232.4 s**，同规格云 VM 仅需 **22.4 s**，快 10.4 倍以上）且部分地域库存受限，云厂商广泛将 Kata Containers 部署于弹性云 VM（$L_1$）内部，形成“宿主机 $L_0$ — 云 VM $L_1$ — 嵌套 microVM $L_2$”的三层虚拟化栈（[[Courier-ATC26]] §1–§2.2）。
 
 [[Courier-ATC26]] 以 **Kata Containers 3.0** 作为核心基准，量化暴露并解决了嵌套架构下的网络瓶颈（§3–§5）：
-- **半虚拟化网络（PV）性能退化**：即使通过 [[PVM]] 绕过了 $L_0$ 对嵌套 CPU/内存硬件虚拟化支持的缺失，`virtio-net` 与 `vhost-net` 仍需跨越 $L_2$ 与 $L_1$ 前后端产生高频 VM exit 与多次内存拷贝。在 PVM 上运行 Kata Containers 3.0 时，相比直接在 $L_1$ 运行的 `RunC`，`virtio-net` 与 `vhost-net` 的网络吞吐分别最高下降 **91.7%** 和 **61.4%**；在 1 ms QoS SLO 的 CloudSuite Data Caching 4 实例混部场景下，`virtio-net` 的 P99 延迟从 10.08 ms 恶化至 **115.3 ms**，`vhost-net` P99 同样违约（§3，§5.3）。
+- **半虚拟化网络（PV）性能退化**：即使通过 PVM 绕过了 $L_0$ 对嵌套 CPU/内存硬件虚拟化支持的缺失，`virtio-net` 与 `vhost-net` 仍需跨越 $L_2$ 与 $L_1$ 前后端产生高频 VM exit 与多次内存拷贝。在 PVM 上运行 Kata Containers 3.0 时，相比直接在 $L_1$ 运行的 `RunC`，`virtio-net` 与 `vhost-net` 的网络吞吐分别最高下降 **91.7%** 和 **61.4%**；在 1 ms QoS SLO 的 CloudSuite Data Caching 4 实例混部场景下，`virtio-net` 的 P99 延迟从 10.08 ms 恶化至 **115.3 ms**，`vhost-net` P99 同样违约（§3，§5.3）。
 - **客体内影子 IOMMU 透明直通**：由于主流 x86 公有云缺少两阶段硬件 IOMMU，$L_0$ 无法识别 $L_2$ 的嵌套物理地址 $GPA_{L_2}$。Courier 在 $L_1$ 引入结合 VFIO 的**影子 IOMMU** 与**影子 virtqueue**，在不修改 $L_0$ 宿主机代码的情况下校验并重写描述符地址（配合约 297 行 $L_2$ 内核补丁、Direct Kick、Used-Ring Passthrough 与 Shadow Flags Passthrough），使直通至 $L_1$ 的网卡直接对 Kata Containers 的 $L_2$ 内存执行零拷贝 DMA。
 - **实测效果与硬件配额权衡**：在双路 Intel Xeon Platinum 8369B 平台（$L_1$ 挂载 4 个 VFIO 直通 `virtio-net` 设备）上，Kata Containers 3.0 启用 Courier 后 Netperf TCP 吞吐较 `virtio-net` 提升最高 **9.36×**、较 `vhost-net` 提升 **96.7%**（与 $L_0$ 辅助的 `vIOMMU` 差距在 **3%** 内）；Redis（16 客户端）与 Memcached（64 客户端）吞吐较 `virtio-net` 分别提升 **95.93%** 与 **3.76×**；CloudSuite 4 实例混部在强隔离下比 `native` `RunC` 表现高出最高 **31.7%**。但其代价在于每个直通安全容器需占用宿主机暴露给 $L_1$ 的独立 ENI/PCI 接口，单 VM 高密度混部数百个低流量 Kata 实例时需采用“NIC 感知的混合放置”（仅网络密集型容器启用 Courier，其余回退 PV 网络），且内存回收遇在途 DMA 描述符时需直接终止 $L_2$ 容器以保障安全（§4.4、§6）。
 
@@ -76,7 +76,7 @@ ATC 2026 的 [[Courier-ATC26]] 从**网络数据面**切入，用影子 IOMMU + 
 
 ## 四、关联概念与系统脉络
 
-- **核心概念**：[[Serverless-Computing]]、[[Nested-Virtualization]]、[[Snapshot-Restore]]、[[AI-Agent-Systems]]、[[Confidential-Computing]]
-- **底层协同组件**：[[PVM]]（为嵌套场景中的 Kata-Containers 提供 $L_1$ 软件 CPU/内存嵌套虚拟化底座）、[[QEMU]]（Kata 的设备后端）、[[Firecracker]]（与 Kata 并列的轻量隔离路线）
+- **核心概念**：[[Serverless-Computing]]、Nested-Virtualization、[[Snapshot-Restore]]、[[AI-Agent-Systems]]、[[Confidential-Computing]]
+- **底层协同组件**：PVM（为嵌套场景中的 Kata-Containers 提供 $L_1$ 软件 CPU/内存嵌套虚拟化底座）、[[QEMU]]（Kata 的设备后端）、[[Firecracker]]（与 Kata 并列的轻量隔离路线）
 - **ATC 2026 相关论文**：[[Unipool-ATC26]]、[[Courier-ATC26]]、[[DeltaBox-ATC26]]
 - **OSDI 2026 相关论文**：[[Janus-OSDI26]]、[[NestedSEV-OSDI26]]、[[GoodKit-OSDI26]]、[[vBPF-OSDI26]]、[[Lamprou-Semisolates-OSDI26]]

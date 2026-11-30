@@ -79,6 +79,6 @@ KVLite 是一个面向多智能体应用的算法—系统协同服务框架（�
 
 ## 关联脉络
 
-- **位置无关 KV Cache 复用演进**：在 [[KV-Cache]] 复用领域，KVLite 与 token 级浅层重算方案 [[CacheBlend-EuroSys25]]、层敏感度剖析方案 [[DroidSpeak-arXiv24]] 以及基于锚点偏移修正的跨智能体通信方案 [[KVCOMM-NeurIPS25]] 构成直接演进与对比关系（§2.2、§7.1–§7.2、§7.7），将选择性重算粒度从「浅层 token / 静态层」推进到「提示词在线感知的动态关键头」，并辅以 RoPE 逆旋转消除相位偏移。
+- **位置无关 KV Cache 复用演进**：在 [[KV-Cache]] 复用领域，KVLite 与 token 级浅层重算方案 CacheBlend-EuroSys25、层敏感度剖析方案 DroidSpeak-arXiv24 以及基于锚点偏移修正的跨智能体通信方案 KVCOMM-NeurIPS25 构成直接演进与对比关系（§2.2、§7.1–§7.2、§7.7），将选择性重算粒度从「浅层 token / 静态层」推进到「提示词在线感知的动态关键头」，并辅以 RoPE 逆旋转消除相位偏移。
 - **多智能体协同与数据流调度**：在 [[AI-Agent-Systems]] 与 [[LLM-Serving]] 交叉方向上，KVLite 与同期工作 [[AgentMesh-ATC26]]（通过分支并行预填充 BPP 与速率自适应流式传输打破 scatter–gather 与工具屏障）以及前置工作 `Parrot`、`Ayo`、`Autellix`、`Continuum`、`Pie`（§2.3）共同探索了突破 Agent 间串行阻塞的调度空间；KVLite 的特色在于从 **KV Cache 复用与头级部分重算** 的视角拆解关键路径，实现上游生成与下游批量前缀编码的波前重叠。
 - **底层推理引擎与内存管理**：KVLite 直接依托 [[vLLM]]（PagedAttention）、`SGLang`（RadixAttention 前缀缓存对照基线）以及 `LMCache` 生态（§6.2、§7.1–§7.2），通过 `store` / `evict` / `fetch` / `partial_prefill` 原语把头级部分预填充与层级 GPU–CPU 异步卸载融入生产级推理后端。

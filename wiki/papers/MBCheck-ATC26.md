@@ -89,5 +89,5 @@ MBCheck 构建于 LLVM 18 与 SVF 3.2 之上（代码量约 2,860 行 C++ 与 Py
 
 ## 关联脉络
 
-- **核心技术概念**：[[Weak-Memory-Model]]、[[Linux-Kernel-Memory-Model]]、[[Litmus-Testing]]、[[Static-Pointer-Analysis]]。
-- **直接关联与对比系统**：本文在内核静态内存序验证领域围绕 [[LKMM]] 与 [[herd7]] 构建全自动管线，直接对话并对比静态屏障配对工具 [[OFence]]、有界模型检验器 [[Dat3M]] / [[GenMC]]，以及动态并发与乱序检测系统 [[KCSAN]] 与 [[OZZ]]；在方法论上，其依托 [[LLVM]] IR 与 [[SVF]] 指针分析将全内核代码规约为可判定的 [[TLA+]] 校验测试，与同届面向编译器插桩与并发检测的其他系统形成互补，而跨模块调用图与全局指针分析的结合也是突破当前 17 例误报瓶颈的直接演进方向。
+- **核心技术概念**：Weak-Memory-Model、Linux-Kernel-Memory-Model、Litmus-Testing、Static-Pointer-Analysis。
+- **直接关联与对比系统**：本文在内核静态内存序验证领域围绕 LKMM 与 herd7 构建全自动管线，直接对话并对比静态屏障配对工具 OFence、有界模型检验器 Dat3M / GenMC，以及动态并发与乱序检测系统 KCSAN 与 OZZ；在方法论上，其依托 [[LLVM]] IR 与 SVF 指针分析将全内核代码规约为可判定的 TLA+ 校验测试，与同届面向编译器插桩与并发检测的其他系统形成互补，而跨模块调用图与全局指针分析的结合也是突破当前 17 例误报瓶颈的直接演进方向。

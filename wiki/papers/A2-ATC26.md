@@ -16,9 +16,9 @@ updated: 2026-11-29
 
 ## 核心问题与洞察
 
-随着 DRAM 成本上升及移动端多任务并发压力加剧（以 8 GB Android 设备为例，内核与系统服务占用约 3 GB，其余内存需支撑约 20 个应用、300 个进程与 8,000 个线程并维持 120 fps 即 8.33 ms/帧的 UI 渲染预算，§1、§2.1），主流手机厂商正以 Linux Multi-generational LRU（[[MGLRU]]）取代沿用二十年的双链表 LRU（dual-list LRU）。虽然 MGLRU 显著降低了 `kswapd` CPU 消耗、减少了 LMK（`lmkd`）杀进程次数并改善了内存压力下的渲染延迟，但作者团队在超 2 亿活跃用户规模的生产遥测中发现了一项严重性能回归（§1、图 1）：
+随着 DRAM 成本上升及移动端多任务并发压力加剧（以 8 GB Android 设备为例，内核与系统服务占用约 3 GB，其余内存需支撑约 20 个应用、300 个进程与 8,000 个线程并维持 120 fps 即 8.33 ms/帧的 UI 渲染预算，§1、§2.1），主流手机厂商正以 Linux Multi-generational LRU（MGLRU）取代沿用二十年的双链表 LRU（dual-list LRU）。虽然 MGLRU 显著降低了 `kswapd` CPU 消耗、减少了 LMK（`lmkd`）杀进程次数并改善了内存压力下的渲染延迟，但作者团队在超 2 亿活跃用户规模的生产遥测中发现了一项严重性能回归（§1、图 1）：
 - 在 16 GB 设备连续启动 23 个应用的压测中，MGLRU 相比双链表 LRU 损失了**约 1 GB** 的 `MemAvailable`；在 8 GB 现网设备集群 P90 应用启动缺页样本中，81.5%–89.8% 的采样 `MemAvailable` 低于 2 GB。
-- 在 Android 内存架构下，生产 trace 中超过 90% 的文件页（file pages）是干净页，回收近乎零开销；而匿名页（anonymous pages）必须经 [[ZRAM]] 压缩换出与解压换入，文件页回收速度比匿名页快约一个数量级（§2.1）。因此 Android 的理想回收偏好是**优先回收冷匿名页、保留热文件缓存**（`MemAvailable` 计入空闲页与可回收文件页，不计入匿名页）。然而现实运行中 MGLRU 却反其道而行之：优先驱逐热文件页，导致启动器、输入法（IME）与前台应用频繁触发存储重读（re-I/O）和帧卡顿。
+- 在 Android 内存架构下，生产 trace 中超过 90% 的文件页（file pages）是干净页，回收近乎零开销；而匿名页（anonymous pages）必须经 ZRAM 压缩换出与解压换入，文件页回收速度比匿名页快约一个数量级（§2.1）。因此 Android 的理想回收偏好是**优先回收冷匿名页、保留热文件缓存**（`MemAvailable` 计入空闲页与可回收文件页，不计入匿名页）。然而现实运行中 MGLRU 却反其道而行之：优先驱逐热文件页，导致启动器、输入法（IME）与前台应用频繁触发存储重读（re-I/O）和帧卡顿。
 
 作者从 Linux 内核源码出发，定位出造成该回收失衡的两重机制根因，并通过白盒解析模型定量证实了问题所在（§3）：
 1. **放置不对称（Placement Asymmetry，§3.1、表 1、图 4a）**：MGLRU 依据**访问路径**而非真实冷热为新页面分配初始代数（Gen 0 最老至 Gen 3 最新）。经由缺页中断（page fault）进入的页面会设置 `current->in_lru_fault = true`，使 `folio_add_lru()` 调用 `folio_set_active()` 将其放入最新代 Gen 3——几乎所有匿名页、COW 缺页和 `mmap` 文件页均走此路径；而通过 `read()`、`fadvise(WILLNEED)` 或 fault-around 之外的预读加载的文件页（如应用字节码与共享库）不经过缺页路径（`in_lru_fault = false`），直接落入较老的 Gen 1（表 1）。图 4a 显示，8 GB 设备启动 TikTok 后，148,841 个匿名页集中于 Gen 3，而 17,728 个文件页位于 Gen 1（仅 39,050 个在 Gen 3）。由于 MGLRU 只从最老代回收，导致文件页先于冷匿名页被驱逐。
@@ -56,7 +56,7 @@ updated: 2026-11-29
 | **现网用户遥测** | 约 300 名真实用户，8 GB 机型 30K–46K 设备小时 | IME 收起延迟 >250 ms 降 **47.2%**，弹出降 **31.2%**；上滑退出 >1.5 s 降 **63.0%**；最近任务掉帧降 **70.1%**；冷/温/热启动提升 7.7%–13.8%；WebView 滑动掉帧从 0.75 升至 2.10 次/千小时 | §5.3, 图 8 |
 | **运行时延迟与功耗** | 11,500 次触发耗时统计；4 次 500 轮压测均值 | 单轮老化中位 **342 µs**（P99 18.7 ms，中位 2 轮、零 UX 线程竞争）；内存线程总耗电在 8 GB 上增 **10.5%**（65.75 → 72.66 mAh），在 12 GB 上反降 **8.4%**（55.43 → 50.79 mAh，compactd 降 67.6%） | §5.4, 表 4 |
 | **服务器混合压力** | 10 GB cgroup 混部 `fio`（48 GB Zipfian 文件）+ `Memcached`（冷大数据集，`memtier` 热键测速） | `fio` `randread` 带宽 **+31.83%**（675.07 → 889.92 MiB/s），`randrw` **+28.38%**，文件 refault 降 26.04%，4.54 GB 冷匿名页换出使文件缓存增 148.03%；`Memcached` GET 吞吐均值仅降 **1.17%** | §5.5, 表 5–6 |
-| **服务器文件检索与 KV** | 1 GB cgroup `ripgrep` 扫描 Linux 源码 10 轮；10 GB cgroup LevelDB/YCSB-A–F | `ripgrep` 耗时降 **15.75%**（25.30 → 21.32 s），文件 refault 降 16.65%；YCSB 吞吐与 LRU/MGLRU 差距在 3% 内、P99 延迟亚毫秒级且可与 [[cache_ext]] 策略正交叠加 | §5.5, 表 7, 图 9 |
+| **服务器文件检索与 KV** | 1 GB cgroup `ripgrep` 扫描 Linux 源码 10 轮；10 GB cgroup LevelDB/YCSB-A–F | `ripgrep` 耗时降 **15.75%**（25.30 → 21.32 s），文件 refault 降 16.65%；YCSB 吞吐与 LRU/MGLRU 差距在 3% 内、P99 延迟亚毫秒级且可与 cache_ext 策略正交叠加 | §5.5, 表 7, 图 9 |
 
 在生产部署上，`A²` 于 2025 年 10 月至 2026 年 3 月经历四阶段验证（实验室与 24 h Monkey 压测 → 30 名工程师双轨 dogfood → 300 用户灰度 → 2026 年 5 月起随商用新机发货并面向约 7,000 万存量设备 OTA），通过内核、用户态与每 memcg 三级开关支持无重启即时回滚，全周期零回滚（§6.1）。
 
@@ -69,8 +69,8 @@ updated: 2026-11-29
 
 ## 关联脉络
 
-- **直接研究对象与底层机制**：围绕 Linux [[MGLRU]] 页面回收机制与 [[ZRAM]] 压缩交换体系展开，直接剖析了 `in_lru_fault`、`should_run_aging()`、`isolate_folios()` 与 `try_to_inc_max_seq()` 的交互缺陷；亦属于广义 [[Memory-Reclaim]] 与移动端 [[Android-Memory-Management]] 实践。
+- **直接研究对象与底层机制**：围绕 Linux MGLRU 页面回收机制与 ZRAM 压缩交换体系展开，直接剖析了 `in_lru_fault`、`should_run_aging()`、`isolate_folios()` 与 `try_to_inc_max_seq()` 的交互缺陷；亦属于广义 Memory-Reclaim 与移动端 Android-Memory-Management 实践。
 - **与同期 Linux MM / eBPF 可编程策略工作的关系**：
   - 与探讨 Linux 6.6 策略碎片化及可扩展接口的实证研究 [[Qin-OS-Policies-ATC26]] 高度呼应——后者指出内存管理占内核策略近六成且回收策略与机制高度耦合，而 `A²` 正是在 MGLRU 策略-机制紧耦合约束下通过外部触发器绕过内部参数门控的典型生产案例。
-  - 在架构上与 [[cache_ext]]（SOSP 2025）、[[PageFlex-ATC25]]、`FetchBPF`（ATC 2024）、`custompf`（eBPF 2024）及社区提案 `reclaim_ext`（LSF/MM/BPF 2026）一脉相承（§7.2）：`A²` 纠正回收前输入页面的代际分布，因而可与替换驱逐算法的策略框架正交组合（§5.5、§7.1）。
+  - 在架构上与 cache_ext（SOSP 2025）、PageFlex-ATC25、`FetchBPF`（ATC 2024）、`custompf`（eBPF 2024）及社区提案 `reclaim_ext`（LSF/MM/BPF 2026）一脉相承（§7.2）：`A²` 纠正回收前输入页面的代际分布，因而可与替换驱逐算法的策略框架正交组合（§5.5、§7.1）。
   - 在应用层语义引导（Contextualization）方法论上，与 `Symbiosis`（FAST 2024）、`AppFlow`（MobiCom 2026）及 OSDI 2025 串行性能优化方法论形成呼应（§6.2、§7.2）。

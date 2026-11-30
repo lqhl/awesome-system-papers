@@ -29,7 +29,7 @@ updated: 2026-11-30
 
 | 论文 | 使用与改编方式 | 核心剖析发现与关键量化结果 | 揭示的方法论局限与系统洞察 |
 |---|---|---|---|
-| **[[Faastion-ATC26\|Faastion]]** | 剖析 9 个代表性负载；将原 Python/Node.js 负载重写为 **Java**（保留底层相同原生库，排除调用 CLI `ffmpeg` 的 `video-processing`）在 GraalVM Native Image 上评测，并结合 Azure Trace（200 节点 30 分钟回放）对比 [[Knative]]、Hydra 与 OpenWhisk | 9 个负载中有 **6 个**调用 C/C++ 原生库，执行时间占比达 **51.79%–99.04%**（表 1）；`dlmopen` 隔离消除 `igraph` 伪共享使暖调用吞吐提升 **3.7×**，独立 GC 使 `dna-visualization` 提升 **6.9×**，64 并发内存较 OpenWhisk 低 **47%** | 排除了通过 `fork`+`execve` 启动 `ffmpeg` 的 `video-processing`（暴露单进程 FFI 隔离不覆盖多进程 CLI 依赖）；Java 重写后托管层调用频次与 GC 行为相对原 Python/JS 存在重构偏差（§6.1） |
+| **[[Faastion-ATC26\|Faastion]]** | 剖析 9 个代表性负载；将原 Python/Node.js 负载重写为 **Java**（保留底层相同原生库，排除调用 CLI `ffmpeg` 的 `video-processing`）在 GraalVM Native Image 上评测，并结合 Azure Trace（200 节点 30 分钟回放）对比 Knative、Hydra 与 OpenWhisk | 9 个负载中有 **6 个**调用 C/C++ 原生库，执行时间占比达 **51.79%–99.04%**（表 1）；`dlmopen` 隔离消除 `igraph` 伪共享使暖调用吞吐提升 **3.7×**，独立 GC 使 `dna-visualization` 提升 **6.9×**，64 并发内存较 OpenWhisk 低 **47%** | 排除了通过 `fork`+`execve` 启动 `ffmpeg` 的 `video-processing`（暴露单进程 FFI 隔离不覆盖多进程 CLI 依赖）；Java 重写后托管层调用频次与 GC 行为相对原 Python/JS 存在重构偏差（§6.1） |
 | **[[Mosaic-Serverless-ATC26\|Mosaic]]** | 在 AWS EC2（Intel `c7i`、AMD `c7a`、Graviton3 `c7g`）剖析负载耗时与性价比；将 **10 项代表性基准**改编至 **Rust**（用户逻辑编译为 Wasm Tile + 平台原生库 Tile）评估单机吞吐、存储与冷启动 | 外部依赖库平均占总执行时间的 **89.7%**、部署包体积的 **43.5%**（最高 **98.2%**，图 4）；跨 CPU 机型同负载性价比差异达 **50.8%–61.7%**；`thumbnailer`/`video-processing` 吞吐较 ISA-binding 提升 **20.2%–40.2%**，`compression` 懒绑定冷启动 **552 ms**（vs. eager-binding 358 ms、XaaS 14.12 s） | `bfs`/`mst`/`pagerank` 等指针追踪图计算有超 **50%** 时间在 Wasm Guest 内构造图数据，叠加 `uploader` 的 I/O 特征后在 x86 上吞吐最高反降 **27.1%**（Graviton3 `uploader` 降 **22.7%**），划定了“重库轻逻辑”收益的适用边界（§4.3、§4.5） |
 | **[[PAVE-ATC26\|PAVE]]** | 与 `FunctionBench`、`Sprocket` 组合构成 **11 个 Serverless 负载**（§6.1 表 2），在嵌套虚拟化 L2 [[Firecracker]] MicroVM（1 vCPU / 1 GB）上评估 [[Snapshot-Restore\|快照恢复]] P99 延迟 | 覆盖 `compression` 等代表性负载：单 VM 恢复较 `FaaSnap-Nested` 加速 **3.30×**，64 并发下加速 **7.11×**（`compression` 提速 **8.07×**，64 并发 `PAVE-Full` 达 **113.7 ms**，较 `FaaSnap+HT` 快 **5.19×**） | 结合脏页位图证明恢复期平均 **77%** 的已记录工作集页面保持干净，为跨 VM 共享只读 `EPT02` 提供实证基础；高写脏负载则压缩共享收益（§3.3、§6.2） |
 | **[[Joseph-ATC26\|Joseph]]** | 与 `FunctionBench` 共同作为 [[Firecracker]] v0.21.0 + 200 Gbps ConnectX-6 RDMA 网络下的远程 SnapStart 诊断负载（§2） | 诊断显示在网络内存文件系统上缺页处理消耗总运行时间的 **78%–93%**；64 并发下宿主介导预取的 `FaaSnap` 在 `pagerank` 与 `ffmpeg` 上执行时间分别膨胀 **4.88×** 与 **4.36×** | 揭示远程 SnapStart 瓶颈由宿主机软件栈（双拷贝与上下文切换）与高并发 CPU/I/O 争抢主导，而非 RDMA 网络带宽本身（§2.1–§2.3） |
@@ -78,5 +78,5 @@ ATC 2026 的 SeBS 使用集中在两个维度：(a) **语言与隔离**（Java/G
 
 - **相关 ATC 2026 论文**：[[Faastion-ATC26]]、[[Mosaic-Serverless-ATC26]]、[[PAVE-ATC26]]、[[Joseph-ATC26]]
 - **OSDI 2026 相关论文**：[[Arca-OSDI26]]（局部性负载）、[[Mimesys-OSDI26]]（基准覆盖有限的批评）、[[Chai-Serverless-Batch-OSDI26]]（共置批处理下的 Serverless 范式）、[[Holmes-ProcessSnapshot-OSDI26]]（进程快照路线）
-- **相关系统与平台**：[[Firecracker]]、[[Knative]]
+- **相关系统与平台**：[[Firecracker]]、Knative
 - **相关概念**：[[Serverless-Computing]]、[[Snapshot-Restore]]

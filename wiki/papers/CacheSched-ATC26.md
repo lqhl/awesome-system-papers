@@ -73,6 +73,6 @@ CacheSched Router 将路由决策从“最长前缀”转向“最小预测 pref
 
 ## 关联脉络
 
-- **核心技术概念**：[[Prefix-Caching]]、[[KV-Cache]]、[[Hierarchical-Caching]]、[[Request-Scheduling]]
-- **核心关联系统/框架**：[[SGLang]]（CacheSched 直接基于 SGLang v0.4.5 及其 RadixAttention、HiCache 与 SGLang Router 构建）、[[vLLM]]（及 vLLM Production Stack / LMCache）、[[Preble]]
-- **技术脉络对比**：不同于 [[Preble]] 仅在“缓存命中 token 多于未命中”与“最轻负载”间做二元抉择（忽略了 GPU 与主机 DRAM 的层级代价差异，§5.3.1），也不同于 [[HCache]] 与 [[Pensieve]] 依赖静态离线硬件切分或固定缓存驻留规则决定恢复路径（§7），CacheSched 将基于实测有效带宽的性能模型同时贯通集群路由与单机批构造，在每轮批次执行窗口内动态权衡“PCIe 加载”与“GPU 重计算”，并与 [[Llumnix]] 的运行时迁移形成“事前成本感知放置 + 批内预算重计算”的互补。
+- **核心技术概念**：[[Prefix-Caching]]、[[KV-Cache]]、Hierarchical-Caching、Request-Scheduling
+- **核心关联系统/框架**：[[SGLang]]（CacheSched 直接基于 SGLang v0.4.5 及其 RadixAttention、HiCache 与 SGLang Router 构建）、[[vLLM]]（及 vLLM Production Stack / LMCache）、Preble
+- **技术脉络对比**：不同于 Preble 仅在“缓存命中 token 多于未命中”与“最轻负载”间做二元抉择（忽略了 GPU 与主机 DRAM 的层级代价差异，§5.3.1），也不同于 HCache 与 Pensieve 依赖静态离线硬件切分或固定缓存驻留规则决定恢复路径（§7），CacheSched 将基于实测有效带宽的性能模型同时贯通集群路由与单机批构造，在每轮批次执行窗口内动态权衡“PCIe 加载”与“GPU 重计算”，并与 Llumnix 的运行时迁移形成“事前成本感知放置 + 批内预算重计算”的互补。

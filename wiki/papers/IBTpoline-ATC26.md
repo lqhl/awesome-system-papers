@@ -70,6 +70,6 @@ IBTpoline 以通过 `LD_PRELOAD` 注入的轻量级运行时库 `ibtpoline.so`�
 
 ## 关联脉络
 
-- **前序 `*poline` 演进路线**：直接继承并革新了 [[zpoline-ATC23]]、[[lazypoline-DSN24]] 与 [[K23-Middleware25]] 的等长指令替换思路，彻底解决了三者在 [[Intel-CET]] / IBT 硬件上的兼容性失效以及零页映射与 [[Intel-MPK]] 依赖问题。
-- **系统调用拦截与安全机制**：与传统内核机制 [[seccomp-bpf]]、Syscall User Dispatch（SUD）及 `ptrace` 形成互补；其中 Lockdown 模式可结合 [[SysXCHG-CCS23]] 等自适应过滤器解决 `execve` 继承与 ASLR 协同问题，二进制规则生成则依托 [[Egalito-ASPLOS20]] 等静态二进制分析框架。
-- **典型上层应用生态**：文中展示的 6 类原型（表 4）直接对应了轻量级 `strace`、[[DTrace-ATC04]] 风格性能剖析、[[RR-ATC17]] 确定性重放及故障注入等经典系统工具的底层需求。
+- **前序 `*poline` 演进路线**：直接继承并革新了 zpoline-ATC23、lazypoline-DSN24 与 K23-Middleware25 的等长指令替换思路，彻底解决了三者在 Intel-CET / IBT 硬件上的兼容性失效以及零页映射与 Intel-MPK 依赖问题。
+- **系统调用拦截与安全机制**：与传统内核机制 seccomp-bpf、Syscall User Dispatch（SUD）及 `ptrace` 形成互补；其中 Lockdown 模式可结合 SysXCHG-CCS23 等自适应过滤器解决 `execve` 继承与 ASLR 协同问题，二进制规则生成则依托 Egalito-ASPLOS20 等静态二进制分析框架。
+- **典型上层应用生态**：文中展示的 6 类原型（表 4）直接对应了轻量级 `strace`、DTrace-ATC04 风格性能剖析、RR-ATC17 确定性重放及故障注入等经典系统工具的底层需求。

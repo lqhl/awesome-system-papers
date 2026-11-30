@@ -66,5 +66,5 @@ RoundPipe 采用单控制器（Single-Controller）架构（图 6，§4.1），�
 
 ## 关联脉络
 
-- **核心技术概念**：[[Pipeline-Parallelism]]（通过无状态计算分发打破阶段与物理设备的静态绑定，并结合非对称切分降低气泡）、[[CPU-Offloading]]（利用主机 DRAM 承载模型状态与阶段边界激活，在 Roofline 计算受限区隐藏 PCIe 传输开销）、[[Activation-Recomputation]]（以重计算替代跨 PCIe 重载中间激活，并融合 $B_1$ 阶段减少冗余计算）、[[Asynchronous-Optimization]]（以逐层模型一致性协议支撑 Staleness-1 异步更新而不引入全局屏障）。
-- **对比系统与生态**：相较于数据并行 Offloading 代表 [[DeepSpeed]]（ZeRO-Offload / ZeRO-Infinity）与 [[PyTorch]] FSDP，RoundPipe 消除了 PCIe 上的频繁 All-Gather 集合通信；相较于流水线并行方案 [[Megatron-LM]]（Interleaved 1F1B）与 [[Mobius]]（Looped-BFS + Offloading），RoundPipe 解除了阶段绑定与整数倍切分约束。单控制器架构借鉴了 [[Ray]] 与 HybridFlow（veRL），评测覆盖 [[Qwen3]]、[[LLaMA-3]] 与 GPT-OSS 等主流稠密及 MoE 架构。
+- **核心技术概念**：Pipeline-Parallelism（通过无状态计算分发打破阶段与物理设备的静态绑定，并结合非对称切分降低气泡）、CPU-Offloading（利用主机 DRAM 承载模型状态与阶段边界激活，在 Roofline 计算受限区隐藏 PCIe 传输开销）、Activation-Recomputation（以重计算替代跨 PCIe 重载中间激活，并融合 $B_1$ 阶段减少冗余计算）、Asynchronous-Optimization（以逐层模型一致性协议支撑 Staleness-1 异步更新而不引入全局屏障）。
+- **对比系统与生态**：相较于数据并行 Offloading 代表 [[DeepSpeed]]（ZeRO-Offload / ZeRO-Infinity）与 PyTorch FSDP，RoundPipe 消除了 PCIe 上的频繁 All-Gather 集合通信；相较于流水线并行方案 Megatron-LM（Interleaved 1F1B）与 Mobius（Looped-BFS + Offloading），RoundPipe 解除了阶段绑定与整数倍切分约束。单控制器架构借鉴了 Ray 与 HybridFlow（veRL），评测覆盖 Qwen3、LLaMA-3 与 GPT-OSS 等主流稠密及 MoE 架构。
