@@ -182,11 +182,12 @@ def main() -> int:
                     warnings.append(f"[missing-orig-title] {rel}")
 
         # 3. Links & Graph
+        is_nav_page = stem in META_PAGES or rel.startswith("wiki/catalog/")
         links = extract_body_links(body)
         for target in links:
             if target not in all_stems:
                 broken_by_file[rel].append(target)
-            elif stem not in ("index", "log") and target != stem:
+            elif not is_nav_page and target != stem:
                 inlinks[target].add(stem)
 
         # 4. Line-level syntax checks
@@ -216,19 +217,48 @@ def main() -> int:
             if BOLT_ON_RE.search(body):
                 warnings.append(f"[bolt-on-venue-section] {rel}")
 
-    # 6. Index sync
+    # 6. Two-level index sync (wiki/index.md + wiki/catalog/*.md)
     index_path = "wiki/index.md"
+    catalog_files = sorted(glob.glob("wiki/catalog/*.md"))
     if os.path.exists(index_path):
         index_links = set(extract_body_links(open(index_path, encoding="utf-8").read()))
-        content_stems = {s for s in all_stems if s not in META_PAGES}
-        for missing in sorted(content_stems - index_links):
-            errors.append(f"[index-missing] {missing} not listed in wiki/index.md")
         for extra in sorted(index_links - set(all_stems.keys())):
             errors.append(f"[index-dangling] {extra} in wiki/index.md does not exist")
 
-    # 7. Orphans (0 inlinks excluding index/log)
+        if catalog_files:
+            # All catalog/ and syntheses/ pages must be reachable from wiki/index.md
+            top_targets = {
+                os.path.splitext(os.path.basename(f))[0]
+                for f in catalog_files + glob.glob("wiki/syntheses/*.md")
+            }
+            for missing in sorted(top_targets - index_links):
+                errors.append(f"[index-missing] {missing} not linked from wiki/index.md")
+
+            # All papers/, concepts/, entities/ pages must be listed in wiki/catalog/*.md
+            catalog_links: set[str] = set()
+            for cf in catalog_files:
+                c_links = set(extract_body_links(open(cf, encoding="utf-8").read()))
+                catalog_links |= c_links
+                for extra in sorted(c_links - set(all_stems.keys())):
+                    errors.append(f"[catalog-dangling] {extra} in {os.path.relpath(cf, '.')} does not exist")
+            detail_targets = {
+                os.path.splitext(os.path.basename(f))[0]
+                for f in (
+                    glob.glob("wiki/papers/*.md")
+                    + glob.glob("wiki/concepts/*.md")
+                    + glob.glob("wiki/entities/*.md")
+                )
+            }
+            for missing in sorted(detail_targets - catalog_links):
+                errors.append(f"[catalog-missing] {missing} not listed in wiki/catalog/*.md")
+        else:
+            content_stems = {s for s in all_stems if s not in META_PAGES}
+            for missing in sorted(content_stems - index_links):
+                errors.append(f"[index-missing] {missing} not listed in wiki/index.md")
+
+    # 7. Orphans (0 inlinks excluding index/log/catalog)
     for stem in sorted(all_stems):
-        if stem in META_PAGES:
+        if stem in META_PAGES or os.path.relpath(all_stems[stem], ".").startswith("wiki/catalog/"):
             continue
         if len(inlinks[stem]) == 0:
             warnings.append(f"[orphan-page] {all_stems[stem]} has 0 inlinks")

@@ -9,8 +9,9 @@ description: Answer natural-language research questions by navigating wiki/index
 
 ## 步骤
 
-1. **从索引出发**
-   - 先读 `wiki/index.md` 和 `wiki/overview.md`，筛选出候选的 `concepts/`、`entities/`、`syntheses/` 与 `papers/`。
+1. **两级索引路由**
+   - 先读首页 `wiki/index.md`（一屏高层地图）定位相关会议、技术主线与综述入口；
+   - 再按需仅读取 `wiki/catalog/Concepts-Index.md`、`wiki/catalog/Entities-Index.md` 或目标会议的 `wiki/catalog/{Conf}-{Year}-Index.md`，筛选候选页面，避免一次性读取全量论文清单。
 2. **沿图谱深读**
    - 读取相关 wiki 页并跟随 `[[wikilink]]` 追踪跨论文关联、假设与分歧。
    - 仅当问题涉及具体公式、实验配置或 wiki 未记录的细节时，回查对应 `markdowns/<dir>/<stem>/<stem>.md`。
@@ -19,4 +20,4 @@ description: Answer natural-language research questions by navigating wiki/index
    - 用清晰中文作答，所有论断均以 `[[wikilink]]` 标注出处，明确区分「已有证据」与「开放推测」。
 4. **知识回写（Compounding）**
    - 如果本次回答形成了有长期价值的**系统对比、技术脉络梳理或专题综合**，向用户提议（或按用户要求直接）将其保存为 `wiki/syntheses/{Slug}.md`。
-   - 若写入新页，同步更新 `wiki/index.md` 并在 `wiki/log.md` 顶部追加 `## [YYYY-MM-DD] query | {Slug}`。
+   - 若写入新页，同步在首页 `wiki/index.md`（或对应 `catalog/` 页）添加入口，并在 `wiki/log.md` 顶部追加 `## [YYYY-MM-DD] query | {Slug}`。

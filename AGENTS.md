@@ -29,9 +29,12 @@ papers/  ──Colab MinerU──▶  markdowns/  ──Agent (.agents/skills)�
 
 ```text
 wiki/
-├── index.md        # 内容目录（按类别分组，每页一行摘要；Query 必先读此文件）
+├── index.md        # 首页 = 领域高层概览 + 一级导航（永远保持一屏极简；Query 必先读此文件）
 ├── log.md          # 追加式时间线（倒序，最新在上；记录 ingest / query / lint）
-├── overview.md     # 领域全局概览（随 ingest 持续演化）
+├── catalog/        # 二级全量索引（按会议/类型分文件，避免首页与单文件膨胀）
+│   ├── Concepts-Index.md
+│   ├── Entities-Index.md
+│   └── {Conf}-{Year}-Index.md
 ├── papers/         # 单篇论文笔记：{Name}-{Conf}{Year}.md（如 vLLM-SOSP23.md）
 ├── concepts/       # 跨论文机制/技术：{Concept}.md（如 KV-Cache.md、MoE.md）
 ├── entities/       # 系统/框架/Benchmark：{Entity}.md（如 vLLM.md、SGLang.md）
@@ -78,8 +81,8 @@ wiki/
 
 | Skill | 触发方式 | 职责 |
 |---|---|---|
-| `wiki-ingest` | `/wiki-ingest <pdf或md路径>` | 读入论文（缺 md 时先调 Colab MinerU）→ 写论文页 → 联动更新 `concepts/`、`entities/`、`overview.md` → 更新 `index.md` 与 `log.md` |
-| `wiki-query` | `/wiki-query <问题>` | 先读 `index.md` → 沿 wikilink 深读 → 必要时回查 `markdowns/` → 回答并将有价值的对比/分析沉淀到 `syntheses/` |
+| `wiki-ingest` | `/wiki-ingest <pdf或md路径>` | 读入论文（缺 md 时先调 Colab MinerU）→ 写论文页 → 联动更新 `concepts/`、`entities/` → 更新 `catalog/` 对应索引、按需更新首页 `index.md` 与 `log.md` |
+| `wiki-query` | `/wiki-query <问题>` | 两级路由：先读首页 `index.md` → 按需读 `catalog/` 对应索引 → 沿 wikilink 深读 → 必要时回查 `markdowns/` → 回答并将有价值的对比/分析沉淀到 `syntheses/` |
 | `wiki-lint` | `/wiki-lint` | 检查断链、frontmatter、孤儿页、跨论文矛盾、过时论断及待建概念页，并记录 `log.md` |
 
 ---

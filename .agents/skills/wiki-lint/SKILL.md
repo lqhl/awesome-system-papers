@@ -17,8 +17,8 @@ uv run scripts/lint_wiki.py
 覆盖以下检查项：
 - **断链检查**：所有 `[[Page]]` 目标是否存在（排除 `papers/` 中的 `.pdf` 与 `markdowns/` 中的 raw 链接）；区分新增断链与历史存量。
 - **语法与渲染检查**：frontmatter 里的 wikilink 是否用双引号包裹；Markdown 表格内的别名是否转义为 `\|`；正文是否误用成对 `~` 导致删除线；是否裸写多个 `$` 货币符号导致中文落入 Quartz/KaTeX 数学模式。
-- **原始来源与索引同步**：`source_pdf` / `source_md` 指向的原始文件是否存在；`wiki/` 下所有内容页是否均已收录在 `wiki/index.md` 且无失效条目。
-- **孤立页**：既无入链也无出链的页面（排除 `index.md`、`log.md`、`overview.md`）。
+- **原始来源与索引同步**：`source_pdf` / `source_md` 指向的原始文件是否存在；`papers/`、`concepts/`、`entities/` 下所有内容页是否均已收录在 `wiki/catalog/` 对应索引页中，且所有 `catalog/` 与 `syntheses/` 页面均可从首页 `wiki/index.md` 直达。
+- **孤立页**：既无入链也无出链的页面（排除 `index.md`、`log.md` 与 `catalog/`）。
 - **统计闭环**：会议综述页各方向标注篇数与实际引用篇数是否一致、`log.md` 记录的新增/更新数量是否与 git 变更一致。
 
 ### 2. 语义健康（LLM 核心价值）

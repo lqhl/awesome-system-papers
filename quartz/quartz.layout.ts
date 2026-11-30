@@ -1,6 +1,46 @@
 import { PageLayout, SharedLayout } from "./quartz/cfg"
 import * as Component from "./quartz/components"
 
+const explorer = Component.Explorer({
+  title: "知识导航",
+  folderDefaultState: "collapsed",
+  folderClickBehavior: "collapse",
+  useSavedState: true,
+  mapFn: (node) => {
+    const folderLabels: Record<string, string> = {
+      syntheses: "会议综述",
+      catalog: "全量目录",
+      concepts: "核心概念",
+      entities: "系统实体",
+      papers: "论文笔记",
+    }
+    if (node.isFolder && folderLabels[node.slugSegment]) {
+      node.displayName = folderLabels[node.slugSegment]
+    }
+  },
+  sortFn: (a, b) => {
+    const folderOrder: Record<string, number> = {
+      syntheses: 1,
+      catalog: 2,
+      concepts: 3,
+      entities: 4,
+      papers: 5,
+    }
+    if (a.isFolder && b.isFolder) {
+      const oa = folderOrder[a.slugSegment] ?? 99
+      const ob = folderOrder[b.slugSegment] ?? 99
+      if (oa !== ob) return oa - ob
+    }
+    if ((!a.isFolder && !b.isFolder) || (a.isFolder && b.isFolder)) {
+      return a.displayName.localeCompare(b.displayName, undefined, {
+        numeric: true,
+        sensitivity: "base",
+      })
+    }
+    return a.isFolder ? -1 : 1
+  },
+})
+
 // components shared across all pages
 export const sharedPageComponents: SharedLayout = {
   head: Component.Head(),
@@ -8,8 +48,7 @@ export const sharedPageComponents: SharedLayout = {
   afterBody: [],
   footer: Component.Footer({
     links: {
-      GitHub: "https://github.com/jackyzha0/quartz",
-      "Discord Community": "https://discord.gg/cRFFHYye7t",
+      GitHub: "https://github.com/lqhl/awesome-system-papers",
     },
   }),
 }
@@ -22,8 +61,14 @@ export const defaultContentPageLayout: PageLayout = {
       condition: (page) => page.fileData.slug !== "index",
     }),
     Component.ArticleTitle(),
-    Component.ContentMeta(),
-    Component.TagList(),
+    Component.ConditionalRender({
+      component: Component.ContentMeta(),
+      condition: (page) => page.fileData.slug !== "index",
+    }),
+    Component.ConditionalRender({
+      component: Component.TagList(),
+      condition: (page) => page.fileData.slug !== "index",
+    }),
   ],
   left: [
     Component.PageTitle(),
@@ -38,12 +83,18 @@ export const defaultContentPageLayout: PageLayout = {
         { Component: Component.ReaderMode() },
       ],
     }),
-    Component.Explorer(),
+    explorer,
   ],
   right: [
     Component.Graph(),
-    Component.DesktopOnly(Component.TableOfContents()),
-    Component.Backlinks(),
+    Component.ConditionalRender({
+      component: Component.DesktopOnly(Component.TableOfContents()),
+      condition: (page) => page.fileData.slug !== "index",
+    }),
+    Component.ConditionalRender({
+      component: Component.Backlinks(),
+      condition: (page) => page.fileData.slug !== "index",
+    }),
   ],
 }
 
@@ -62,7 +113,7 @@ export const defaultListPageLayout: PageLayout = {
         { Component: Component.Darkmode() },
       ],
     }),
-    Component.Explorer(),
+    explorer,
   ],
   right: [],
 }
