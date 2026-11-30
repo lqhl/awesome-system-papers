@@ -52,7 +52,7 @@ updated: 2026-11-30
 
 ### 3. 乘法的失效条件与两阶段检测（§5.2）
 
-**失效机理**：只有当「一组实例即将过载、但其 BS 增长抵不过 KV 命中带来的 P-token 下降」时乘法才失效，这需要一个 **KV$ 热点**——某些前缀被反复访问却只缓存在少数实例上。作者把请求按共享前缀分为类别 $c$（实际对应一个应用或一个用户：同一 system prompt + 相似对话历史），把集群分为缓存了 $c$ 前缀的 $M$ 与其余 $\bar M$。设 $x$ 为窗口内 $c$ 类请求占比，$\bar x = 1-x$，在「最坏情况下 $c$ 类请求全部落到 $M$」的假设下推出：
+**失效机理**：只有当「一组实例即将过载、但其 BS 增长抵不过 KV 命中带来的 P-token 下降」时乘法才失效，这需要一个 **KV Cache 热点**——某些前缀被反复访问却只缓存在少数实例上。作者把请求按共享前缀分为类别 $c$（实际对应一个应用或一个用户：同一 system prompt + 相似对话历史），把集群分为缓存了 $c$ 前缀的 $M$ 与其余 $\bar M$。设 $x$ 为窗口内 $c$ 类请求占比，$\bar x = 1-x$，在「最坏情况下 $c$ 类请求全部落到 $M$」的假设下推出：
 
 $$\frac{BS_t}{BS_{\bar t}} \approx \frac{x\cdot QPS/|M|\cdot t + BS_0}{\bar x \cdot QPS/|\bar M|\cdot t + BS_0}$$
 
@@ -88,7 +88,7 @@ $$\frac{x}{\bar x} \le \frac{|\bar M|}{|M|} \quad\Longrightarrow\quad BS_t \le B
 
 ## 关联脉络
 
-- **被对比的三类组合器与代表系统**：[[vLLM]]（纯负载均衡 JSQ 变体，`4·Q-BS + 1·R-BS`）、BAILIAN 线上调度器（线性组合）、ai-Dynamo（线性组合，用 #Tokens 作负载指标）、llm-d（模拟式，基于 VIDUR 的 TTFT 预测）、AIBrix（过滤式 prefix-cache 策略）、[[Preble]]（过滤 + 线性组合混合）、PolyServe（模拟式 + 负载梯度以配合自动扩缩）。作者开源了 router（blitz-router）与全部轨迹（qwen-bailian-usagetraces-anon）。
-- **正交的实例内调度**：[[Sarathi-Serve]] 的 [[Chunked-Prefill]]、VTC 的 token 级准入控制、FairBatching 的 prefill/decode token 优先级分析——全局路由降低过载，实例内调度再处理剩余冲突。
+- **被对比的三类组合器与代表系统**：[[vLLM]]（纯负载均衡 JSQ 变体，`4·Q-BS + 1·R-BS`）、BAILIAN 线上调度器（线性组合）、ai-Dynamo（线性组合，用 #Tokens 作负载指标）、llm-d（模拟式，基于 VIDUR 的 TTFT 预测）、AIBrix（过滤式 prefix-cache 策略）、`Preble`（过滤 + 线性组合混合）、PolyServe（模拟式 + 负载梯度以配合自动扩缩）。作者开源了 router（blitz-router）与全部轨迹（qwen-bailian-usagetraces-anon）。
+- **正交的实例内调度**：`Sarathi-Serve` 的 [[Chunked-Prefill]]、VTC 的 token 级准入控制、FairBatching 的 prefill/decode token 优先级分析——全局路由降低过载，实例内调度再处理剩余冲突。
 - **同批次相关**：[[Prism-OSDI26]]（跨模型显存气球，把「用哪个实例」的问题扩展到「模型放哪张卡」，且给出 KVPR 这一与 P-token/BS 思路相映的「压力比」指标）、[[EcoServe-OSDI26]]（跨实例编排以减少数据移动）、[[Strata-OSDI26]] 与 [[ECHO-OSDI26]]（KV/上下文缓存的容量与预取，直接决定 P-token 的可达命中率）、[[Hwang-PipelineServing-OSDI26]]（并行策略侧的时延-吞吐权衡）。KV$ 的生产特性可参考作者团队前作《KV cache in the wild》。
 - **概念页**：[[LLM-Serving]]、[[KV-Cache]]、[[Prefix-Caching]]、[[Disaggregated-Serving]]。

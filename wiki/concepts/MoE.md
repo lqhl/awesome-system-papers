@@ -23,7 +23,7 @@ updated: 2026-11-30
 5. **「GPU 与网卡垂直绑定、专家必须驻留 GPU」假设失效（OSDI 2026）**
    - **EP 通信在关键路径上且不可预计算**：可占前向 **43.6%**、端到端训练 **32%**、服务执行时间最高 **47%**；单 token 激活仅约 **7 KB**（FP8、hidden=7168），单 GPU 在 400G 下可达 **7 Mops/s**（[[UEP-OSDI26]] §2.1）。
    - **可移植性崩塌**：SOTA `DeepEP` 依赖 IBGDA 让 GPU 直写 NIC 门铃，要求 IB 类网卡 + GPUDirect RDMA + NVSHMEM，m 种 GPU × n 种 NIC 需 **O(m×n)** 适配；撰写时无法在 AWS EFA 与 AMD+Broadcom 上运行（[[UEP-OSDI26]] §2.3）。
-   - **容量层经济性反转**：本地 MoE decode 的有效带宽仅 **221 GB/s**，约为双路 Xeon DDR5 标称总带宽的 **50%**（[[Wang-Hybrid-MoE-Serving-OSDI26]] §2.2.1）；DDR5 约 **$3/GB** vs HBM 约 **$30/GB**，使「专家放主机 DRAM」在低并发下重新具备吸引力。
+   - **容量层经济性反转**：本地 MoE decode 的有效带宽仅 **221 GB/s**，约为双路 Xeon DDR5 标称总带宽的 **50%**（[[Wang-Hybrid-MoE-Serving-OSDI26]] §2.2.1）；DDR5 约 **USD 3/GB** vs HBM 约 **USD 30/GB**，使「专家放主机 DRAM」在低并发下重新具备吸引力。
 
 ---
 

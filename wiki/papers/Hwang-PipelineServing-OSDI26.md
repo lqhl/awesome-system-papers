@@ -81,12 +81,12 @@ Delay scheduling 在每个调度迭代检查各 microbatch 的请求数，按计
 3. **预测模型隐含「linear 层主导」且可离线剖析**：$T_{offline} = \alpha_0 N_{tokens} + \alpha_1$ 隐含 batch 内 token 数决定一切、无 MoE 路由发散、无变长 kernel 选型跳变。Qwen2.5 是稠密模型；对 MoE 或 speculative decoding 这类负载线性假设会失效，而论文完全未涉及；模型只覆盖 chunk 128–2048，超出需外推。
 4. **RLS 遗忘因子与阈值参数未做敏感性分析**：α、β、γ（TTFT/TPOT 容差边界）、θ_mem（KV 水位）、δ（步长）、抢占阈值、$D_p$ 共同决定行为，论文只给默认值；真实 trace 实验也只有一条 15 分钟样本。
 5. **DS 的抢占与 KV 释放存在张力**：抢占 decode 请求意味着其 KV 必须保留或恢复，而 decode 重负载恰恰是 **KV 最紧张**的场景（§5.2.3 也指出此时违约由 KV 耗尽引发）。挂起请求占着 KV 不放，与「抢占以释放资源」的初衷矛盾；论文以「恢复先前挂起的请求填补空缺」带过，未给出挂起期的 KV 驻留开销。
-6. **与 P-D 分离路线的取舍被一句话打发**：相关工作中提到 phase-disaggregated serving 能消除干扰但引入权重复制与高带宽 KV 传输需求，因此「unified serving + chunked-prefill 仍是务实选择」。这个判断在 PCIe 集群上成立，但它同时把本文限定在「单节点、共置、无 KV 迁移」的设计空间里。对 [[EcoServe-OSDI26]] 那类跨实例编排或 [[DistServe]] 式分离方案，本文的技术（动态 chunk + microbatch 再平衡）与其说是替代，不如说是**共置路线内部的补丁**。
+6. **与 P-D 分离路线的取舍被一句话打发**：相关工作中提到 phase-disaggregated serving 能消除干扰但引入权重复制与高带宽 KV 传输需求，因此「unified serving + chunked-prefill 仍是务实选择」。这个判断在 PCIe 集群上成立，但它同时把本文限定在「单节点、共置、无 KV 迁移」的设计空间里。对 [[EcoServe-OSDI26]] 那类跨实例编排或 `DistServe` 式分离方案，本文的技术（动态 chunk + microbatch 再平衡）与其说是替代，不如说是**共置路线内部的补丁**。
 7. **一个未展开的观察**：图 4a 显示在请求率 ≥5 req/s 时两种 chunk 都几乎不产生气泡（每 stage 都被足够多的 token 填满）。这意味着本文的收益区间集中在**低到中载**；高载下瓶颈转移到算力本身，动态 chunk 的价值让位于容量扩张。论文没有明确画出这条边界，但它是判断何时该用这套技术的实用依据。
 
 ## 关联脉络
 
-- **chunked prefill 谱系**：[[Chunked-Prefill]] 由 [[Sarathi-Serve]] 提出以缓解 prefill 对 decode 的阻塞，此后被 [[vLLM]]、[[SGLang]]、TensorRT-LLM、Dynamo 采纳。本文的贡献是把「固定 chunk」变成「PP 感知的动态 chunk」，并明确指出既有动态 chunk 工作只优化 SLO 合规、忽略了 PP 的结构性约束。
+- **chunked prefill 谱系**：[[Chunked-Prefill]] 由 `Sarathi-Serve` 提出以缓解 prefill 对 decode 的阻塞，此后被 [[vLLM]]、[[SGLang]]、TensorRT-LLM、Dynamo 采纳。本文的贡献是把「固定 chunk」变成「PP 感知的动态 chunk」，并明确指出既有动态 chunk 工作只优化 SLO 合规、忽略了 PP 的结构性约束。
 - **并行度选择**：与 [[Model-Parallelism]] 中的 TP/PP/EP 权衡直接相关；AlpaServe（统计复用 + 动态分配）与 ExeGPT（约束感知调度）代表「按负载选并行度」的另一条路线，本文则在**固定 PP 拓扑内做调度**。
 - **调度基础**：ORCA 的 iteration-level scheduling 与 selective batching 是所有机制的前置条件；请求动态进出使 microbatch 组成不断变化，正是 D-D 不平衡的根源。
 - **同批次互补工作**：[[EcoServe-OSDI26]] 论证降低 Prefill/Decode 切换频率可缓解 pipeline bubble，其图 14 显示高 PP 度在更紧 TPOT 下胜出；本文从另一侧（chunk 与 microbatch 动态调整）达到类似目标，两者可视为「PP 复兴」的两条互补证据链。[[Zhang-SimpleScheduler-OSDI26]] 讨论请求调度是否真需要复杂模型，与本文「贪心 vs 预测」形成方法论互文。

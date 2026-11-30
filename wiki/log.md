@@ -11,7 +11,7 @@ updated: 2026-11-30
 ## [2026-11-30] ingest | OSDI26-Batch (136 papers)
 - 批量读入 OSDI 2026 全部 136 篇论文至 `wiki/papers/`（`*-OSDI26.md`）
 - 新建 12 个概念页：[[ML-Compilers-and-Kernels]]、[[Speculative-Execution]]、[[Memory-Observability]]、[[Cache-Eviction]]、[[Kernel-Scheduling]]、[[VM-Isolation-and-Introspection]]、[[Consensus-Protocols]]、[[Graph-Processing]]、[[Storage-Reliability]]、[[Cloud-Production-Operations]]、[[Energy-Efficient-Computing]]、[[GPU-Collective-Communication]]
-- 更新 23 个既有概念页（[[LLM-Serving]]、[[KV-Cache]]、[[Memory-Tiering]]、[[RDMA]]、[[Confidential-Computing]]、[[Serverless-Computing]]、[[Model-Parallelism]] 等）与 20 个实体页（[[Linux]]、[[vLLM]]、[[SGLang]]、[[RocksDB]]、[[LLVM]]、[[QEMU]] 等）
+- 更新 32 个既有概念页（[[LLM-Serving]]、[[KV-Cache]]、[[Memory-Tiering]]、[[RDMA]]、[[Confidential-Computing]]、[[Serverless-Computing]]、[[Model-Parallelism]] 等）与 28 个实体页（[[Linux]]、[[vLLM]]、[[SGLang]]、[[RocksDB]]、[[LLVM]]、[[QEMU]] 等）
 - 新建 [[OSDI-2026]] 会议全景综述，并在其中逐节标注与 [[ATC-2026]] 的反转与限定关系
 - 更新 [[overview]] 与 [[index]]
 

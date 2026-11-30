@@ -32,7 +32,7 @@ updated: 2026-11-30
 |---|---|---|---|
 | [[Blink-OSDI26]] | 帧节奏与软件 VSync 作为观测方法论约束 | 卡顿调查的**时间尺度背景** | 渲染一帧仅 **8.33 ms**，40 kHz 采样下每帧只有数百样本，延迟帧与健康帧的各函数仅被采到一两次（等于比较两个不同的扁平分布，§4.3.2）；把 tracing 开关直接挂在软件 VSync 回调内得到逐帧干净 trace，定位到 libArk `execute` 耗时增 **10%**（§4.3.2）。注意被测对象是 OpenHarmony 的 `render_service`（Mate 60 Pro，Kirin 9000S），SurfaceFlinger 仅作同构类比 |
 | [[Sereno-OSDI26]] | 合成突发周期 = 其它子系统的**控制回路上界** | 系统**设计常数**（Nyquist 下限） | 按 Nyquist $\Delta t_{ctrl} \le T_{comp}/2 \approx 1.125$ ms，其中 SurfaceFlinger 合成突发 $T_{comp} \approx 2.25$ ms（§4.1）；对照「把目标模型切层」的最小可运行单元 5–8 ms，是前者的 **4 倍以上**。其动机实验：后台 LLM 与 25 个前台 App 共跑，jank rate **+153%**、单 App 归一化 jank **3.13×**、Discord **18×**、Geekbench **−37.2%–49.6%**，而后台 prefill/decode 仅 **−1.01%/−1.64%**（§3.1，图 2） |
-| [[Xiao-MobileCPUSched-OSDI26|MUSCHED]] | 优先级谱系的**特权实体** + 优先级反转**受害路径** | 调度语义证据 | Android 0–139 被切成 RT（0–99，**仅留给音频、SurfaceFlinger 等**）与 CFS（100–139）；VIP 类按任务类别设上限，**显示 20 ms**、音频 20 ms、视频 10 ms、WebView 120 ms；Linux 优先级继承不覆盖 **Binder 与跨 cgroup 边界**，故图形关键路径上充斥未解反转（§2.3，图 1）；120 Hz 需 **8.3 ms** 出一帧，4 ms 无进展则主动迁移 |
+| [[Xiao-MobileCPUSched-OSDI26\|MUSCHED]] | 优先级谱系的**特权实体** + 优先级反转**受害路径** | 调度语义证据 | Android 0–139 被切成 RT（0–99，**仅留给音频、SurfaceFlinger 等**）与 CFS（100–139）；VIP 类按任务类别设上限，**显示 20 ms**、音频 20 ms、视频 10 ms、WebView 120 ms；Linux 优先级继承不覆盖 **Binder 与跨 cgroup 边界**，故图形关键路径上充斥未解反转（§2.3，图 1）；120 Hz 需 **8.3 ms** 出一帧，4 ms 无进展则主动迁移 |
 
 ### 1. 从「对象」到「常数」：三条共存路线分岔
 

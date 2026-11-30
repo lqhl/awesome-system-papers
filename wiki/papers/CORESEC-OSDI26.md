@@ -120,5 +120,5 @@ Azure 已有的两层能力都**不回答这个问题**（§1）：Pingmesh 说"
 - **被明确对比/依赖的 Azure 与业界系统**：Pingmesh（端到端延迟与丢包测量，说"有问题"不指设备）、NetBouncer（主动探测 + 正则化优化推断逐链路丢包概率，输出"不健康的链路列表"——与 CoreSec 的"哪条链路导致了这次事故"形成清晰分工）、007（民主式丢包定位）、Hostmesh（rail-optimized RoCE 集群诊断）、Everflow / INT / Omni-Mon（测量获取层）、Fighting the Fog of War（事故检测与路由）、AutoARTS（事故根因打标）、RCA Copilot / OpenRCA / KPIRoot+（LLM/统计相关性 RCA）。
 - **理论来源**：PAM（Samar, CCS'96）的 control flag 语义——论文称未见过对 PAM 的既有代数化处理，附录 A 的形式化是本文新增。
 - **协作式 abstractions 的同类思路**：Abstention 在 strategic classification 中的最优性结论（"When in doubt, abstain"）、gray failure（Huang et al., HotOS'17）。
-- **同批次运维/可观测性工作**：[[DiTing-OSDI26]]（统一遥测存储与查询，正是 CoreSec 的上游数据平面）、[[Blink-OSDI26]]（节点级 PMU 可观测性可信度）、[[ECO-OSDI26]]（仓库级能效优化）、[[Murakkab-OSDI26]]（Agent 工作流编排）、[[Li-Heterogeneity-Hyperscale-OSDI26]]（超大规模集群的异构表征与调度）、[[PIMS-OSDI26]]（机队级维护）；与 [[Svalinn-OSDI26]] 的过载控制、[[SPADE-OSDI26]] 的信号感知调度共享"信号部分可观测下如何稳定决策"的问题结构。
+- **同批次运维/可观测性工作**：[[DiTing-OSDI26]]（统一遥测存储与查询，正是 CoreSec 的上游数据平面）、[[Blink-OSDI26]]（节点级 PMU 可观测性可信度）、[[ECO-OSDI26]]（仓库级 LLM 代码效率优化）、[[Murakkab-OSDI26]]（Agent 工作流编排）、[[Li-Heterogeneity-Hyperscale-OSDI26]]（超大规模集群的异构表征与调度）、[[PIMS-OSDI26]]（机队级维护）；与 [[Svalinn-OSDI26]] 的过载控制、[[SPADE-OSDI26]] 的信号感知调度共享"信号部分可观测下如何稳定决策"的问题结构。
 - **网络数据平面背景**：[[Programmable-Data-Plane]]、[[P4]]、[[In-Network-Computing]]、[[Network-Telemetry]]。

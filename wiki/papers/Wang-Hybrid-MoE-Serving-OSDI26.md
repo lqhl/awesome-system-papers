@@ -25,7 +25,7 @@ updated: 2026-11-30
 
 作者对根因的量化很到位。Decode 侧用 KTransformers 公布的数字反推：**74% 时间在 CPU、20.4B 激活 MoE 参数**、16 tok/s，得到有效内存带宽约 **221 GB/s**，只达到其双路 Xeon DDR5 系统标称总带宽的**约 50%**（§2.2.1）——这说明瓶颈不是硬件不够，而是**利用不起来**。Prefill 侧则是原理性的：CPU 侧 MoE 的计算吞吐上不去，prompt 超过约 512 token 后 CPU MoE 就饱和，成为 TTFT 主项（§2.2.2）。
 
-**核心洞察**（§1，§2.2）：本地 MoE 推理应当围绕**商品节点上真实存在的资源**重新协同设计——大容量且带宽可观的 CPU DRAM、消费级 GPU 的算力、有限的 VRAM、PCIe 级互连——而不是继承云端的假设。硬件层面的关键支撑事实（图 1）是：现代多路 CPU 的 DDR5 聚合带宽，对于 MoE 这种「每 token 只读少量激活权重」的访问模式，已经与上一代 GDDR/HBM 处于同一量级；而 DDR5 约 **$3/GB** 对比 HBM 约 **$30/GB**，加上更好的系统级能效，使 CPU 侧部署在低并发场景极具吸引力。作者据此把云端 SLO 当作本地 QoS 的参照点，逐项补齐。
+**核心洞察**（§1，§2.2）：本地 MoE 推理应当围绕**商品节点上真实存在的资源**重新协同设计——大容量且带宽可观的 CPU DRAM、消费级 GPU 的算力、有限的 VRAM、PCIe 级互连——而不是继承云端的假设。硬件层面的关键支撑事实（图 1）是：现代多路 CPU 的 DDR5 聚合带宽，对于 MoE 这种「每 token 只读少量激活权重」的访问模式，已经与上一代 GDDR/HBM 处于同一量级；而 DDR5 约 **USD 3/GB** 对比 HBM 约 **USD 30/GB**，加上更好的系统级能效，使 CPU 侧部署在低并发场景极具吸引力。作者据此把云端 SLO 当作本地 QoS 的参照点，逐项补齐。
 
 ## 核心设计
 
@@ -39,7 +39,7 @@ updated: 2026-11-30
 
 ### 2. Distributed SLP 与 SmallEP（§3.2，图 2、图 6）
 
-少量 GPU 上用**上下文并行（CP）+ 专家并行（EP）**组合：attention 用 zigzag [[StripedAttention]]（CP=2，Pass-KV，一轮 ring 交换剩余 KV），MoE 用 EP。但标准 EP 的 per-link 通信量是 $\frac{N\cdot A\cdot D}{S}$（$N$ 总 token、$A$ 每 token 激活专家数、$S$ 为 EP 规模、$D$ 隐层维），在**小 $S$** 场景下每链路流量高度集中，传输压倒重叠。实测（图 3，20K token 单层）：标准 CP2+EP2 相对单 GPU 降低层延迟 **21%**，但 **Dispatch + Combine 约占层时间的 31%**（因为没有 GPU–GPU P2P，只能走 PCIe）。
+少量 GPU 上用**上下文并行（CP）+ 专家并行（EP）**组合：attention 用 zigzag `StripedAttention`（CP=2，Pass-KV，一轮 ring 交换剩余 KV），MoE 用 EP。但标准 EP 的 per-link 通信量是 $\frac{N\cdot A\cdot D}{S}$（$N$ 总 token、$A$ 每 token 激活专家数、$S$ 为 EP 规模、$D$ 隐层维），在**小 $S$** 场景下每链路流量高度集中，传输压倒重叠。实测（图 3，20K token 单层）：标准 CP2+EP2 相对单 GPU 降低层延迟 **21%**，但 **Dispatch + Combine 约占层时间的 31%**（因为没有 GPU–GPU P2P，只能走 PCIe）。
 
 **SmallEP** 的重构：先 **All-Gather 未排序 token**，让每 rank 持有全部 token 的完整副本；在副本上本地做 gate 与排序，只保留分配给本地专家的 token（其余丢弃）；专家算完做**每 rank 部分加权和**得到 $[N, D]$ 的张量，再对这一部分结果做 All-to-All，最后本地完成归约。这样 All-Gather 流量固定为每链路 $N\cdot D$，All-to-All 也限制在部分归约的 $N\cdot D$ 张量上。推导可知当 $S \le A$ 时 SmallEP 降低峰值每链路带宽。代价是每 rank 冗余做了全量 gating 与排序，但剖析显示这部分（图 3 的 misc）**每层 <10 ms（<5% 端到端）**。作者还给出一个反直觉的论证：在小 EP 场景下每个设备持有**较多**专家，路由偏斜会被更有效地平均掉，因此专家负载失衡带来的 straggler 远不如大 EP 严重。
 
@@ -86,6 +86,6 @@ CPU 没有原生 FP8 单元，现有混合系统要么量化、要么上采成 B
 
 - **直接对比基线**：KTransformers（SOSP'25，量化 + 改路由 + AMX + NUMA 感知编排，本文的主要参照点）、llama.cpp、ik_llama.cpp、OpenBLAS、AOCL-BLAS；云的参照系是 vLLM / SGLang / TensorRT-LLM 与 DeepSeek 的线上系统概览（30 s TTFT、20 tok/s）。
 - **卸载与混合推理谱系**：Fiddler（CPU-GPU 编排，面向中小模型）、MoE-Lightning（显存受限 GPU 上的高吞吐 MoE）、ExpertFlow / Pre-gated MoE / ProMoE / Hobbit / LLM-in-a-flash（预测式预取、量化压缩、重排流水，本文批评它们**为延迟而非吞吐优化**，因此不适合大 MoE 的 compute-heavy prefill）、ES-MoE（面向**训练**的顺序专家处理，本文指出其路由依赖的同步点无法与 pre-MoE 计算重叠，而后者在 20K prefill 上占每层执行时间 **>40%**）。
-- **并行与通信**：[[StripedAttention]] / ring-flash-attention（zigzag CP 的实现基础）、DeepEP、DeepSpeed-Ulysses、Ring Attention、GSHard、Megatron-LM（EP/TP 的经典来源）、NanoFlow（kernel 级吞吐优化）。
+- **并行与通信**：`StripedAttention` / ring-flash-attention（zigzag CP 的实现基础）、DeepEP、DeepSpeed-Ulysses、Ring Attention、GSHard、Megatron-LM（EP/TP 的经典来源）、NanoFlow（kernel 级吞吐优化）。
 - **同批次相关**：[[BatchGen-OSDI26]]（同样以 MoE 专家级批大小为纲，但走的是「把序列协程化、把状态放主机」的**离线批处理**路线，与本文的「本地在线低并发」正好构成 MoE 服务的光谱两端）、[[Kairox-OSDI26]]（在线神经元均衡的 GPU-CPU 混合推理，与本文的静态算术强度划分形成方法对比）、[[Prism-OSDI26]]（跨模型显存弹性，本文则是跨设备层级的容量弹性）、[[CoPilotIO-OSDI26]]（用 CPU 释放 GPU 的 I/O 负担，与本文 §3.1 的 loader 线程思路同源）。
 - **概念页**：[[MoE]]、[[Quantization]]、[[LLM-Serving]]、[[Model-Parallelism]]、[[Compute-IO-Overlap]]、[[KV-Cache]]、[[Chunked-Prefill]]、[[Memory-Tiering]]。

@@ -73,7 +73,7 @@ Macro-instance scheduler 以 master–worker 方式与实例调度器协作，�
 
 ## 关联脉络
 
-- **策略三角对照**：NoDG 代表 [[vLLM]]（分离批处理 + Prefill 优先）与 [[Sarathi-Serve]]（混合批处理 + decode 优先 + [[Chunked-Prefill]]）；FuDG 代表 [[DistServe]]（节点内分离）与 [[Mooncake]]（跨节点 + 集中式 KV 池）。EcoServe 的 PaDG 在三者之间占据「不搬 KV、但分时隔离」的位置。
+- **策略三角对照**：NoDG 代表 [[vLLM]]（分离批处理 + Prefill 优先）与 `Sarathi-Serve`（混合批处理 + decode 优先 + [[Chunked-Prefill]]）；FuDG 代表 `DistServe`（节点内分离）与 [[Mooncake]]（跨节点 + 集中式 KV 池）。EcoServe 的 PaDG 在三者之间占据「不搬 KV、但分时隔离」的位置。
 - **负载不均问题**：Adrenaline 指出 FuDG 的计算/显存双重不均衡并重排 Prefill/Decode 计算；EcoServe 通过实例级（而非两类实例）扩缩容从结构上回避该问题（表 5）。
 - **并行度选择**：与 [[Model-Parallelism]] 中的 PP vs TP 权衡直接相关——EcoServe 论证 PaDG 低切换频率使 PP 的 bubble 代价下降，而「最小化数据移动」也降低 PCIe 上 TP 集合通信的争用，这对商品节点（无 NVLink）尤为关键。
 - **同批次相关工作**：[[DirectKV-OSDI26]] 与 [[ECHO-OSDI26]] 走的是相反路线——承认 KV 需要跨层/跨实例搬运，转而把 offload/prefetch 的搬运代价压到零拷贝或无损预取；[[Strata-OSDI26]] 与 [[Prism-OSDI26]] 则在多实例场景下重排上下文缓存与显存占用。EcoServe 的立场可作为这些工作的「反题」：如果集群网络足够差，正确做法是**不搬**。
