@@ -18,7 +18,7 @@ updated: 2026-11-30
 
 集群级 LLM 服务中，全局调度器要把每个请求路由到某个 serving instance，需要同时满足两个目标（§1）：
 
-- **KV$（KV cache）感知**：若请求的前缀命中实例已缓存的前缀，该实例可跳过对应 token 的 KV 计算，prefill 与 decode 都变快。论文全文把 KV cache 记作 `KV$`。
+- **KV cache（`KV$`）感知**：若请求的前缀命中实例已缓存的前缀，该实例可跳过对应 token 的 KV 计算，prefill 与 decode 都变快。论文全文把 KV cache 记作 `KV$`。
 - **负载均衡**：否则请求会堆到少数实例上，排队延迟吞掉前缀命中带来的收益。
 
 问题在于二者**互相冲突**。作者把已有做法归纳为三类组合器，逐一试验并指出其结构性缺陷（§4）：
@@ -47,8 +47,8 @@ updated: 2026-11-30
 
 最终评分是 **P-token × BS**（算法见图 17b，仅 4 行）：
 
-- **KV 感知指标 = P-token（新 prefill token 数）**，即 $len(prompt) - KV\$.hit$，把「命中后实际要算的 token 数」与「该实例已排队待 prefill 的 token 数」合在一起。相比常用的 $1-\text{KV hit ratio}$（Preble、AIGW 采用），P50 TTFT 低 **14.4%**、P95 TTFT 低 **42.8%**（图 18a）。原因是二者命中率相当（图 18b），但 P-token **额外计入了排队 prefill token**，因此能绕开「命中率高但 prefill 队列很长」的实例（图 18c）。
-- **负载指标 = BS（batch size）**。相比 ai-Dynamo / AIGW 用的 #Tokens，BS 更好（图 19a）：P-token 已经覆盖 prefill 负载，因此这里只需要一个 **decode** 负载指标；而 decode 时间对 BS 更稳定——batch 大时 decode 变慢，但「token 多」不等于「decode 慢」，因为小 batch 下 KV$ 会摊销这部分成本（图 19b）。
+- **KV 感知指标 = P-token（新 prefill token 数）**，即 $\text{len}(\text{prompt}) - \text{KV\_hit}$，把「命中后实际要算的 token 数」与「该实例已排队待 prefill 的 token 数」合在一起。相比常用的 $1-\text{KV hit ratio}$（Preble、AIGW 采用），P50 TTFT 低 **14.4%**、P95 TTFT 低 **42.8%**（图 18a）。原因是二者命中率相当（图 18b），但 P-token **额外计入了排队 prefill token**，因此能绕开「命中率高但 prefill 队列很长」的实例（图 18c）。
+- **负载指标 = BS（batch size）**。相比 ai-Dynamo / AIGW 用的 #Tokens，BS 更好（图 19a）：P-token 已经覆盖 prefill 负载，因此这里只需要一个 **decode** 负载指标；而 decode 时间对 BS 更稳定——batch 大时 decode 变慢，但「token 多」不等于「decode 慢」，因为小 batch 下 `KV$` 会摊销这部分成本（图 19b）。
 
 ### 3. 乘法的失效条件与两阶段检测（§5.2）
 
@@ -90,5 +90,5 @@ $$\frac{x}{\bar x} \le \frac{|\bar M|}{|M|} \quad\Longrightarrow\quad BS_t \le B
 
 - **被对比的三类组合器与代表系统**：[[vLLM]]（纯负载均衡 JSQ 变体，`4·Q-BS + 1·R-BS`）、BAILIAN 线上调度器（线性组合）、ai-Dynamo（线性组合，用 #Tokens 作负载指标）、llm-d（模拟式，基于 VIDUR 的 TTFT 预测）、AIBrix（过滤式 prefix-cache 策略）、`Preble`（过滤 + 线性组合混合）、PolyServe（模拟式 + 负载梯度以配合自动扩缩）。作者开源了 router（blitz-router）与全部轨迹（qwen-bailian-usagetraces-anon）。
 - **正交的实例内调度**：`Sarathi-Serve` 的 [[Chunked-Prefill]]、VTC 的 token 级准入控制、FairBatching 的 prefill/decode token 优先级分析——全局路由降低过载，实例内调度再处理剩余冲突。
-- **同批次相关**：[[Prism-OSDI26]]（跨模型显存气球，把「用哪个实例」的问题扩展到「模型放哪张卡」，且给出 KVPR 这一与 P-token/BS 思路相映的「压力比」指标）、[[EcoServe-OSDI26]]（跨实例编排以减少数据移动）、[[Strata-OSDI26]] 与 [[ECHO-OSDI26]]（KV/上下文缓存的容量与预取，直接决定 P-token 的可达命中率）、[[Hwang-PipelineServing-OSDI26]]（并行策略侧的时延-吞吐权衡）。KV$ 的生产特性可参考作者团队前作《KV cache in the wild》。
+- **同批次相关**：[[Prism-OSDI26]]（跨模型显存气球，把「用哪个实例」的问题扩展到「模型放哪张卡」，且给出 KVPR 这一与 P-token/BS 思路相映的「压力比」指标）、[[EcoServe-OSDI26]]（跨实例编排以减少数据移动）、[[Strata-OSDI26]] 与 [[ECHO-OSDI26]]（KV/上下文缓存的容量与预取，直接决定 P-token 的可达命中率）、[[Hwang-PipelineServing-OSDI26]]（并行策略侧的时延-吞吐权衡）。KV cache 的生产特性可参考作者团队前作《KV cache in the wild》。
 - **概念页**：[[LLM-Serving]]、[[KV-Cache]]、[[Prefix-Caching]]、[[Disaggregated-Serving]]。
