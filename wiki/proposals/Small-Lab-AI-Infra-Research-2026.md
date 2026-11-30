@@ -94,7 +94,7 @@ updated: 2026-11-30
   - [[DriftBench-MLSys26]] 量化了跨硬件/精度/引擎迁移的 23.85% 样本翻转；[[Hawkeye-MLSys26]] 逆向揭示了 Ampere 与 Hopper 的 MMA 累加器硬件结构差异（两级金字塔 vs 单级、24-bit vs 25-bit 尾数）；[[CatWild-MLSys26]] 警告 4 个局部编译优化叠加可造成 **20%** 非线性精度损失；[[OpGuard-OSDI26]] 将 bitwise 对齐做成生产正确性判据。
   - 当前社区停留在「发现漂移（DriftBench）」与「单算子逆向（Hawkeye）」阶段，**低开销的系统级治理机制几乎为空白**。
 - **可探索的新问题（开放机会）**：
-  - **4A（四代 GPU 跨架构漂移实证 + 选择性确定性护栏）**：依托 **A100 + L40S + H20 + 6000D** 四代真机，系统刻画不同 batch size、不同引擎（[[vLLM]] vs [[SGLang]]）与不同精度（BF16/FP8/NVFP4）在长思维链与多轮 Agent 中的误差放大动力学，进而设计**选择性确定性对齐机制**——仅对高敏感层、attention sink 或高熵决策点强制对齐累加序/精度，以极低开销（目标 <5%）消除跨卡行为漂移。
+  - **4A（四代 GPU 跨架构漂移实证 + 选择性确定性护栏，详见完整提案 [[Cross-Gen-GPU-Drift-Guardrail]]）**：依托 **A100 + L40S + H20 + 6000D** 四代真机，系统刻画不同 batch size、不同引擎（[[vLLM]] vs [[SGLang]]）与不同精度（BF16/FP8/NVFP4）在长思维链与多轮 Agent 中的误差放大动力学，进而设计**选择性确定性对齐机制**——仅对高敏感层、attention sink 或高熵决策点强制对齐累加序/精度，以极低开销（目标 <5%）消除跨卡行为漂移。
   - **4B（动态/近似优化的零解码开销在线回退器）**：呼应 [[Uncertainty-Aware-Fallback-MLSys26]]、[[MorphServe-MLSys26]] 与 [[ApproxMLIR-MLSys26]]，为运行时量化、稀疏注意力与近似调度提供无需额外解码的在线质量监控与安全回退接口。
 - **硬件打法**：不需要大集群，**四代不同架构 GPU 齐备本身就是极难复现的稀缺条件**，非常适合冲击 OSDI / MLSys 的实证 + 机制类论文。
 
@@ -106,7 +106,7 @@ updated: 2026-11-30
   - [[OSWorld-Human-MLSys26]] 证明规划与反思占 Agent 端到端延迟的 **75%–94%**，领先 Agent 比人工最优多花 **1.4–2.7×** 步数；[[AgentMesh-ATC26]] 测得工具调用占端到端时长的 **33.6%–64.8%**。
   - 既有提案 [[Harness-Free-Agent-KV-Lifecycle]] 已切中「无 Harness 侵入的 KV 生命周期管理」。往系统栈更深一层看，[[Agent-Infra-Survey]] 梳理的全栈脉络表明，2026 顶会中的**推理侧 KV 状态管理**（[[MotifAgent-ATC26]]、[[Agentix-NSDI26]]、[[FlashAgents-MLSys26]]）与**工具沙箱/技能运行时管理**（[[DeltaBox-ATC26]]、**SkVM**、**Cordis**）仍处于割裂状态。
 - **可探索的新问题（开放机会）**：
-  - **5A（KV + 沙箱联合推测与回滚运行时）**：呼应 [[OSDI-2026]] 关于 [[Speculative-Execution]] 的核心判据（净收益 = 命中收益 − 回滚代价 − 常驻税），将 [[DeltaBox-ATC26]] 的毫秒级沙箱快照与 [[SGLang]] Radix Tree KV 分支绑定为同一个**语义事务单元**，在工具等待与多分支探索期实现推测预取与低成本联合回滚。
+  - **5A（KV + 沙箱联合推测与回滚运行时，详见完整提案 [[Transactional-Agent-State-Runtime]]）**：呼应 [[OSDI-2026]] 关于 [[Speculative-Execution]] 的核心判据（净收益 = 命中收益 − 回滚代价 − 常驻税），将 [[DeltaBox-ATC26]] 的毫秒级沙箱快照与 [[SGLang]] Radix Tree KV 分支绑定为同一个**语义事务单元**，在工具等待与多分支探索期实现推测预取与低成本联合回滚。
   - **5B（树状/多 Agent 搜索的局部性执行序重排）**：将 [[LocalityAware-BeamScheduling-MLSys26]]（重排执行序将搬运量压至 0.9%）与 [[SpanQuery-MLSys26]]（非前缀可交换片段复用）推广到真实多 Agent / MCTS 工作流，在 1–2 台 8×H20 + 大 Host DRAM 上压榨并发 goodput。
 - **硬件打法**：1–2 台 8×H20 承载 32B–70B/MoE 模型 + L40S/CPU 承载沙箱容器，配合 SWE-bench / OSWorld / Tau2-bench 真实多轮轨迹即可产出高说服力真机评测。
 

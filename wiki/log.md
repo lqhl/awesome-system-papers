@@ -8,6 +8,12 @@ updated: 2026-11-30
 
 按时间倒序记录所有 `ingest`、`query`、`lint` 操作。
 
+## [2026-11-30] query | 新增 5A 与 4A 两篇冲刺 OSDI/SOSP 研究提案
+- 基于 [[Small-Lab-AI-Infra-Research-2026]] 与 2026 四大顶会实证，并行调研并经 OSDI/SOSP 审稿视角 review 修订，新增两篇深度研究提案：
+  - [[Transactional-Agent-State-Runtime]]（方向 5A）：提出 **Transactional Agent State (TAS)** 跨层语义事务抽象，统一 GPU KV Radix Branch 与 OS 沙箱状态，定义 `tas_*` 原语、跨机 Coordinator 原子提交点、仅限 KV 侧的 Partial Prefix Commit 边界、闭环联合推测与 `(KV Prefix × Sandbox Layer)` 二维局部性调度
+  - [[Cross-Gen-GPU-Drift-Guardrail]]（方向 4A，融合 4B）：依托 **A100 + L40S + H20 + RTX 6000D** 四代全齐真机矩阵，构建五维跨架构漂移实证与 **TEBD** 正确性契约，设计敏感层 KV 锚定 + 基于 CUDA Graph Conditional Nodes 的临界单 token 全层微批重算 + 动态近似回退三级护栏（目标开销 <5%）
+- 同步更新 [[index]] 与 [[Small-Lab-AI-Infra-Research-2026]] 互链
+
 ## [2026-11-30] lint | 独立 Review 全量修复与研究路线归位融合
 - 采纳独立 `research` subagent 评审报告，全量修复 4 类 P0 事实/计数问题与全部 P1/P2 一致性问题：
   - [[Agent-Infra-Survey]]：修正篇数算术（31 篇 = 26 篇 2026 顶会 + 4 篇 `curated/` + 1 篇 `mlsys-2025`，并入 [[DroidSpeak-NSDI26]] 至表与正文，补齐 `Evolving Infra` 背景说明，修正 `coefect` → `coeffect`）
