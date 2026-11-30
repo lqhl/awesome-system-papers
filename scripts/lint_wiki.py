@@ -226,10 +226,14 @@ def main() -> int:
             errors.append(f"[index-dangling] {extra} in wiki/index.md does not exist")
 
         if catalog_files:
-            # All catalog/ and syntheses/ pages must be reachable from wiki/index.md
+            # All catalog/, syntheses/, and proposals/ pages must be reachable from wiki/index.md
             top_targets = {
                 os.path.splitext(os.path.basename(f))[0]
-                for f in catalog_files + glob.glob("wiki/syntheses/*.md")
+                for f in (
+                    catalog_files
+                    + glob.glob("wiki/syntheses/*.md")
+                    + glob.glob("wiki/proposals/*.md")
+                )
             }
             for missing in sorted(top_targets - index_links):
                 errors.append(f"[index-missing] {missing} not linked from wiki/index.md")

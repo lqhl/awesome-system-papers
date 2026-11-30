@@ -38,7 +38,8 @@ wiki/
 ├── papers/         # 单篇论文笔记：{Name}-{Conf}{Year}.md（如 vLLM-SOSP23.md）
 ├── concepts/       # 跨论文机制/技术：{Concept}.md（如 KV-Cache.md、MoE.md）
 ├── entities/       # 系统/框架/Benchmark：{Entity}.md（如 vLLM.md、SGLang.md）
-└── syntheses/      # 对比、会议/专题综述、高价值 Query 沉淀：{Slug}.md
+├── syntheses/      # 对比、会议/专题综述、高价值 Query 沉淀：{Slug}.md
+└── proposals/      # 个人研究想法与系统设计提案：{Slug}.md
 ```
 
 ### 命名与链接约定
