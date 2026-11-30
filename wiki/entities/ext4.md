@@ -11,11 +11,11 @@ updated: 2026-11-30
 
 **ext4**（Fourth Extended Filesystem）是 [[Linux]] 内核长期主流的通用日志型本地文件系统，采用基于 extent 的空间管理、多块分配器（multiblock allocator）、`htree` 哈希 B 树目录索引以及 `jbd2` 日志子系统（支持 `data=ordered` 等一致性模式），并通过格式化（`mke2fs`）、挂载（`mount`/`tune2fs`）与 `sysfs` 接口向外部暴露大量性能与可靠性配置参数。
 
-在 **ATC 2026** 收录的系统论文中，ext4 既作为大规模生产集群与策略审计中的**实证诊断靶标**（暴露高利用率 CMR HDD 碎片化、保守预取及跨子系统回写冲突），也作为面向内存受限云与 AI 基础设施改造的**宿主文件系统与性能基线**。到 **OSDI 2026**，它的角色进一步退化为纯对比参照：已经没人“改 ext4”，而是拿它当**三个不同坐标系的尺子**——吞吐下限、CPU 效率上限、“内核免费品”的保有者。
+在 **ATC 2026** 收录的系统论文中，ext4 既作为大规模生产集群与策略审计中的**实证诊断靶标**（暴露高利用率 CMR HDD 碎片化、保守预取及跨子系统回写冲突），也作为面向内存受限云与 AI 基础设施改造的**宿主文件系统与性能基线**。到 **OSDI 2026**，它的角色进一步退化为纯对比参照：已经没人“改 ext4”，而是拿它当**三个不同坐标系的尺子**——吞吐下限、CPU 效率上限、“内核免费品”的保有者。NSDI 2026 则给了它唯一一次“升格”：[[XLL-NSDI26]] 把 `ext4` 的 `data=ordered` 前缀一致性当成崩溃一致性论证的**前提**——状态机层的 WAL 被去掉后，部分写入的原子性由文件系统保证。
 
 ---
 
-## 在 ATC 2026 论文中的研究、诊断与改造全景
+## 三个诊断坐标：底层磁盘、策略配置与目录索引
 
 | ATC 2026 论文 | 涉及场景 / 内核版本 | 核心角色 | 关键发现或改造效果 |
 |---|---|---|---|
@@ -53,7 +53,7 @@ updated: 2026-11-30
 
 ---
 
-## 在 OSDI 2026 论文中的角色总览
+## 作为基线尺子：吞吐下限、CPU 效率与内核免费品
 
 | 论文 | ext4 的角色 | 配置 | 关键量化 |
 |---|---|---|---|
@@ -63,6 +63,7 @@ updated: 2026-11-30
 | [[Espresso-OSDI26\|Espresso]] | 真实应用负载（filebench） | 双路 Xeon 8562Y+ 的 NUMA 仿真 | ext4 + filebench 下 `Espresso` 比 `Shrunk` 高 **24.8%**（图 19） |
 | [[TimelockDrive-OSDI26\|TimelockDrive]] | 上层兼容性载体（VS 块设备向上暴露 ext4 可挂载的逻辑地址空间） | BDUS 框架下的块设备驱动 | ext4 成为“存储内安全机制不破坏上层语义”的证明手段 |
 | [[Umap-OSDI26\|Umap]] / [[vBOIDs-OSDI26\|vBOIDs]] | 本地 LFS 对照 / 测试床 | — | 未直接测量 |
+| [[XLL-NSDI26\|XLL]] | **正确性前提**（不再是性能基线）：单条 `fsync` 日志 + prefix consistency 取代整层 WAL | CloudLab r6615，数据放 `ext4` 分区，TiKV 三副本 | 去掉 KV-LSM 的 WAL 后，前台写放大相对 TiKV 降 **73%**；6 个注入点各 10 次崩溃恢复全部通过 |
 
 ### 印证、退化与一条被忽略的“内核免费品”
 
@@ -70,6 +71,7 @@ updated: 2026-11-30
 - **处理方式从“调参/换索引”退化为“换架构”（演进）**：ATC 2026 仍相信可改造（[[Qin-OS-Policies-ATC26]] 把 63 项 FS 策略中的 **51 项**归为格式化/挂载/sysfs 三层静态配置并主张外提；[[SplineFS-ATC26]] 只换 `htree` 就拿到元数据空间 **19.7×** 下降）；OSDI 2026 直接放弃：[[Oxbow-OSDI26]] 把 journaling 下推到 CSD、[[DeLFS-OSDI26]] 按核域去中心化整条 LFS 路径。ext4 从“被改造对象”变成“只能当基线”。
 - **一条被忽略的“内核免费品”（张力）**：Oxbow 消融中 `no-bg-jnl`（走后台日志路径）仍优于 Ext4，说明 `jbd2` 前台提交是硬天花板；但 Oxbow 的顺序读**始终比 Ext4 低 0.2–24%**，直到把 readahead 窗口从 32 页调到 128 页才全面反超，而 `sendfile` 零拷贝也只做到 **3.3× vs Ext4 的 3.6×**。这与 ATC 2026 指出的“**45%–62% 的读可在 LBA 空间合并为 >128 KiB**”形成跨届互补：**ext4 的顺序读优势本就来自内核预读，而预读窗口正是 ATC 2026 点名错配的那个参数**。所以“跳出内核”在写路径上大幅胜出，在读路径上却要把内核已有的两个免费品（readahead、page cache）重新买一遍。
 - **`htree` 被两届独立判死刑（印证）**：ATC 2026 [[SplineFS-ATC26]] 指出 2 M 条目目录的 ext4 目录块高达 **1.8 GB**；OSDI 2026 [[Oxbow-OSDI26]] 给出对应结果：`stat`/`statall` 比 Ext4 快 **57×/30×**（附录 B）。两份结果跨度一年、手段完全不同（换索引 vs 换架构），结论却相同：**htree 的元数据足迹是 ext4 除数据路径之外的第二结构性弱点**。
+- **从“尺子”升格为“正确性前提”（演进）**：[[XLL-NSDI26]] 的整个安全性论证都建立在一个文件系统属性上——Raft 只要求“较晚条目提交则较早条目已持久”，所以每条 Raft entry 追加并 `fsync` 后才插 Raft-LSM，部分写入的原子性靠 **prefix consistency**（如 `ext4` ordered 模式）兜底；作者也明确说校验和“可选”但未测。这是三届里 ext4 第一次不是被测量、被比较或被替换，而是**被假定为可信**：优化空间被藏进一个上层无需理解的不变式里。代价同样明显：该论证绑住了文件系统与挂载模式，换成不支持前缀一致性的后端就需要重新论证。
 
 ---
 
@@ -78,3 +80,4 @@ updated: 2026-11-30
 - **ATC 2026 相关论文**：[[BigData-Storage-ATC26]]、[[Qin-OS-Policies-ATC26]]、[[SplineFS-ATC26]]
 - **OSDI 2026 相关论文**：[[Oxbow-OSDI26]]、[[DeLFS-OSDI26]]、[[Espresso-OSDI26]]、[[TimelockDrive-OSDI26]]、[[Umap-OSDI26]]、[[vBOIDs-OSDI26]]
 - **核心概念与关联系统**：[[Linux]]、[[BigData-Storage-ATC26|BigData-Storage]]、[[HDFS]]、Memory-Management、OS-Policy-Mechanism-Separation、Learned-OS-Policies、Extent-Allocation-and-Fragmentation、Storage-Caching-and-Readahead、RadixSpline
+- **NSDI 2026 相关论文**：[[XLL-NSDI26]]（把 `ext4` 前缀一致性当崩溃一致性前提）、[[Pyrocumulus-NSDI26]]（guest 侧 `ext4`/SPDK 栈的迁移窗口背景）

@@ -13,6 +13,8 @@ updated: 2026-11-30
 
 这些差异把 AMD 上的内核工作逼成两条路线：**显式暴露硬件**（[[HipKittens-MLSys26]] 的寄存器 pinning 与手选 swizzle）与**符号化接管**（[[Wave-MLSys26]] 的地址自动推导）。两者对「编译器该不该替开发者决定调度」给出相反答案，而它们都同意同一件事：**Triton 式的单一抽象在 CDNA 上留了太多性能**——[[HipKittens-MLSys26]] 的 GEMM 相对 Triton 快 **1.3–3.0×**，[[Wave-MLSys26]] 的注意力相对 Triton 快 6–152%（调和平均 37.8%）。
 
+NSDI 2026 的三篇把测量从内核级推到**集群级集合通信与训练**，也是本页第一次出现 CDNA 上的端到端训练数字：[[FAST-NSDI26]] 在 4×8 MI300X 上跑完整 MoE 训练（EP16→32 快 **1.18–4.48×**），[[ForestColl-NSDI26]] 在 2-box MI250 上生成拓扑感知调度（RCCL 平均落后 **2.98×**），[[HeteCCL-NSDI26]] 用 V100 + H20 混布验证合成调度。三篇的共同发现是：**AMD 侧的短板不在 ISA 与内核抽象，而在厂商库的调参覆盖面**。
+
 ---
 
 ## 一、四条硬约束
@@ -54,6 +56,12 @@ updated: 2026-11-30
 
 [[Flashlight-MLSys26]] 提供了第三个数据点：它通过 PyTorch 编译器生成 Triton kernel，测试床是 A100/H100，对 `score_mod` 类变体最快 **1.48×** 于 FlexAttention。Triton 后端理论上可跨到 ROCm，但这篇的测量同样不在 CDNA 上——**「Triton 缩小了跨厂商差距」这一常见说法，在这四篇里没有一篇在 AMD 上直接验证过**。
 
+**集合通信层的对应证据（NSDI 2026）**：前面几节讨论的是内核抽象能不能跨厂商，通信层给出的是同一问题的另一半，而这次两侧都有实测。
+
+- **Infinity Fabric 与 scale-out 的比值直接决定机制选择**：MI300X 上 scale-up 448 GB/s 对 scale-out 12.5 GB/s 是 **35:1**（H200 上只有 9:1）。[[FAST-NSDI26]] 的全部设计就建立在这个比值上——用快的那一层把倾斜揉平；于是在强倾斜负载下 AMD 侧的相对收益远大于 NVIDIA 侧（相对 RCCL **1.3–2.6×**，而相对 NCCL 最多 **1.3×**）。
+- **厂商库的调参边界被量出来了**：RCCL 的 allgather/reduce-scatter 只有 ring 一种算法，在 MI250 的直连拓扑上平均落后 ForestColl **2.98× / 2.86×**；更关键的是它只对「满 16 卡」的固定拓扑调过参，只启用每箱左半 8 张卡的形态直接崩塌。[[FAST-NSDI26]] 在 MI300X 上看到的是同一现象的另一面：RCCL 把所有流一次性并发发射、不做调度，EP32 时单个接收 GPU 同时接 **24** 条流，出厂 DCQCN 下吞吐直接崩。
+- **一个值得记住的反常**：RCCL 在强倾斜下的相对差距（**1.3–2.6×**）比在随机负载下（**1.1–10×**）反而更小——因为倾斜把流量集中成少数大象流、其余是老鼠流，广泛碰撞反而减少。这与“倾斜必然伤性能”的直觉相反，也说明在 AMD 上调通信参数不能照搬均衡负载的经验。
+
 ---
 
 ## 四、判据与边界
@@ -63,7 +71,8 @@ updated: 2026-11-30
 3. **Wave 的收益与占用反向关联**。它在 BHSD 布局上对 PyTorch eager 的调和平均提升 101.7%、对 Triton 37.8%；但 BSHD 布局上对 Triton 是从慢 15% 到快 74%（调和平均只有 8.2%）。同一份代码在两种布局上差两个数量级，说明**符号化不是免费的通用解**。
 4. **数据口径存在已知瑕疵**。[[Wave-MLSys26]] 的解析稿把「BSHD on MI325X」与「BHSD on MI300X」两处表述交错在一起，型号归属不清晰，引用这些数字时需要回查原 PDF——本页因此只把布局与平台的对应写成「BHSD 在 MI300X、BSHD 跨机型」这一较弱的陈述。
 5. **平台代际差会改写结论**。[[HipKittens-MLSys26]] 的 B200 对照显示 AMD 在「不做 wave specialization」时最接近对手，而 wave specialization 正是它自己在 Hopper/Blackwell 语境下的主要收益来源——同一个机制在两边的收益符号相反。
-6. **缺少端到端服务数据**。这四篇全部是内核级或编译级测量（GEMM、attention 前向/反向、访存受限 kernel、注意力变体），没有一篇给出在 CDNA 上跑完整推理引擎的吞吐或延迟。[[vLLM]] 与 [[SGLang]] 在 ROCm 上的行为仍是空白。
+6. **缺少端到端服务数据**。这四篇全部是内核级或编译级测量（GEMM、attention 前向/反向、访存受限 kernel、注意力变体），没有一篇给出在 CDNA 上跑完整推理引擎的吞吐或延迟。[[vLLM]] 与 [[SGLang]] 在 ROCm 上的行为仍是空白。NSDI 2026 部分改写了这条：[[FAST-NSDI26]] 在 4×8 MI300X + Megatron-LM 上给出了 MoE 训练的端到端吞吐，[[ForestColl-NSDI26]] 在 2-box MI250 上给出了集合通信的带宽—尺寸曲线；但**推理引擎**（vLLM / SGLang on ROCm）仍无公开数据，而它恰是 MI300X 的主力负载。
+7. **「AMD 慢」这个判断必须指明层次**。内核层 HipKittens 已能追平手写汇编（AITER），通信层 RCCL 在固定拓扑外被打到 **2.98×**——两件事并不矛盾：前者说明 ISA 与 tile 抽象够用，后者说明厂商库的**调参覆盖面**才是短板。因此引用 AMD 数字时必须写清对照物是 AITER、RCCL 还是 NCCL，三者不可互换。
 
 ---
 
@@ -76,3 +85,4 @@ updated: 2026-11-30
 - [[FlashAttention]]：[[HipKittens-MLSys26]] 的注意力反向追平 AITER、前向声称在其可比设置下与 FlashAttention-3 竞争；[[FlashAttention-4-MLSys26]] 是 NVIDIA 侧同代际的对照（Blackwell 非对称缩放下的流水线重设）。
 - [[GPU-Collective-Communication]]：[[ParallelKittens-MLSys26]] 的传输机制选型与网络内归约属跨卡一侧，与片上 NoC 的 [[DirectComputeAccess-MLSys26]] 互补。
 - [[MLSys-2026]]：本页证据的出处索引。
+- **NSDI 2026 相关论文**：[[FAST-NSDI26]]（MI300X 上 EP16→32 的端到端 MoE 训练）、[[ForestColl-NSDI26]]（MI250 直连拓扑上的树调度合成）、[[HeteCCL-NSDI26]]（V100 与 H20 混布的合成调度）。

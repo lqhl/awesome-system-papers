@@ -15,6 +15,8 @@ updated: 2026-11-30
 
 在 **MLSys 2026** 的 17 篇论文中，SGLang 的角色分化为三面：它仍是投机与长上下文加速的**首选实现底座**（[[PRISM-MLSys26|PRISM]]、[[ReSpec-MLSys26|ReSpec]] 均明确以它为分母，[[MAC-Attention-MLSys26|MAC-Attention]] 只换 attention 路径），是**被外挂而非被改写**的对象（[[FlashAgents-MLSys26|FlashAgents]] 不改 RadixAttention 核心树，[[GhostServe-MLSys26|GhostServe]] 以插件形式加容错，[[LAPS-MLSys26|LAPS]] 只扩预填侧），还第一次成了**被改变用途**的引擎（[[Semantic-Job-Search-Serving-MLSys26|Semantic Job Search]] 把 decode 循环删掉，五项改动均以 PR 上游化）。与此同时它的默认值继续被量化：[[BatchLLM-MLSys26|BatchLLM]] 测到前缀缓存只对已完成 prefill 的请求生效、[[FlashAgents-MLSys26|FlashAgents]] 测到同一轮内并发请求无法共享计算、[[DriftBench-MLSys26|DriftBench]] 把框架维度列成功能翻转的主因之一。
 
+在 **NSDI 2026** 这批工作里，SGLang 的角色又发生了两次变动：它第一次成为**预填侧通信的宿主**（[[SwiftEP-NSDI26]] 在 `DeepEP` 的 internode kernel 上改约 2500 行，端到端跑在 SGLang + TBO + chunked prefill 上），也开始被用作**部署配置研究的实验对象**（[[ServeGen-NSDI26]] 在 4 节点 × 8×H20、TP=4 的 SGLang PD 分离上扇 P:D 配比，发现最优配置会被负载生成方式反转）。同时，它的 RadixAttention **第一次被当作一个无法去中心化的架构选择**来批评（[[PlanetServe-NSDI26]]：每节点存全量 radix tree 在无中心 overlay 上会同时炸内存与广播）。
+
 ---
 
 ## 扩展点全景：可改写的调度、Router 与算子层
@@ -31,6 +33,7 @@ updated: 2026-11-30
 | [[DittoCache-ATC26\|DittoCache]] | 底层服务引擎扩展底座 | FlashInfer 定制算子、continuous batching、TP/PP | 集成 GPU 中心 QSAC 与 GDRCopy 卸载后，RULER-8K 在线服务吞吐超原生 FullAttn **2.39×**（Hopper）/ **3.94×**（A40）（§4.6、§5.3） |
 | [[Chorus-ATC26\|Chorus]] | 异构扩展底座与纯 GPU 基线 | 全局路由器、Intel AMX CPU 后端（FP8/INT8） | 扩展请求级长解码卸载后，峰值 SLO Goodput 超纯 GPU SGLang **1.07–1.26×**（峰值崩溃点达 **1.3–11.4×**）（§4.4、§6.2） |
 | [[BMV-ATC26\|BMV]] | 投机解码服务评测底座 | 批量扩展与开放到达服务管线 | 依托 SGLang 实现分阶段验证准入，8B 12 QPS 与 70B 0.7 QPS 下 p95 延迟分别压低 **3.6×** 与 **2.17×**（§6.1、§6.3–§6.4） |
+| [[SwiftEP-NSDI26\|SwiftEP]] | **预填侧通信库扩展（DeepEP `tencent-zcopy` 分支）** | SGLang + TBO + chunked prefill，EP=16/32，FP8 dispatch | 把 compute buffer 与 RDMA/NVLink buffer 融合，并用 WQE 聚合 + 多 QP 并行 + TMA 降 SM 占用（24 → **8–12**）；算法带宽提升 **101.8%–119.7%**，端到端每卡输入吞吐（prefill）**+21.2%** |
 
 ---
 
@@ -64,6 +67,7 @@ updated: 2026-11-30
 | [[RaidServe-MLSys26\|RaidServe]] | **机制来源 + 性能参照** | 指出 SGLang 用于 MLA 的 DP attention 是 Hybrid Attention 的特例 | 自研引擎性能与 SGLang 持平；相对 Standard-TP **1.28×** |
 | [[BatchLLM-MLSys26\|BatchLLM]] | 基线（0.4.1） | — | A100 上 **1.2–2.5×**、MI200 上 1.3–2.8×；前缀 16000/共享度 16 时 SGLang 归一化吞吐降到 **0.56** |
 | [[DriftBench-MLSys26\|DriftBench]] | 三框架之一（0.5.2） | 105 个配置 × 2,257 条 prompt | 框架维度占 PRI 特征重要性 **25.1%**；H100/FP16/SGLang → B200/FP8/SGLang 翻转 **23.85%** |
+| [[ServeGen-NSDI26\|ServeGen]] | **部署配置的被测对象** | Qwen2.5-72B，4 节点×8×H20，PD 分离 SGLang（TP=4） | 按生产 trace（保留长尾与 client 结构）扫出的最优是 **2P6D**，而整体重采样的合成负载恰好把 2P6D 判成更差配置——**配比结论会被负载生成方式反转** |
 
 ---
 
@@ -125,6 +129,7 @@ SGLang 的多数负面证据并不指向某篇论文的特定机制，而是集�
 后两处失效与前三处不同：前三处是「实现选择」，后两处是**接口前提**，因此不能靠调参或换内核修掉，只能靠改调度语义或改引擎的用途定义。
 
 - **「请求的输入在 prefill 开始时已经完整」**：[[FlashAgents-MLSys26|FlashAgents]] 指出 RadixAttention 只在**请求 prefill 完成后**才更新持久树，于是同一轮内并发的下游请求无法共享刚生成的上游输出；它的修法是在触发时刻另建一棵临时 radix 树，在 N=8 的链式工作流上把延迟降 **11.9%**（N=1 时只有 1.8%，因为共享前缀被下游生成阶段稀释）。[[LAPS-MLSys26|LAPS]] 从另一侧命中同一前提：预填实例按「一次只服务一类长度」互斥，把长短混跑的干扰直接消除。两者合起来说明预填路径假设了「长度同构 + 输入一次到齐」。
+- **「前缀索引只有一份、且可以是全局的」**：这是 RadixAttention 在单集群、可信环境下的不言之前提。[[PlanetServe-NSDI26]] 在无中心 overlay 上把它反转过来：每个模型节点都存全量 radix tree 会同时炸内存与广播（增量同步还是 O(N²) 的），于是改用 cuckoo-filter 式多级索引（HR-tree，每 5 秒同步增量），命中后返回**持有该前缀的节点列表**而非单点，并干脆选择**搬请求而不搬 KV**。这是本页另一条接口前提：单点 radix tree 的代价在单集群里只是几行代码的取舍，在不可信、多组织的环境里就是架构级限制。
 - **「引擎的输出就是生成」**：[[Semantic-Job-Search-Serving-MLSys26|Semantic Job Search]] 把 SGLang 用于语义职位打分，发现只需最后一个 token 的分布，于是去掉 decode 循环、跳过不需要的逐 token 概率提取、把许多小拷贝合并为一次 GPU gather。三步都是「删功能」而不是「加优化」。它同时是一个少见的**实测后否决**案例：同一份工作试过 SmoothQuant 静态 W8A8，质量基本保持但吞吐只提 **10%**，于是主动放弃。
 
 ---
@@ -146,4 +151,5 @@ SGLang 是投机解码最密集的实现底座，而 MLSys 2026 把这个方向�
 - **核心技术概念**：[[LLM-Serving]]、[[Prefix-Caching]]、[[KV-Cache]]、[[Disaggregated-Serving]]、[[Memory-Tiering]]、[[GPU-Memory-Management]]、[[CUDA-Graph]]、[[Sparse-Attention]]、[[Model-Parallelism]]、[[Long-Context-Inference]]、[[AI-Agent-Systems]]
 - **OSDI 2026 直接交互**：[[Prism-OSDI26]]、[[Strata-OSDI26]]、[[ECHO-OSDI26]]、[[BatchGen-OSDI26]]、[[Hwang-PipelineServing-OSDI26]]、[[UEP-OSDI26]]、[[MPK-OSDI26]]、[[DirectKV-OSDI26]]、[[Zhong-SpecToT-OSDI26]]、[[Nixie-OSDI26]]
 - **MLSys 2026 直接交互**：[[PRISM-MLSys26]]、[[ReSpec-MLSys26]]、[[MAC-Attention-MLSys26]]、[[FlashAgents-MLSys26]]、[[GhostServe-MLSys26]]、[[LAPS-MLSys26]]、[[Semantic-Job-Search-Serving-MLSys26]]、[[FlashInfer-Bench-MLSys26]]、[[TriInfer-MLSys26]]、[[RaidServe-MLSys26]]、[[BatchLLM-MLSys26]]、[[DriftBench-MLSys26]]
+- **NSDI 2026 直接交互**：[[SwiftEP-NSDI26]]（预填 all-to-all 通信）、[[ServeGen-NSDI26]]（PD 配比研究）、[[PlanetServe-NSDI26]]（对中心式 radix tree 的批评）
 - **同类与配套系统**：[[vLLM]]（PagedAttention 生态核心对照系统）、[[Mooncake]]（常与 SGLang 配合用于跨节点 KV 传输与卸载池）、FlashInfer（SGLang 底层核心注意力算子库）

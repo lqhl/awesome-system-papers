@@ -9,13 +9,13 @@ updated: 2026-11-30
 
 # PyTorch
 
-**PyTorch** 是当前 ML 系统的事实默认前端：它既是研究者写模型的接口，也是几乎所有论文的基线（`torch.compile`、`torch.mm`、`torch.sparse`、`torch.export` 都成了公共词汇）。它的边界因此不在表达能力上，而在**四个可以被外部接管的层**：编译器的融合边界、端侧导出的算子边界、优化器接口的部署边界、以及剖析与内核评测的观测边界。
+**PyTorch** 是当前 ML 系统的事实默认前端：它既是研究者写模型的接口，也是几乎所有论文的基线（`torch.compile`、`torch.mm`、`torch.sparse`、`torch.export` 都成了公共词汇）。它的边界因此不在表达能力上，而在**五个可以被外部接管的层**：编译器的融合边界、端侧导出的算子边界、优化器接口的部署边界、剖析与内核评测的观测边界，以及分布式语义层（DDP 的 bucket 顺序、`functional optimizer` 的逐参数独立性、`all_to_all_single` 的函数签名）。
 
-这些工作的方向高度一致：**PyTorch 定义的接口赢，PyTorch 自带的实现经常输**。[[Flashlight-MLSys26]] 指出 TorchInductor 在注意力变体上几乎全面落后 FlexAttention，[[MultiAgent-PyTorch-Tuning-MLSys26]] 里 `torch.compile` 作为基线只有 **1.64×**（对方 2.88×），[[PyLO-MLSys26]] 证明学习型优化器在 PyTorch 里缺的从来是一个等价的 `torch.optim` 接口而不是算法，[[ExecuTorch-MLSys26]] 说明部署需要先把图导出成两级 IR 才能脱离 Python 语义。**接口在，能力补在外面**——这是理解这条链的主线。
+这些工作的方向高度一致：**PyTorch 定义的接口赢，PyTorch 自带的实现经常输**。[[Flashlight-MLSys26]] 指出 TorchInductor 在注意力变体上几乎全面落后 FlexAttention，[[MultiAgent-PyTorch-Tuning-MLSys26]] 里 `torch.compile` 作为基线只有 **1.64×**（对方 2.88×），[[PyLO-MLSys26]] 证明学习型优化器在 PyTorch 里缺的从来是一个等价的 `torch.optim` 接口而不是算法，[[ExecuTorch-MLSys26]] 说明部署需要先把图导出成两级 IR 才能脱离 Python 语义。**接口在，能力补在外面**——这是理解这条链的主线。NSDI 2026 的五篇又添了一个反方向的证据：**有些接口不该被换，因为别人拿它当契约**——[[Checkmate-NSDI26]] 靠 PyTorch DDP 的 bucket 倒序 binpacking 与 `functional optimizer` 的逐参数独立性重组梯度，[[FAST-NSDI26]] 保留 `all_to_all_single` 的函数签名而把实现全换，[[MuxTune-NSDI26]] 用 hook 与 `torch.fx` 把 adapter 挂到现有模块上而不重建模型。
 
 ---
 
-## 一、四个被接管的层
+## 一、五个被接管的层
 
 | 层 | PyTorch 的现状 | 谁在接管 | 量化锚点 |
 |---|---|---|---|
@@ -23,8 +23,9 @@ updated: 2026-11-30
 | 端侧导出边界 | 运行需要 Python 语义与完整算子集 | 两级 IR + delegate + 静态内存规划（[[ExecuTorch-MLSys26]]） | 反序列化 **5.3×**、初始化 **37.4×**；MCU 运行时 **13–26 KiB** |
 | 优化器接口边界 | `torch.optim` 只覆盖逐坐标手工优化器 | 对齐 `torch.optim.Optimizer` 的学习型优化器库（[[PyLO-MLSys26]]） | 单步 **39.36 → 205.59** samples/s（ViT-B/16） |
 | 观测边界 | 缺全栈统一视图与统一内核评测契约 | 三层剖析工具（[[XPROF-MLSys26]]）+ 四段式 trace schema（[[FlashInfer-Bench-MLSys26]]） | TPU 主机开销 **<0.3%**、H100 约 **2.3%**；32 个正确性错误里 **30 个是编译失败** |
+| 分布式语义层 | DDP bucket、`functional optimizer`、`all_to_all_single`、hook/`torch.fx` | 直接复用为契约（[[Checkmate-NSDI26]]）、保留签名换实现（[[FAST-NSDI26]]）、非侵入挂载（[[MuxTune-NSDI26]]） | Checkmate 影子侧零额外内存、bus bandwidth 98.4/100 Gbps 追平 IB 版 NCCL；FAST 接口兼容而调度全换 |
 
-第五个被接管的层不在 PyTorch 内部，而是**搜索空间**：[[MultiAgent-PyTorch-Tuning-MLSys26]] 把「改 PyTorch 推理」当成一个可被智能体搜索的设计空间，用 KernelBench 的几何平均加速比作判据。
+第六个被接管的层不在 PyTorch 内部，而是**搜索空间**：[[MultiAgent-PyTorch-Tuning-MLSys26]] 把「改 PyTorch 推理」当成一个可被智能体搜索的设计空间，用 KernelBench 的几何平均加速比作判据。
 
 ---
 
@@ -62,6 +63,18 @@ updated: 2026-11-30
 
 [[FlashInfer-Bench-MLSys26]] 提供的则是**契约**：Definition（I/O 规格 + 纯 PyTorch 参考函数作为唯一数学语义）/ Workload / Solution / Evaluation 四段，且合并判据很硬——只有 I/O 规格与参考语义相同、暴露轴集合与 const/var 角色相同、所有 const 轴取值一致才算同一 Definition；**拒绝可选输入与行为开关**，行为不同就新建 Definition 而不是加运行期 switch。这条「不许开关」的规矩，正好与 PyTorch 生态里到处是 `if` 分支的算子实现相反。
 
+### 5. 分布式语义：别人把你的数据结构当契约
+
+前四层讲的是「PyTorch 的实现不够快」，这一层讲的是它提供的**语义**被外部系统直接复用：
+
+- **DDP 的 bucket 顺序变成重组协议**：[[Checkmate-NSDI26]] 把交换机上镜像的梯度重组回参数，依据是 `torch.distributed` 的确定性发送顺序与 DDP 倒序 binpacking（默认 25 MB 上限）——层只是指向 bucket 内偏移，因此零额外内存、无需拷贝；影子节点跑的是同一个 PyTorch 循环，只把 forward/backward 换成 `buckets.recv()`。这条设计成立的前提完全在 PyTorch 侧：**bucket 划分与发送顺序不能变**。
+- **`functional optimizer` 的逐参数独立性变成并行切分依据**：同一个系统把 AdamW 的优化器步按参数横向切到多台影子节点（28 核 500 ms、112 核 180 ms），因为 SGD/Adam/AdamW 的单参数更新互相独立。[[PyLO-MLSys26]] 与本页前面的 reduce-scatter 改造用的是同一性质，只是方向相反。
+- **接口兼容而实现全换**：[[FAST-NSDI26]] 的 API 直接对齐 `all_to_all_single`，但内部把 alltoallv 拆成「服务器内重平衡 + Birkhoff 置换阶段 + 回重分配」——这是本页主线的最纯粹形态：**签名归 PyTorch，时间线归自己**。
+- **不用重建模型就能挂新语义**：[[MuxTune-NSDI26]] 用 PyTorch hook 把 Dispatch/Aggregate 包进被 hook 的 BaseOp、用 `torch.fx` 抽图，于是新任务到达只调一个 `register_tasks()`——它把「框架内可落地」本身当成设计约束（对照需要新编译器的那类工作）。
+- **反面：Gloo 作为 NCCL 的退路**：[[PipeMorph-NSDI26]] 在捕获 `NCCLTimeout` 后用 Gloo 重试，免去 checkpoint-restart——多后端并存是 PyTorch 分布式包少数直接产生可用性的能力。
+
+这一层的含义与前四层相反：**实现被换掉不要紧，语义被换掉会连带打断上层系统**。[[Checkmate-NSDI26]] 同时印证了这一点：它依赖 NCCL 的发送顺序，于是任何在线重排集合通信内部结构的调度器（[[FAST-NSDI26]]、[[HeteCCL-NSDI26]]）都是它的隐式破坏者。
+
 ---
 
 ## 三、判据与边界
@@ -72,6 +85,7 @@ updated: 2026-11-30
 4. **端侧的可行性依赖选择性构建**。[[ExecuTorch-MLSys26]] 的 MCU 数字（FP32 从 1322 KiB 压到 253 KiB、int8 从 1248 KiB 压到 203 KiB）是剪枝后的结果；不剪枝时这个运行时并不小，而「哪些算子必须编进去」由模型决定、无法通用化。
 5. **优化器库的收益有明确分母**。[[PyLO-MLSys26]] 的 39.36 → 205.59 samples/s 是本论文自己实现的朴素 PyTorch 版本，不是 Adam；对 JAX 原始实现，两者都能跑的规模上只差约 2×，而 1B 参数那一点证明的是「JAX 版 OOM、PyLO 能跑」，不是吞吐领先。
 6. **剖析开销随平台与规模非线性变化**。[[XPROF-MLSys26]] 在 TPU 上主机 CPU 开销始终低于 0.3%，在 H100 上约 2.3%——原因是 GPU profiler 需要给二进制插桩并监听 ACTIVITY、CONCURRENT_KERNEL、MEMCPY 等回调。跨平台比较剖析开销因此没有意义。
+7. **「接口赢、实现输」在分布式层变成了「语义不能动」**。前四层的结论是可以拿 PyTorch 的接口、换掉实现；这一层的结论反过来——DDP bucket 顺序与 `functional optimizer` 的独立性被 [[Checkmate-NSDI26]] 当协议用之后，改这些「实现细节」就等于改上层系统的正确性。这让 PyTorch 在分布式侧的演进比编译器侧更受束缚，而目前没有任何一篇讨论过这个约束的代价。
 
 **显式冲突：谁该为「慢」负责**。[[Flashlight-MLSys26]] 与 [[MultiAgent-PyTorch-Tuning-MLSys26]] 都把 PyTorch 当被优化的对象，但一个改编译器 pass、一个改搜索流程；[[PyLO-MLSys26]] 认为问题只是接口缺失（照抄 `torch.optim` 契约即可）；[[ExecuTorch-MLSys26]] 认为问题在图表示层级（必须先导出成 Edge Dialect）。四者对同一症状给出四种归因，**而这四种归因从未在同一次实验里被对照过**——这是本页最大的空白。
 
@@ -87,3 +101,4 @@ updated: 2026-11-30
 - [[LLM-Agentic-Optimization]]：[[MultiAgent-PyTorch-Tuning-MLSys26]] 把「改 PyTorch 推理」变成智能体的搜索空间。
 - [[vLLM]] 与 [[SGLang]]：[[FlashInfer-Bench-MLSys26]] 的 workload 直接从 SGLang 的真实 serving 中采集，[[PyLO-MLSys26]] 的 `state_dict` 兼容性决定了它能否嵌进这类引擎。
 - [[MLSys-2026]]：本页证据的出处索引。
+- **NSDI 2026 相关论文**：[[Checkmate-NSDI26]]（DDP bucket + functional optimizer + AVX-512 memcpy 8×）、[[FAST-NSDI26]]（`all_to_all_single` 接口兼容）、[[MuxTune-NSDI26]]（hook + `torch.fx` + CUTLASS grouped kernel）、[[MoEvement-NSDI26]]（`no_grad` + pinned host buffer + 专用 CUDA stream）、[[PipeMorph-NSDI26]]（Gloo 作为 NCCL 超时退路）。

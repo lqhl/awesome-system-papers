@@ -15,6 +15,8 @@ updated: 2026-11-30
 
 在 **MLSys 2026** 的 5 篇论文中，Mooncake 的角色同时向两个方向拉：一是**被拆到底层**——[[fabric-lib-MLSys26|fabric-lib]] 直接指出它对 AWS EFA 缺少支持，另起一层 RDMA 点对点抽象；二是**被补上缺的一维**——[[GhostServe-MLSys26|GhostServe]] 与 [[RaidServe-MLSys26|RaidServe]] 都沿用它的「把 KV 放到主机」思路，但目的从**扩容量**倒转为**保状态**。此外，[[SHIP-MLSys26|SHIP]] 给出一个目标完全相反的设计（用带宽换延迟，而不是用容量换复用），[[TriInfer-MLSys26|TriInfer]] 仍继续把它当生产轨迹的来源。
 
+在 **NSDI 2026** 的这批工作里，Mooncake 不再被当作“可集成的传输层”，而是变成两种取舍的参照点：一是**把分层推进到会话维度但不接受粘性**（[[Symphony-NSDI26]]：KV 放三层、用应用侧 advisory 提示把搬运移出关键路径，所以无需像中心式 KV 池那样把会话钉在持有 cache 的节点上）；二是**彻底不做池**（[[PlanetServe-NSDI26]]：在不可信、无中心的志愿者 overlay 上改为搬请求）。与此同时它仍作为 RDMA 传输层被复用（[[Libra-NSDI26]] 的 chunk 级传输走 NCCL / Mooncake 这类库）。
+
 ---
 
 ## 系统定位与核心能力
@@ -65,6 +67,9 @@ updated: 2026-11-30
 | [[RaidServe-MLSys26\|RaidServe]] | **循环放置 + 增量异步备份** | 新生成 KV 页异步拷到主机，请求结束即丢弃，不需淘汰策略 | 相对 Standard TP 吞吐 **1.28×**；相对更强的不均匀 TP 基线再快 **20%**（LLaMA-70B） |
 | [[SHIP-MLSys26\|SHIP]] | **目标相反：用带宽换延迟** | SRAM 片上存储代替 HBM，两级前缀缓存（片上 SRAM + 主机 DRAM） | 前缀缓存 DRAM 命中率 **50%–75%**；64-LPU AllReduce 在小张量区间反超 8×B200 + NCCL |
 | [[TriInfer-MLSys26\|TriInfer]] | **负载来源** | 请求到达时间戳取自其生产推理 trace，再按请求率缩放 | 在这种真实分布下，goodput 超 SGLang **2.0–7.9×**、超 vLLM **1.2–3.7×** |
+| [[Symphony-NSDI26\|Symphony]] | **保留分层、去掉粘性** | 不要求会话绑定节点；KV 可被 serving 框架直接覆写（最慢层保留全量副本） | 相对 vLLM TPOT 降 **1.4–1.9×**；相对 InferCept 最高 **2.5×**、Llumnix **1.8×**、Llumnix+InferCept **1.6×**；依靠应用侧 **11.3 秒**平均提前量，而非更快的 RDMA |
+| [[PlanetServe-NSDI26\|PlanetServe]] | **取消池：搬请求而非搬 KV** | 志愿计算 overlay：无中心、不可信、家宽/校园网 | 相对**不做 KV 共享**的中心式基线 TTFT 降 **40%–50%**；作者自认张量并行中心式方案仍有最高吞吐 |
+| [[Libra-NSDI26\|Libra]] | **RDMA 传输层复用** | chunk 级传输走 NCCL/Mooncake 这类 RDMA 库，非重叠传输降低 **94%** | 切点自由化后跨实例搬运频率上升 **3×**，但 append-only 语义使搬运可与计算重叠 |
 
 ### 从「被集成的传输层」到「被对比的范式」
 
@@ -95,6 +100,7 @@ Mooncake 系默认**KV 是可丢弃缓存**：丢了就重算，容量不够就�
 - **分层代价被计为免费**：Mooncake 把压力从 HBM 转移到网络与 DRAM。Seer 的每节点 **2 TB DRAM + 4 TB NVMe**、[[Strata-OSDI26]] 的 **1 TB pinned DRAM**、[[DirectKV-OSDI26]] 的不可换出 pinned host 内存，构成同一族未被计价的资源假设；[[ECHO-OSDI26]] 与 [[Strata-OSDI26]] 则分别证明 host 侧池 1.8M token（≈1000 GB）与 pin 住全部上下文在真实部署中已是常态上限。
 - **语义前提被挑战**：[[Kairox-OSDI26]] 指出「基座模型全量驻留 GPU」是 vLLM/Mooncake 系的共同前提，在消费级与本地部署下直接失效。因此 Mooncake 的适用域被压缩为三个同时成立的条件：**集群内、基座常驻、有高速网络**。
 - **「KV 可丢弃」这个假设被反向利用**：Mooncake 把驱逐与重算当作免费兜底，而 [[RaidServe-MLSys26|RaidServe]] 与 [[GhostServe-MLSys26|GhostServe]] 把重算成本当成要优化的对象，分别用循环放置与纠删码把它换成可预测的恢复时间。两篇并没有否定池化，而是指出了它的第四个适用条件：**任务时长与故障率之积足够小**。另一个方向上的反例是 [[SHIP-MLSys26|SHIP]]：它把主机 DRAM 只当二级缓存与权重暂存，用 SRAM 换延迟——说明「用容量换复用率」并不是分层的唯一正解。
+- **「缓存亲和 = 节点亲和」被两层同时松脱**：本页前面所有方案都默认“KV 在哪，请求就去哪”。[[Symphony-NSDI26]] 用预取提示把搬运移出关键路径，于是路由可以回到无状态（对照模式下中位负载倾斜 **3.1×**）；[[PlanetServe-NSDI26]] 直接不要池，让请求追到持有前缀的节点。两者共同说明：**池化本身不是目的，“池的地址能不能与请求解耦”才是**。
 
 ---
 
@@ -103,4 +109,5 @@ Mooncake 系默认**KV 是可丢弃缓存**：丢了就重算，容量不够就�
 - 核心论文：[[Chorus-ATC26]]、[[Axon-ATC26]]、[[ATP-ATC26]]、[[CacheFS-ATC26]]
 - OSDI 2026 相关：[[EcoServe-OSDI26]]、[[Strata-OSDI26]]、[[Seer-OSDI26]]、[[RollArt-OSDI26]]、[[BatchGen-OSDI26]]、[[UEP-OSDI26]]
 - MLSys 2026 相关：[[fabric-lib-MLSys26]]、[[GhostServe-MLSys26]]、[[RaidServe-MLSys26]]、[[SHIP-MLSys26]]、[[TriInfer-MLSys26]]
+- NSDI 2026 相关：[[Symphony-NSDI26]]（保留分层、去掉粘性）、[[PlanetServe-NSDI26]]（取消池、搬请求）、[[Libra-NSDI26]]（chunk 级 RDMA 传输）
 - 相关概念：[[Disaggregated-Serving]]、[[KV-Cache]]、[[LLM-Serving]]、[[Model-Parallelism]]、[[RDMA]]、[[AI-Agent-Systems]]、[[Memory-Tiering]]、[[Snapshot-Restore]]

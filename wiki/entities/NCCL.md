@@ -15,6 +15,8 @@ updated: 2026-11-30
 
 MLSys 2026 的九篇论文没有一篇主张替换 NCCL 的语义层，而是从更低处施压：**载荷形状**（[[BOOST-MLSys26]]、[[db-SP-MLSys26]]、[[SAKURAONE-MLSys26]]）、**传输机制与库级抽象税**（[[ParallelKittens-MLSys26]]、[[fabric-lib-MLSys26]]、[[veScale-FSDP-MLSys26]]）、**归约所在的物理层级**（[[DirectComputeAccess-MLSys26]]、[[SHIP-MLSys26]]）与**可靠性可见性**（[[Guard-MLSys26]]）。四条都与路径层、语义层不重叠，说明这套基线的可批评面仍在继续外扩。
 
+NSDI 2026 的五篇从两个新位置施压，且都不否定前面的路线：**调度层**（[[HeteCCL-NSDI26]]、[[ForestColl-NSDI26]] 直接替掉 ring / double-binary-tree 模板，[[FAST-NSDI26]] 把 alltoallv 调度压到微秒级并指出 NCCL 的 PXN 已在发送侧聚合）与**发射层**（[[PipeMorph-NSDI26]] 证明 NCCL 的发送队列会让计算 kernel 队头阻塞；[[Symi-NSDI26]] 指出 NCCL 式 all-reduce 只能在 rank 间同步、且通信组必须显式预注册）。同时 [[Checkmate-NSDI26]] 给出反面用例：它依赖「NCCL 发送顺序确定」这条隐含契约把 NCCL 变成梯度镜像的旁路，全篇只改 10 行。
+
 ---
 
 ## 路径层解剖：PCIe 拓扑失配、SM 争用与多路径协同
@@ -57,6 +59,11 @@ MLSys 2026 的九篇论文没有一篇主张替换 NCCL 的语义层，而是从
 | [[MPK-OSDI26]] | 被 NVSHMEM task 取代 | `nvshmem_signal_wait_until` | AllReduce 编译成数据传输 task + 本地归约 task；8 卡上相对 SGLang/vLLM **1.1–1.4×** |
 | [[Kareus-OSDI26]] | 默认 NCCL kernel 成为能耗优化对象 | MSCCL++（grid size 控 SM）替代通信 kernel | 默认 NCCL kernel 为顺序执行优化、可能占过多 SM；能量最优调度相对 Megatron-LM 省 **24.3%** 能耗 / **12.3%** 时间 |
 | [[Zheng-SDC-Wild-OSDI26]] | 可复现性风险源 | NCCL 拓扑发现与算法选择 | NIC 故障/带宽波动改变拓扑 → channel 数与算法变化 → 浮点归约顺序变化；缩放引入的 loss 偏差「比故障 GPU 造成的偏差还大」（图 10–11） |
+| [[HeteCCL-NSDI26]] | 替掉调度模板 | MSCCL 后端执行；对比 ring / double binary tree | 异构链路上同一步内传输时长不均衡会造成队头阻塞；AllGather 相对 NCCL **1.5–2.5×**、AllReduce **1.2–2.8×**；64 GPU 合成 105 s |
+| [[ForestColl-NSDI26]] | 替掉调度模板 | MSCCL / MSCCL++ 执行；对比 NCCL ring | ring 的广播路径两次穿过 IB，IB 总流量接近最优树的 2 倍；128×H100 1 GB 时 allgather **+32%**、allreduce **+25%**，但小消息下 NCCL tree 更好 |
+| [[FAST-NSDI26]] | 替掉 alltoallv 的时间线 | NVSHMEM / RCCL 执行；对比 NCCL、DeepEP | NCCL 的 PXN 已在发送侧聚合，随机负载只差 **1.01–1.1×**；强倾斜下 **1.2–1.3×**，均衡负载下 NCCL 反而更快 |
+| [[PipeMorph-NSDI26]] | 把传输搬出 GPU 与 NCCL 队列 | pinned host + 多发送队列的 CPU RDMA；NCCL 仅留作对照 | 链路变慢后 `SF_k` 不返回使计算 kernel 无法发射，迭代 710→1350 ms；多 CUDA stream 无效（共享 communicator 与传输队列） |
+| [[Symi-NSDI26]] | 换归约范围与通信组管理 | NCCL 式 rank 间 all-reduce 只能复制 N 份 | 改为 rank 内先归约再跨 rank 归约（否则丢弃量多 **20%**）；逐迭代建组在 2048 节点可超 **1000 s**，改用预注册连续区间组 |
 
 ## 载荷层与抽象层：四条并行的减压路线
 
@@ -93,12 +100,18 @@ MLSys 2026 的九篇论文没有一篇主张替换 NCCL 的语义层，而是从
 | [[DirectComputeAccess-MLSys26\|DirectComputeAccess]] | 归约层级 | 把 SHARP 式聚合搬到单 die 内，NCCL/SHARP 作参照 | 组播 2.9×、归约 2.5×；面积增加不到 1% |
 | [[SHIP-MLSys26\|SHIP]] | 延迟而非带宽 | 用 300 ns 单跳 C2C 在 32–256 KiB 区间反超 | 64-LPU AllReduce 反超 8×B200 + NCCL；C2C 带宽仅后者约 1/8 |
 | [[Guard-MLSys26\|Guard]] | 可靠性可见性 | 网卡失效后自动改道把故障变成静默降速 | 叠加在线监控与离线扫描后 MFU 10%→17%（1.7×），步时方差 20%→1% |
+| [[HeteCCL-NSDI26\|HeteCCL]] | 调度模板 | 异构链路上同一步内传输时长必须均衡，固定模板做不到 | AllGather 相对 NCCL 1.5–2.5×、AllReduce 1.2–2.8× |
+| [[ForestColl-NSDI26\|ForestColl]] | 调度模板 | ring 广播路径两次穿过 IB，总流量接近最优树的 2 倍 | 128×H100 1 GB allgather +32%、allreduce +25%；小消息下仍输给 NCCL tree |
+| [[FAST-NSDI26\|FAST]] | alltoallv 的时间线 | PXN 已在发送侧聚合，倾斜被天然抹平一部分 | 随机负载 1.01–1.1×、强倾斜 1.2–1.3×、均衡负载反而慢 3.4% |
+| [[PipeMorph-NSDI26\|PipeMorph]] | 发射顺序与队列 | 队列积压使 `SF_k` 不返回，计算 kernel 无法发射 | 迭代 710→1350 ms；多 CUDA stream 无效 |
 
 ## 批判升级与替换路径
 
 ### 1. 从「拓扑失配」升级到「语义不可改」
 
 路径层的批判是：[[HyLink-ATC26]] 指出 NCCL 在层次化 PCIe 树上仍用扁平 GPU-to-GPU 通道与 Ring 调度，且常驻 CUDA kernel 与计算抢 SM（GEMM 使 NCCL 带宽降 **13.6%**，NCCL 使 GEMM 吞吐降 **9.4%**）。语义层的批判更进一步，三条互不重叠：**成员静态**使弹性伸缩与角色级容错不可能（[[RobustRL-OSDI26]] 改用 UCX、[[Weave-OSDI26]] 保留进程、[[RLinf-OSDI26]] 把它降为多后端之一）；**粒度粗且 CPU 发起**使 EP token 级流不可行（[[UEP-OSDI26]] 在 EP=32 让 NCCL 直接无法运行）；**控制路径固化在网卡**使协议不可演化（[[UCCL-Tran-OSDI26]] 在无拥塞 CX_IB 上与 ConnectX-7 相差 **<4%**、在拥塞与 all-to-all 上最高 **4.54×**）。结论比路径层更硬：NCCL 保住的是兼容性分母，被绕过的是弹性、粒度与可演化性——三项都不是调参能解决的。而载荷层（本文上一节）给出了第三种态度：既不改语义也不改路由，只把载荷从 `bsd` 换成 `bsr`，于是四类批判变成四个互不干扰的工程选项，代价与收益各自独立计价。
+
+调度层把这条批判再推一格：ring / double binary tree 是**固定模板**，在链路容量差一两个档次的拓扑上会被最慢链路钉住（[[HeteCCL-NSDI26]] 的对比），而 ring 的广播路径还要两次穿过 IB（[[ForestColl-NSDI26]] 图 2）。于是「换哪一层」的清单从路由、语义、载荷扩展到**调度本身**——但这一层的替换代价最高：它依赖非 NCCL 运行时（MSCCL / MSCCL++）与离线合成，而且一旦上层系统把 collective 的内部顺序当契约（[[Checkmate-NSDI26]]），换调度就等于改语义。
 
 ### 2. 软件控制路径的可行性被三类独立实现交叉验证
 
@@ -124,4 +137,5 @@ MLSys 2026 的九篇论文没有一篇主张替换 NCCL 的语义层，而是从
 - **上层集成框架**：[[vLLM]]、Megatron-LM、[[SGLang]]
 - **MLSys 2026 相关论文**：[[BOOST-MLSys26]]、[[db-SP-MLSys26]]、[[SAKURAONE-MLSys26]]、[[ParallelKittens-MLSys26]]、[[fabric-lib-MLSys26]]、[[veScale-FSDP-MLSys26]]、[[DirectComputeAccess-MLSys26]]、[[SHIP-MLSys26]]、[[Guard-MLSys26]]
 - **OSDI 2026 相关论文**：[[UEP-OSDI26]]、[[UCCL-Tran-OSDI26]]、[[TrainMover-OSDI26]]、[[RobustRL-OSDI26]]、[[Weave-OSDI26]]、[[RLinf-OSDI26]]、[[DynaRL-OSDI26]]、[[MPK-OSDI26]]、[[Kareus-OSDI26]]、[[Syncopate-OSDI26]]、[[Zheng-SDC-Wild-OSDI26]]、[[StriaTrace-OSDI26]]、[[Lei-SDC-Detection-OSDI26]]
+- **NSDI 2026 相关论文**：[[HeteCCL-NSDI26]]、[[ForestColl-NSDI26]]、[[FAST-NSDI26]]、[[PipeMorph-NSDI26]]、[[Symi-NSDI26]]、[[Checkmate-NSDI26]]、[[MuxTune-NSDI26]]
 - **相关概念**：[[GPU-Collective-Communication]]、[[Model-Parallelism]]、[[MoE]]、[[Compute-IO-Overlap]]

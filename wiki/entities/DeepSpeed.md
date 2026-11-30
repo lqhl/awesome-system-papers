@@ -17,6 +17,8 @@ updated: 2026-11-30
 
 MLSys 2026 的七篇论文则把 DeepSpeed 当作**可逐个接管的子系统集合**：显存配置空间的搜索（[[ProTrain-MLSys26]]）、优化器步的非冗余化（[[PyLO-MLSys26]]）、分片格式与 buffer 布局（[[veScale-FSDP-MLSys26]]）、ZeRO 与 DP 的正交性（[[DP-ZeRO-MLSys26]]）、弹性维度里哪一维精度无损（[[FlexTrain-MLSys26]]）、异构下的 ZeRO-2/ZeRO-3 二选一（[[Zorse-MLSys26]]）以及低秩架构的 TP 边界（[[BOOST-MLSys26]]）。它们合起来指向同一个判断：**DeepSpeed 的「旋钮组合」与「固定分片」两层都正在被外部化**。
 
+NSDI 2026 的两篇则把 DeepSpeed 当作**被就地改写的部署底座**，且都停在 ZeRO-1 这个共同前提上：[[MoEvement-NSDI26]] 在 v0.16 上把 checkpoint 粒度切到「可独立重放的算子」，并明确只在 ZeRO-1 的算子边界成立；[[Symi-NSDI26]] 在 ZeRO-1 之上把优化器状态整体搬进宿主机内存、逐迭代重排专家副本。两篇合起来把「ZeRO 用显存换通信」这笔账再拆一层：被搬走的不一定是优化器状态本身，也可以是它的**位置**。
+
 ---
 
 ## 复用形态：分片底座、卸载基线与序列并行
@@ -68,8 +70,10 @@ MLSys 2026 的七篇论文则把 DeepSpeed 当作**可逐个接管的子系统�
 | [[Cocoon-OSDI26]] | 同源思想的延伸对象 | ZeRO / ZeRO-Offload / ZeRO-Infinity | 把「挤出 GPU」的对象从优化器状态换为噪声历史，与 checkpointing 共享「按带宽与容量剖面划分」的方法论（§8） |
 | [[Wang-Hybrid-MoE-Serving-OSDI26]] | 组件复用（SP） | DeepSpeed-Ulysses | 作为 zigzag context parallel 的实现基础之一，与 StripedAttention/ring-flash-attention 并列（§3） |
 | [[Tessera-OSDI26]] | 谱系对照（概念引用） | DeepSpeed-MoE | 被归为「系统级自适应负载均衡」路线，与 Tessera「不精确均衡 token、而是吸收空洞」的立场对立（§5） |
+| [[MoEvement-NSDI26]] | 被改写为稀疏检查点底座 | DeepSpeed v0.16 + ZeRO-1 + `PipelineModule` | 每个专家是一个可独立快照的算子；10 分钟 MTBF 下 ETTR **0.951–0.964**（Gemini 0.728）；代价：FSDP/ZeRO-3 下前提不成立 |
+| [[Symi-NSDI26]] | 被改写为优化器状态外移底座 | ZeRO-1 优化器切分 + 专家并行骨架 | 优化器状态均匀切到宿主机内存、副本逐迭代重排，通信只多 **1.52%**；达 loss 4.0 快 **30.5%** |
 
-## 边界接管：自动内存、优化器步与分片格式
+## 边界接管：自动内存、优化器步、分片格式与检查点粒度
 
 ### 1. 显存配置空间从「18 个以上旋钮」变成搜索问题（[[ProTrain-MLSys26]]）
 
@@ -103,6 +107,15 @@ ProTrain 的做法是把 ZeRO 分片、张量换出、梯度检查点统一进�
 | [[Zorse-MLSys26\|Zorse]] | 参数取用频次与显存占用 | 解耦 ZeRO-2 与 ZeRO-3 的取舍 | 最大交错显存降 40%、吞吐降 20%；相对 baseline 最高 3× |
 | [[BOOST-MLSys26\|BOOST]] | 低秩架构的 TP 边界 | 明确划为互补，只动 TP | 通信时间比全秩 TP 快最多 8%；3B+2 卡上全秩反比 vanilla 低秩快约 25% |
 
+### 5. 检查点粒度与优化器放置（[[MoEvement-NSDI26]]、[[Symi-NSDI26]]）
+
+两者都改了 DeepSpeed 内部的一个数据结构，而不是加一层包装：
+
+- **把「可快照单元」从整个状态改成算子**：[[MoEvement-NSDI26]] 把每个专家、非专家算子与门控当作独立单元，每次迭代只写一部分完整状态、其余只写 FP16 计算权重（2 字节 vs 12 字节），窗口覆盖所有算子恰好一次，因此单次快照比稠密小约 **55%**、I/O 完全被计算掩盖；恢复时用「加载 + 重放」把旧快照补齐，frozen 算子用 `torch.no_grad()` 跳过权重梯度。代价是它的前提很窄：**每个专家的参数与优化器状态必须完整落在一张卡上**，这在 FSDP / ZeRO-3 下不成立，因此它实际上只适用于 ZeRO-1。
+- **把优化器状态从跟随专家副本改成跟随整个集群**：[[Symi-NSDI26]] 把优化器状态均匀切分到宿主机内存、专家副本按上一迭代热度逐迭代重排；「不额外搬数据」的论证建立在「优化器步后反正要发权重」上。与 [[Zorse-MLSys26]] 的思路形成对照：Zorse 用 ministage 交织把「取参数频次」与「microbatch 数」解耦，Symi 把「状态位置」与「副本位置」解耦——两者拆的都不是 ZeRO 的通信量，而是它的**耦合关系**。
+
+两篇的局限也相同：都把 PCIe 与宿主机内存带宽当常数（[[Symi-NSDI26]] 自己承认观察到 PCIe 高利用率与 host fetch 抖动），且都不在 FSDP/ZeRO-3 这个最主流形态上验证。
+
 ## 核心机制演进：从可组合底座到结构不适配
 
 ### 1. 端到端地位：从「瓶颈但可组合」到「三场景均最慢」
@@ -135,3 +148,4 @@ DeepSpeed 在成熟栈上的价值集中在**组件而非整机**：Ulysses SP �
 - **相关系统与框架**：PyTorch-FSDP、Megatron-LM、Ulysses、RingAttention、Mobius、[[vLLM]]、[[FlashAttention]]
 - **MLSys 2026 相关论文**：[[ProTrain-MLSys26]]、[[PyLO-MLSys26]]、[[DP-ZeRO-MLSys26]]、[[veScale-FSDP-MLSys26]]、[[FlexTrain-MLSys26]]、[[Zorse-MLSys26]]、[[BOOST-MLSys26]]
 - **OSDI 2026 相关论文**：[[Hetu-v2-OSDI26]]、[[TrainMover-OSDI26]]、[[GraCE-OSDI26]]、[[BatchGen-OSDI26]]、[[OpGuard-OSDI26]]、[[Kareus-OSDI26]]、[[Cocoon-OSDI26]]、[[Tessera-OSDI26]]、[[Wang-Hybrid-MoE-Serving-OSDI26]]、[[DrsNAS-OSDI26]]
+- **NSDI 2026 相关论文**：[[MoEvement-NSDI26]]（v0.16 + ZeRO-1 上的 per-operator checkpoint）、[[Symi-NSDI26]]（ZeRO-1 上的优化器状态外移与逐迭代专家重排）。

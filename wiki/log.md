@@ -8,6 +8,14 @@ updated: 2026-11-30
 
 按时间倒序记录所有 `ingest`、`query`、`lint` 操作。
 
+## [2026-11-30] ingest | NSDI26-Batch (150 papers)
+- 批量读入 USENIX NSDI 2026 全部 150 篇论文至 `wiki/papers/`（`*-NSDI26.md`，均为新建）；`git status` 显示本批共新建 157 个 wiki 文件、修改 65 个既有文件
+- 新建 5 个概念页：[[Traffic-Engineering]]、[[Datacenter-Network-Design]]、[[Real-Time-Media]]、[[Wireless-Networks]]、[[Microservice-Systems]]
+- 融合更新 39 个既有概念页（[[LLM-Serving]]、[[KV-Cache]]、[[Congestion-Control]]、[[RDMA]]、[[Traffic-Engineering]]、[[Programmable-Data-Plane]]、[[In-Network-Computing]]、[[Network-Telemetry]]、[[Formal-Verification]]、[[Fuzzing]]、[[Static-Program-Analysis]]、[[Concurrency-Bug-Detection]]、[[Consensus-Protocols]]、[[Confidential-Computing]]、[[Serverless-Computing]]、[[CXL]]、[[Disaggregated-Memory]]、[[Memory-Tiering]]、[[Storage-Reliability]]、[[Generative-Media-Systems]]、[[Cloud-Production-Operations]]、[[ML-Performance-Modeling]] 等）与 24 个实体页（[[vLLM]]、[[SGLang]]、[[NCCL]]、[[Megatron-LM]]、[[DeepSpeed]]、[[PyTorch]]、[[Kubernetes]]、[[Firecracker]]、[[WebRTC]]、[[Ceph]]、[[HDFS]]、[[RocksDB]]、[[P4]]、[[Intel-Tofino]] 等），一律按技术维度合入而非外挂会议小节；顺带清掉 14 处存量 `## <会议> 2026` 外挂标题（bolt-on 警告 17 → 3）
+- 新建 [[NSDI-2026]] 会议全景综述（13 个方向，各方向标注篇数与正文实际引用篇数逐一对应，150/150 篇无遗漏）与 [[NSDI-2026-Index]] 全量目录（150 篇）
+- 同步更新 [[Concepts-Index]]（55 → 60 篇）与 [[index]]（新增 NSDI 2026 一行，收录 556 篇论文、60 个概念、34 个实体、4 篇会议综述）
+- `uv run scripts/lint_wiki.py --base HEAD`：0 error、0 新增断链、0 KaTeX 冲突、0 新增 bolt-on 警告（剩 3 条均为本批未触及的 [[Redis]]、[[SeBS]]、[[SurfaceFlinger]] 存量警告）
+
 ## [2026-11-30] ingest | MLSys26-Batch (135 papers)
 - 批量读入 MLSys 2026 全部 135 篇论文至 `wiki/papers/`（`*-MLSys26.md`，均为新建，`git status` 新建 149 个 wiki 文件）
 - 新建 8 个概念页：[[Agent-Memory]]、[[Diffusion-LLM]]、[[Federated-Learning]]、[[LLM-Agentic-Optimization]]、[[ML-Hardware-Codesign]]、[[ML-Performance-Modeling]]、[[On-Device-Inference]]、[[Generative-Media-Systems]]

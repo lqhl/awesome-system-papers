@@ -15,22 +15,17 @@ updated: 2026-11-30
 
 到 **OSDI 2026**，Kata-Containers 成为「安全容器跑在云 VM 里」这一部署形态的**唯一主战场**：[[Janus-OSDI26]] 直接把 Kata 三种嵌套后端（Kata-KVM / Kata-PVM / Kata-JANUS）拿来对比并在生产 Flink 上验收，[[NestedSEV-OSDI26]] 把机密容器当作 SEV L2 的典型负载，[[GoodKit-OSDI26]] 则把「如何从宿主侧观察安全容器内部」列为驱动需求。三者合起来把 ATC 2026 [[Courier-ATC26]] 发现的「网络悬崖」扩展为一份**嵌套税的三维账单**：CPU 世界切换、内存翻译、机密性传递。
 
+**NSDI 2026** 的这批工作没有直接扩展 Kata，但把它们所代表的「安全容器默认强隔离」这一假设变成了一个可选档位：[[WasmServerless-NSDI26]] 把容器当**粗粒度编排单元**、Wasm 模块当细粒度执行单元，用容器充当第二道墙并给出四种隔离档位（从「跳用户共享」到「同函数独占」）；[[KubeDirect-NSDI26]] 则在 2×2 对照里证明，把安全容器的沙箱管理器做快几乎不提速（`K8s+` 对 `K8s`），真正决定冷启动的是控制面消息。
+
 ---
 
-## 一、ATC 2026 论文中的使用、扩展与评测总览
+## 一、角色谱系：从运行时底座到嵌套税的评测载体
 
 | ATC 2026 论文 | Kata 版本与部署形态 | 交互与扩展方式 | 关键发现或量化结果 |
 |---|---|---|---|
 | **[[Unipool-ATC26]]** | Kata `3.19.1` over Cloud Hypervisor（`containerd 2.1.6`、`Linux 6.6.138`、`Cilium 1.16.5`） | 作为安全容器运行时底座，通过 Kubelet 补丁在启动、空闲预置与激活三态间动态调整其 `cgroup` v2 CPU/内存配额 | 25-VM 真实集群削减 **82.0%** 预置 PPR CPU 核时与 **75.2%** 成本（100% PPR 命中率）；激活 P50/P99 延迟为 **91 ms / 461 ms**（较镜像冷启动提速 **49× / 16×**） |
 | **[[Courier-ATC26]]** | Kata Containers `3.0`（8 vCPU / 16 GB，嵌套运行于 32 vCPU / 128 GB 的 $L_1$ PVM 云 VM 内） | 作为 $L_2$ 嵌套安全容器主要评测载体，以 $L_1$ 影子 IOMMU 与影子 virtqueue（叠加内核补丁）替代传统半虚拟化网络，对比 `virtio-net`、`vhost-net`、`vIOMMU` 与 `RunC` | 揭示嵌套下 `virtio-net` / `vhost-net` 吞吐较原生 `RunC` 暴跌 **91.7% / 61.4%**；Courier 使 TCP 吞吐较 `virtio-net` 提升 **9.36×**、4 实例混部满足 **1 ms** SLO 且比 `RunC` 优 **31.7%** |
 | **[[DeltaBox-ATC26]]** | 可迁移微虚机沙箱目标环境（原型基于 Firecracker） | 提出 `DeltaFS` + `DeltaCR` 毫秒级增量检查点与回滚架构，并指出可直接迁移适配 Kata Containers 等安全容器环境 | 将智能体高频状态探索的分支恢复延迟压低至毫秒级（模板路径均值 **1.86 ms**） |
-
----
-
-## 二、OSDI 2026 论文中的角色总览
-
-| OSDI 2026 论文 | Kata 形态 | 关系 | 核心发现与量化结果 |
-|---|---|---|---|
 | **[[Janus-OSDI26]]** | Kata Containers 作为被测运行时；三种嵌套后端 Kata-KVM / Kata-PVM / Kata-JANUS；L0/L1/L2 全层 Linux **5.10.134** | **核心评测载体 + 被改造的嵌套栈** | 实现：客主 KVM **1,662 行**、PVM guest hypervisor **3,702 行**、嵌套客户机内核 **264 行**；100 万次 hypercall 均值：Kata-KVM **16,002** cycles、Kata-PVM **2,681**、Kata-JANUS **2,700**（VMFUNC 切 EPTP 几乎零成本）；多进程负载 +**339.7%** vs PVM、+**51.8%** vs KVM；多线程负载仅 +**37%** / +**13.3%**；Redis +9.7%/+45.1%、Memcached +4.4%/+48.2%；脏页跟踪开启后 Kata-KVM 写开销升 **175.5%**、JANUS 几乎无变化；生产 Flink 上 PVM 使总耗时 +**30%（C++）/ +20%（Java）**，JANUS 方案额外开销 **<5%** |
 | **[[NestedSEV-OSDI26]]** | Kata/机密容器作为 SEV L2 的典型负载 | **机密性维度的对照** | 嵌套 SEV 代价区间 **平均 0.9%–30%**，但**高度依赖 L1 hypervisor 形态**：BitVisor 上 **0.4%–6.8%**、KVM 上 **10%–22%**、Xen 上高达 **34%–40%**（半虚拟化 L2 每改一个 PTE 就要 hypercall）；单层 SEV 已使单流 iperf 吞吐掉 **51%–53%** |
 | **[[GoodKit-OSDI26]]** | 安全容器是需要被宿主侧观察的对象 | **需求驱动** | 把 VMI 观察者做成同 VMM 下的兄弟虚机；target 侧开销最多 **1.06×**（LibVMI 为 **5.15×–37.6×**）；四个异构观察者平均 **1.16×** |
@@ -38,7 +33,7 @@ updated: 2026-11-30
 | **[[Lamprou-Semisolates-OSDI26]]** | Firecracker/Kata 一类轻量 VM 作为「完全隔离」基线 | **需求反例** | 以 Docker v28.4.0 全隔离为对照，主张完全隔离无法满足「在真实环境中执行」的需求——安全容器的强边界在此类场景下是过度设计 |
 | **[[kSTEP-OSDI26]]**、**[[muShell-OSDI26]]**、**[[Xiao-MobileCPUSched-OSDI26]]** | 无直接实验，工具/类比关联 | **方法学与类比** | kSTEP 的确定性 trace 可用于验证安全容器场景下 CPU 配额与亲和性语义是否真被调度器尊重；μShell 把「信任边界压到最小」引为 capability 强制的类比；MUSCHED 指出跨边界优先级反转（Binder/跨 cgroup）在容器与微虚机场景同样存在，但其传播机制局限在 Binder 与本地锁 |
 
-## 三、核心议题与系统行为剖析
+## 二、核心议题与系统行为剖析
 
 ### 1. 预置容器资源超卖与动态 cgroup 调控（[[Unipool-ATC26]]）
 
@@ -57,7 +52,7 @@ updated: 2026-11-30
 - **客体内影子 IOMMU 透明直通**：由于主流 x86 公有云缺少两阶段硬件 IOMMU，$L_0$ 无法识别 $L_2$ 的嵌套物理地址 $GPA_{L_2}$。Courier 在 $L_1$ 引入结合 VFIO 的**影子 IOMMU** 与**影子 virtqueue**，在不修改 $L_0$ 宿主机代码的情况下校验并重写描述符地址（配合约 297 行 $L_2$ 内核补丁、Direct Kick、Used-Ring Passthrough 与 Shadow Flags Passthrough），使直通至 $L_1$ 的网卡直接对 Kata Containers 的 $L_2$ 内存执行零拷贝 DMA。
 - **实测效果与硬件配额权衡**：在双路 Intel Xeon Platinum 8369B 平台（$L_1$ 挂载 4 个 VFIO 直通 `virtio-net` 设备）上，Kata Containers 3.0 启用 Courier 后 Netperf TCP 吞吐较 `virtio-net` 提升最高 **9.36×**、较 `vhost-net` 提升 **96.7%**（与 $L_0$ 辅助的 `vIOMMU` 差距在 **3%** 内）；Redis（16 客户端）与 Memcached（64 客户端）吞吐较 `virtio-net` 分别提升 **95.93%** 与 **3.76×**；CloudSuite 4 实例混部在强隔离下比 `native` `RunC` 表现高出最高 **31.7%**。但其代价在于每个直通安全容器需占用宿主机暴露给 $L_1$ 的独立 ENI/PCI 接口，单 VM 高密度混部数百个低流量 Kata 实例时需采用“NIC 感知的混合放置”（仅网络密集型容器启用 Courier，其余回退 PV 网络），且内存回收遇在途 DMA 描述符时需直接终止 $L_2$ 容器以保障安全（§4.4、§6）。
 
-### 3. OSDI 2026：嵌套税被拆成三笔账（[[Janus-OSDI26]]、[[NestedSEV-OSDI26]]、[[GoodKit-OSDI26]]）
+### 3. 嵌套税的三笔账：内存翻译、机密性传递与可观测性（[[Janus-OSDI26]]、[[NestedSEV-OSDI26]]、[[GoodKit-OSDI26]]）
 
 ATC 2026 的 [[Courier-ATC26]] 从**网络数据面**切入，用影子 IOMMU + 影子 virtqueue 把 `virtio-net`/`vhost-net` 相对 `RunC` 的 **91.7% / 61.4%** 吞吐暴跌拉回到 **9.36×** 提升。OSDI 2026 的三篇工作说明：网络只是嵌套税的一个分项，而且**三个分项的根因与解法互不相同**。
 
@@ -65,7 +60,7 @@ ATC 2026 的 [[Courier-ATC26]] 从**网络数据面**切入，用影子 IOMMU + 
 - **机密性传递税（[[NestedSEV-OSDI26]]）**：与 Janus 目标相反——Janus 为性能让 L0 看得见 L2 的物理布局，Nested SEV 为机密性让 L0 绝不能看见 L2 的密钥与状态。它把「嵌套 SEV」拆成两种信任模型（L0+L1 都不可信 → SEV virtualization 给 L2 独立 SEV context；L0 不可信、L1 可信 → SEV passthrough 共享同一 context 以支持 VM introspection），并用 **emulation-less multiplexing**（SEV context 永远只存在于物理 AMD-SP 内，L0 只做参数翻译）与 **SEV context decoupling**（从 VM 对象上剥离 context，从而不需要 VMPL 也能共享）两项技术实现。代价区间 **0.9%–30%**。
 - **可观测性税（[[GoodKit-OSDI26]]）**：安全容器的价值恰恰是不信任容器内任何东西，因此 in-guest agent 路线自相矛盾；而 out-of-VMM 路线（LibVMI 式 pause/resume）要付 **5.15×–37.6×** 的减速。GoodKit 的解法是把观察者放成同 VMM 下的兄弟虚机，并让观察者**加入 target 内核的同一把锁**来获取一致性——代价是观察者进入了 target 关键路径（两个观察者就能让 target 因 rwlock 写者饥饿而卡死，需 mutualizer 才能解决）。
 
-### 4. 与 ATC 2026 的印证、演进与冲突
+### 4. 跨批次的印证、演进与冲突
 
 - **印证（嵌套税真实且可分项）**：[[Courier-ATC26]] 观察到「CPU 密集几乎无衰减、内存密集可退化两个数量级」，[[Janus-OSDI26]] 用同一句表述作为动机并在 8 个内存密集型应用上复现（多进程负载相对 KVM 提升 **51.8%**）。两者独立把矛头指向 **L0/L1/L2 三层职责划分**而非 Kata 本身——这是对「安全容器在裸金属上几乎无损失」这一前提的强确认。
 - **演进（从「绕开」到「重切」）**：[[Courier-ATC26]] 的策略是**在不修改 L0 宿主机代码的前提下**在 L1 侧做直通（影子 IOMMU + 297 行 L2 内核补丁），本质是**绕开**嵌套；[[Janus-OSDI26]] 则动到 L0（**1,662 行** KVM 改动，新增一个 hypercall），本质是**重新分配职责**。两条路的运维含义不同：前者不动宿主但要求每个直通容器占一个独立 ENI/PCI 接口（需 NIC 感知的混合放置），后者不需要额外硬件资源但要带着 L1/L0 补丁升级。
@@ -74,9 +69,18 @@ ATC 2026 的 [[Courier-ATC26]] 从**网络数据面**切入，用影子 IOMMU + 
 
 > **评测口径提醒**：Janus 的实验室部分只与 Kata-KVM / Kata-PVM 比，与 `RunC` 的对比只出现在生产 Flink（<5%）；Nested SEV 没有 L2 数量扩展性实验，且 BitVisor 恰好只支持单 VM，无法展示其「多 L2」核心卖点。引用「Kata 嵌套开销」时应同时给出 L1 hypervisor 与工作负载形状（多进程 vs 多线程）。
 
-## 四、关联概念与系统脉络
+### 5. 档位化：安全容器从默认隔离降为可选档位
+
+NSDI 2026 的两项工作没有与 Kata 直接对比，但它们把 ATC / OSDI 两个批次默认的「多租户 = 上安全容器」拆成了两个独立选择：
+
+- **隔离强度可以按租户关系分档（[[WasmServerless-NSDI26]]）**。Wasabi 把容器降为**粗粒度编排单元**（默认 6.5 GB 的 WasmBox），细粒度隔离交给 Wasm SFI 与线程级 cgroup，并给出四种可部署档位（跨用户共享 / 同组织 / 同应用 / 同函数）。容器在这里不再承担「租户间不可信代码」这一唯一职责，而是承担两件不同的事：提供第二道墙，以及保留与平台控制面、sidecar 网络、既有容器化应用的互操作。代价是把 TCB 扩到「宿主 OS + 共享 runtime」——一个 WasmEdge 0-day 就是跨租户事件（且论文无攻击实验）。
+- **安全边界不提供性能隔离（[[SpareCPU-NSDI26]]）**。即使 Kata 给出了内核级边界，容器内的 CPU 共享仍然靠 cgroups，而后者已被证明无法同时提高利用率与守住尾延迟（MySQL P99 高出 standalone **250%** / **225%**），中断更是完全不可见（容器网络**中断量达裸机 NIC 的 3 倍**）。要真做性能隔离，需要内核模块、私有 Buffer 集与两阶段亲和（**30 µs** 完成一次核转移）——这与「换个运行时」是两条正交的工作。
+- **对 Kata 的直接含义**：它的适用域从「多租户默认」被收窄为「**不可信租户代码 + 需要内核/硬件边界 + 不需要性能隔离**」三者同时成立；KubeDirect 又提醒，**容器启动快不等于服务就绪快**——沙箱管理器再快也拉不动五段串行控制面（`K8s+` 对 `K8s` 几乎无差异）。
+
+## 三、关联概念与系统脉络
 
 - **核心概念**：[[Serverless-Computing]]、Nested-Virtualization、[[Snapshot-Restore]]、[[AI-Agent-Systems]]、[[Confidential-Computing]]
 - **底层协同组件**：PVM（为嵌套场景中的 Kata-Containers 提供 $L_1$ 软件 CPU/内存嵌套虚拟化底座）、[[QEMU]]（Kata 的设备后端）、[[Firecracker]]（与 Kata 并列的轻量隔离路线）
 - **ATC 2026 相关论文**：[[Unipool-ATC26]]、[[Courier-ATC26]]、[[DeltaBox-ATC26]]
 - **OSDI 2026 相关论文**：[[Janus-OSDI26]]、[[NestedSEV-OSDI26]]、[[GoodKit-OSDI26]]、[[vBPF-OSDI26]]、[[Lamprou-Semisolates-OSDI26]]
+- **NSDI 2026 相关论文**（均为档位与预算口径的旁证，无直接实验对比）：[[WasmServerless-NSDI26]]、[[KubeDirect-NSDI26]]、[[SpareCPU-NSDI26]]

@@ -12,6 +12,8 @@ updated: 2026-11-30
 
 MLSys 2026 的十八篇把边界继续推向四个方向：**把「MoE 比同算力稠密模型慢多少」拆成可加税源**（[[MoE-Serving-Tax-MLSys26]]、[[ProfInfer-MLSys26]]、[[Charon-MLSys26]]）、**重选切分轴**（[[LayeredPrefill-MLSys26]] 的层轴、[[Pragmatic-PD-Disaggregation-MLSys26]] 的实例轴、[[PipelinedSharding-MLSys26]] 的亚层轴）、**在训练栈上消除物化与通信依赖**（[[MoEBlaze-MLSys26]]、[[FP8-Flow-MoE-MLSys26]]、[[FarSkip-Collective-MLSys26]]、[[Event-Tensor-MLSys26]]、[[Guard-MLSys26]]），以及**把配置空间变成可导航的**（[[NEST-MLSys26]]、[[PROMPTS-MLSys26]]、[[LLM-Deployment-Configurations-MLSys26]]、[[AXLearn-MLSys26]]）。它们共同的转向是：不再问「哪个 kernel 更快」，而问「这一次慢在哪个可以命名的物理量上」。
 
+NSDI 2026 的三篇回到本页已有的三条轴，但都把一个看似静态的量改成了**逐迭代的运行时变量**：专家副本按前一迭代热度重排而优化器状态不动（[[Symi-NSDI26]]）、all-to-all 的时间线按本次流量矩阵重算（[[FAST-NSDI26]]）、检查点粒度从「整个状态」切到「可独立重放的算子」（[[MoEvement-NSDI26]]）。
+
 ---
 
 ## 一、问题空间：为什么 MoE 打破了 Dense 系统假设
@@ -55,6 +57,7 @@ MLSys 2026 的十八篇把边界继续推向四个方向：**把「MoE 比同算
 - **请求级局部性聚合**：[[ELDR-ATC26]] 证明同一任务域或语种的请求激活高度重合的专家子集，且单请求 Prefill 激活分布可高度预测其 Decode 专家使用（皮尔逊相关均值 0.69）。通过在 PD 交接时刻做**无损跨 Worker 路由**，可在不修改任何门控权重或精度前提下削减 22.0% 的每步激活专家数。
 - **集群路由与 EP 排布协同**：[[ELDR-ATC26]] 进一步将集群级聚类质心与单解码器内部的 EP 放置耦合——基于每个质心簇的期望激活频次，为每个 `(decoder, layer)` 定制专属的贪心均衡 EP rank 放置（借鉴 METRO），使不同领域的 Decode Worker 在物理专家分片上也匹配其流量轮廓。
 - **把负载倾斜价格化**：[[CRAFT-MLSys26]] 指出 EPLB 的「每层每 GPU 一个副本」是一个不该统一的常数。两条刻画性观察支撑这个判断：各层峰值/均值负载比差异巨大（对照的两个层分别是约 **2.5 倍**与超过 **27 倍**，后者前两名专家合计约占该层总负载 **20%**），而均衡度随副本数**亚线性**增长（层 11、层 12 与层 51 分别在 1、8、16 个副本处饱和）。于是问题被重写成「给定复制显存预算、最大化全局负载均衡度」，用离线重放得到 `L×K` 增益矩阵后按 Multiple-Choice Knapsack 做 DP 求解，再配容量感知的专家分配。收益与代价都很对称：8 节点 DeepSeek-R1-671B 上 goodput 相对 EPLB 平均 **1.15×** 而副本数少 **7.25×**；反过来，过度复制直接吃吞吐——6 节点时 EPLB 的 goodput 平均比仅放置基线低 **46%**，某配置上把 KV cache 压缩 **75%** 后吞吐反低于基线。
+- **把重排周期压到一个迭代（[[Symi-NSDI26]]）**：动机测量显示单层 token 分布能在 **3 个迭代内波动超过 16×**，而搬一次优化器状态（按 GPT3-175B 口径每专家 **27 GB**）与一次迭代同量级，于是既有的自适应复制只能每 50–100 迭代动一次、每次只挪一个副本。Symi 的关键是**优化器状态不跟实例走**：优化器步之后反正要把新权重发给专家槽位，发旧专家的还是新专家的数据量完全一样，于是把状态均匀切分到宿主机内存、副本逐迭代按上一迭代热度重排，通信只多 **1.52%**，`capacity_factor` 因此失去意义（丢弃量比 DeepSpeed/FlexMoE 少 **43–69%**）。它与 [[CRAFT-MLSys26]] 是同一判据的两种代价模型：CRAFT 花显存把倾斜压平，Symi 花宿主机内存与重排，而两者都把「专家复制度」当成可求解的调度变量。
 
 ### 2. 存储/计算解耦与混合并行（Disaggregation & Hybrid Parallelism）
 - **仅解耦稀疏热点、保留稠密主干**：[[InfiniLoRA-ATC26]] 并未将全部 LoRA 或基座拆散，而是精准针对参数随专家数膨胀的 **MoE 专家 FFN（gate/up/down 投影）** 实施远程 LoRA 解耦，而保留 Attention 相关层在本地，利用 MoE 基座较长的 GEMM 窗口通过双层流水线掩盖远程通信（HBM 4 TB/s 读专家权重慢于跨节点 50 GB/s 传激活）。
@@ -67,10 +70,12 @@ MLSys 2026 的十八篇把边界继续推向四个方向：**把「MoE 比同算
 ### 4. 稀疏状态管理：混合版本持久化与版本追赶
 - **零前向通信的紧迫度追踪**：[[MoECatch-ATC26]] 在各 EP rank 本地仅维护 $O(|\mathcal{L}||\mathcal{T}|)$ 的累积路由 token 数 $D^c$ 与连续跳过次数 $D^p$，仅在检查点选择瞬间同步，以几乎零运行期开销识别高价值热专家，并用老化阈值 $\Gamma$ 防止冷专家饿死。
 - **以重放换带宽的恢复语义**：面对部分持久化产生的**混合版本检查点**，[[MoECatch-ATC26]] 在恢复期冻结主干、Router 与已对齐专家，仅为陈旧专家维持梯度与优化器状态，并借此动态放大 `MaxReplayBatch`、将慢速对象存储加载重叠在重放窗口之下，以确定性数据重放换取检查点频率与恢复速度的双重提升。
+- **把快照单元从「专家」细到「算子」（[[MoEvement-NSDI26]]）**：MoC-System 的轮转式部分快照会在恢复时让未快照专家回退到陈旧参数、**丢 token**，其补救（失败后自适应加大快照比例）在高频失败下退化为全量。MoEvement 的依据是「一个算子在 $t$ 时刻的状态由它更早的 FP32 状态加期间更新决定」，于是把专家、非专家算子与门控都当作独立可重放单元：每次迭代只有一小部分算子写 FP32 master + 优化器状态，其余只写 FP16 计算权重（**2 字节 vs 12 字节**），窗口覆盖所有算子恰好一次，单次体积比稠密小约 **55%**；恢复时逐段重放并用 `no_grad` 跳过权重梯度（再省 **33%**），另加**上游日志**把回滚限制在一个 DP 组。10 分钟 MTBF 下 ETTR **0.951–0.964**（Gemini 0.728、CheckFreq 0.672）。与 [[MoECatch-ATC26]] 相比它放弃了「按热度智能选择」，只要求专家热度有倾斜且可排序：按流行度重排对 64 专家模型再涨 **32%**、4 专家模型**零收益**。
 
-### 5. 通信可移植性：EP 脱离 IBGDA 与集合通信语义
+### 5. 通信：脱离 IBGDA、在线调度与集合通信语义
 - **[[UEP-OSDI26]]**：GPU 只写 128-bit 命令，每 GPU 最多 4 个绑核 CPU 线程代为 post GPUDirect RDMA，载荷仍在显存；用 immediate data 在接收侧软件模拟栅栏/顺序，摆脱 NVSHMEM 与硬件 atomic，适配成本从 O(m×n) 降到 O(m)（移植 AMD + EFA 仅 **3 人月**）。EP=32 下 Qwen3-235B-A22B-FP8 吞吐 62K vs NCCL 44K（**+40%**），训练 TFLOPS 超 RCCL **7–36%**；代价是 PCIe 小消息延迟略高于 DeepEP。
 - **[[UCCL-Tran-OSDI26]]**：把 CC、丢包恢复与多路径搬到主机 CPU 用户态，256 QP 多路径 + 32 KB 控制合并；CX_ETH 上 all-to-all 提升 **1.79–4.54×**、DeepSeek-V2-Lite 训练 **+7.5%**。但它假设包基本为 MTU 大小，与 EP 的 **7 KB** token 冲突，且大规模 MoE 只用 trace 仿真。
+- **[[FAST-NSDI26]]**：不走传输层，改时间线。利用快一个数量级的 scale-up 层先把倾斜在服务器内揉平（矩阵塔缩成标量），再对服务器级矩阵做 Birkhoff 分解得到每步一一配对的置换，瓶颈端点全程满速；4 服务器（32 GPU）**25 µs** 出解、EP320（40 服务器）**77 ms**，因此可以每次 alltoallv 重算。AMD 强倾斜下相对 RCCL **1.3–2.6×**、相对 TACCL **2.9–3.8×**，端到端 MoE 训练 EP16→32 快 **1.18–4.48×**。它的边界同样清楚：NVIDIA 随机负载只快 **1.01–1.1×**（NCCL 的 PXN 已在发送侧聚合），均衡 All-to-All 上还慢 **3.4%**，且要求服务器内是对称 fabric（排除 MI250 的 ring 与 V100 的 cube mesh）。三条线——换发起者（UEP）、换控制面（UCCL-Tran）、换时间线（FAST）——彼此正交可直接叠加，但 FAST 需要的 30% staging 缓冲会与 [[SwiftEP-NSDI26]] 式的 buffer 复用争同一块显存。
 
 ### 6. 容量层外移：把专家放到 CPU 侧与端侧显存预算
 - **[[Wang-Hybrid-MoE-Serving-OSDI26]]**：针对质量、prefill、decode、并发四个缺口，用 **SLP** 把专家权重按子层流式搬入 GPU（DeepSeek-V3 有 **44.5K** 个 FP8 张量，靠共享环形缓冲避免分配风暴），decode 用 AVX-512 FP8 GEMV（**947 GB/s**）；**SmallEP** 先 All-Gather token 再本地 gating，使峰值每链路带宽在 $S \le A$ 时低于标准 EP（后者在 CP2+EP2 下 dispatch+combine 占层时间 **31%**）。完整 FP8 DeepSeek-R1 在 1.15 TB DDR5 + 2×RTX 5090 上 **21.5 tok/s**、prefill 可在 30 s 内处理 **45K token**；Q4_K_M 下 **28 tok/s**，约为 KTransformers 的 **1.25×**。
@@ -160,6 +165,7 @@ MoE 的核心机制是「参数容量与激活算力解耦」，而路由维度�
 ## 关联页面
 - **核心论文（ATC 2026）**：[[xMaaS-ATC26]]、[[InfiniLoRA-ATC26]]、[[MoECatch-ATC26]]、[[ELDR-ATC26]]、[[MoE-Lego-ATC26]]
 - **核心论文（OSDI 2026）**：[[UEP-OSDI26]]、[[Wang-Hybrid-MoE-Serving-OSDI26]]、[[Kairox-OSDI26]]、[[Tessera-OSDI26]]、[[CoPilotIO-OSDI26]]、[[RollArt-OSDI26]]
+- **核心论文（NSDI 2026）**：[[Symi-NSDI26]]、[[FAST-NSDI26]]、[[MoEvement-NSDI26]]
 - **核心论文（MLSys 2026）**：[[CRAFT-MLSys26]]、[[MoE-Serving-Tax-MLSys26]]、[[LayeredPrefill-MLSys26]]、[[MoEBlaze-MLSys26]]、[[FP8-Flow-MoE-MLSys26]]、[[FarSkip-Collective-MLSys26]]、[[Event-Tensor-MLSys26]]、[[Guard-MLSys26]]、[[NEST-MLSys26]]、[[PROMPTS-MLSys26]]、[[LLM-Deployment-Configurations-MLSys26]]、[[AXLearn-MLSys26]]、[[Pragmatic-PD-Disaggregation-MLSys26]]、[[PipelinedSharding-MLSys26]]、[[ProfInfer-MLSys26]]、[[Charon-MLSys26]]、[[fabric-lib-MLSys26]]、[[PRISM-MLSys26]]
 - **相关系统与前驱**：METRO、S-LoRA、Punica、[[vLLM]]、[[SGLang]]、MoC-System、MoEvement、MoE-Infinity、MoE-APEX
 - **关联概念**：[[KV-Cache]]、[[Disaggregated-Serving]]、[[Quantization]]、[[GPU-Collective-Communication]]、[[Speculative-Execution]]、Multi-LoRA-Serving、Expert-Offloading

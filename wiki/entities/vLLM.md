@@ -27,6 +27,8 @@ updated: 2026-11-30
 4. **冷启动剖析与生产栈基线对标**：深度解剖 vLLM V1 启动关键路径中的编译与 [[CUDA-Graph]] 瓶颈（[[IgniteServe-ATC26]]、[[Breaking-the-Ice-MLSys26|Breaking the Ice]]），或将 `vLLM (FCFS)`、`vLLM Production Stack + LMCache` 与 `vLLM disaggregated encoder` 作为核心性能对标基线（[[Feather-ATC26]]、[[CacheSched-ATC26]]、[[RPS-Serve-ATC26]]）。
 5. **被测量与被自动化配置**：把 vLLM 当成需要先量清楚、再交给搜索器优化的对象——逐步骤的启动延迟模型（[[Breaking-the-Ice-MLSys26|Breaking the Ice]]）、投机解码在生产 batch 下的真实加速（[[SpecDecode-Bench-MLSys26|SpecDecode-Bench]]）、基础设施变更后的功能翻转率（[[DriftBench-MLSys26|DriftBench]]），以及把量化方案与部署参数联合搜索的自动流水线（[[OPTIKIT-MLSys26|OPTIKIT]]）。这一类的产出不是更快的引擎，而是**关于引擎的数字**，且这些数字普遍低于论文与厂商给出的上限。
 
+**NSDI 2026 把这五种模式收敛回前两类，并且批判口径变了一次**：[[Agentix-NSDI26]]（v0.6.1，约 5K 行）、[[Libra-NSDI26]]（v0.7.2，约 4K 行）、[[JITServe-NSDI26]]（约 2.8K 行）依旧在调度器内改，但都不再拿裸 vLLM 当分母——Agentix 自报相对 `vLLM-opt` **2×**、相对 MLFQ **1.5×**（裸 vLLM 的 8× 里混着前缀缓存），JITServe 把 `Autellix`/`LTR`/`Sarathi-Serve` 当主基线，Libra 同时对标 chunked-prefill 共存式与 PD 分离式。这是对 MLSys 2026 「把基线能力缺口与算法收益拆开」那条要求的直接回应。另外两类交互出现了新的形态：[[HydraServe-NSDI26]] 在 vLLM 上改约 3200 行，但改的**不是调度而是初始化流程**（延后 CPU KV swap 空间分配、用中间结果尺寸直接算空闲显存以跳过在线 profiling、用参数管理器的 GPU 张量覆盖元数据）并把 PP 当启动加速手段；[[Cortex-NSDI26]] 则在 tool call 出口拦截，把 vLLM 当作“模型侧的尾巴”。
+
 ---
 
 ## 二、按改动位置分层的交互全景表
@@ -70,6 +72,11 @@ updated: 2026-11-30
 | [[TriInfer-MLSys26\|TriInfer]] | vLLM 0.11.0 基线 | 分离 encode/prefill/decode 并做 stage 级批调度 | goodput 超 vLLM **1.2–3.7×**（LLaVA-1.5 / LLaVA-NeXT） |
 | [[RaidServe-MLSys26\|RaidServe]] | Standard-TP 基线 | 循环 KV 放置 + Hybrid Attention + 主动 KV 备份 | 相对 Standard TP 吞吐 **1.28×**（LLaMA-70B）；恢复延迟降两个数量级 |
 | [[PipelinedSharding-MLSys26\|PipelinedSharding]] | 反面参照（全量驻留 HBM 的假设） | 亚层切分 + CPU offload + 流水化拷贝 | 2 GB 预算下 qwen235b（磁盘 77 GB）仍达 **7.7 TPS**，直接挑战「权重全在显存」这一前提 |
+| [[Agentix-NSDI26]] | v0.6.1 调度器 + swap kernel | 改调度器为程序级（PLAS/ATLAS）并把逐块 `cudaMemcpyAsync` 聚成一次连续搬运 | 相对 vLLM **8×**（含缓存收益）、vLLM-opt **2×**、MLFQ **1.5×**；swap 次数最多降 **18×** |
+| [[Libra-NSDI26]] | v0.7.2，约 4K 行 | 任意 token 切点（微请求）+ 全局双侧均衡 + chunk 级 append-only 传输 | 相对共存式 goodput **+91%**、相对 PD 分离式 **+61%**；调度开销 <**0.51%** |
+| [[JITServe-NSDI26]] | 约 2.8K 行，保留 API 与 chunked prefill | QRF 长度上界 + GMAX 定价式组批 + 按代价抢占 | token goodput 比 LTR **1.3–1.7×**、比 Autellix **5.3–6.1×**；相对 Sarathi 吞吐达 **96–98%** |
+| [[HydraServe-NSDI26]] | 初始化流程（约 3200 行改造） | 延后 CPU KV swap 分配、用中间结果尺寸跳过在线 profiling、参数管理器覆盖元数据 + PP 流水拉取与 consolidation | 冷启动相对 serverless vLLM **2.1–4.7×**、SLO 达成率 **1.43–1.74×**；TPOT 仅 +1.06× |
+| [[FastServe-NSDI26]] | v0.6.1 基线 | 对照 skip-join MLFQ 与主动 KV 换出 | 自研引擎相对 vLLM 吞吐 **2.1–6.1×**、P95 最多 **8.1×**；作者自述基线为 2023–2024 年状态 |
 
 ---
 
@@ -138,6 +145,8 @@ MLSys 2026 补充了两条不在上述三路径内的答案，它们既不换执
 
 因此「不要在 vLLM 调度器里加策略」这个结论需要限定：**在内存成为第一约束时**，调度层改造的收益会反向；在内存宽裕且瓶颈是信息缺失（输入未到齐、前缀未识别）时，调度层仍是收益最高的改动点。
 
+NSDI 2026 正好落在后一种情形，并给出了两个“换调度对象而非换执行模型”的样本：[[Agentix-NSDI26]] 把调度单位从请求抬到**程序**（累计服务量做优先级，非透视代理指标），[[Libra-NSDI26]] 把请求切成**微请求**（切点成为连续参数）。两者都没有动 kernel 与执行模型，却分别拿到 2× 与 1.9× 量级——这反向印证了上述限定：当瓶颈是「调度器看不见的信息」（程序边界、可切的 token 位置），在引擎内部加策略仍是性价比最高的改动，而与 [[MPK-OSDI26]]、[[BatchGen-OSDI26]] 那种「调度器本身是性能税」的诊断并不矛盾。
+
 ### 6. KV 归属：五条互斥路线共用同一个基线
 
 在「KV 该放在哪」上，已有四条互斥答案与一条粒度更细的新答案，共同参照点都是 vLLM 式「KV 常驻 HBM 的 NoDG 实例」：
@@ -149,6 +158,7 @@ MLSys 2026 补充了两条不在上述三路径内的答案，它们既不换执
 | 搬到 host + graph 化 + 无损预取 | [[ECHO-OSDI26]] | **2.15×**（vs SGLang）/ **4.1×**（vs vLLM） | GPU 池命中率 0.97–0.99 时预取只值 4% |
 | 分层缓存 + 带宽感知调度 | [[Strata-OSDI26]] | **2.6×/2.1×/5×**（同 TTFT 吞吐） | 仅在 prefill 主导时成立（ReviewMT 上 8B 降到 1.7×） |
 | 按头/页粒度条件性分层（只动 decode） | [[FlexiCache-MLSys26\|FlexiCache]]、[[OPKV-MLSys26\|OPKV]] | 显存节省趋于 **70%**，TPOT 34.6 对 71.5（0.4 req/s）；插件化稀疏解码 **+77.39%** | 只优化 decode；FlexiCache 需头间稳定性（不稳定头全量留 GPU）；OPKV 在页大小为 8 时吞吐陡降 |
+| 分层但不粘性（存算解耦） | [[Symphony-NSDI26]] | TPOT 降 **1.4–1.9×**、TTFT 最高 **2.4×**；并发用户数最高 **8×** | 需应用侧 advisory 提示（三行 JS）；仅 8B/13B、8 卡；无 TP/PP 下的按层淘汰语义 |
 
 前四条的共同前提是「一次搬一整层或一整块」；MLSys 2026 的第五条把这个粒度拆到**头与页**，代价是块表从 `(B,N)` 膨胀到 `(B,L,H,N)`（[[FlexiCache-MLSys26|FlexiCache]] 用脏追踪、物理块复用与自写拷贝内核压回成本），或需要引入带阈值约束的集合覆盖近似与每 worker 一个 Sub Block Manager（[[OPKV-MLSys26|OPKV]]）。换来的好处是 **KV 管理第一次被做成插件而不是伪入式改造**：OPKV 在 vLLM v0.7.2 之上用五个回调（`register` / `preprocess` / `select` / `fetch` 等）接入，把「每个稀疏方法各自改一遍 KV 管理」变成一次性容器。这与 ATC 2026 里 [[DittoCache-ATC26]] 式的整体替换形成对照。
 
@@ -183,5 +193,6 @@ MLSys 2026 又给这条判据加了一个反向条件：**能进图不等于该�
 - **MLSys 2026 直接交互**：[[BatchLLM-MLSys26]]、[[BEAM-MLSys26]]、[[Breaking-the-Ice-MLSys26]]、[[SpecDecode-Bench-MLSys26]]、[[Stream2LLM-MLSys26]]、[[OPKV-MLSys26]]、[[FlexiCache-MLSys26]]、[[SpanQuery-MLSys26]]、[[DAS-MLSys26]]、[[OPTIKIT-MLSys26]]、[[Charon-MLSys26]]、[[TriInfer-MLSys26]]、[[RaidServe-MLSys26]]、[[PipelinedSharding-MLSys26]]、[[DriftBench-MLSys26]]
 
 - **OSDI 2026 直接交互**：[[EcoServe-OSDI26]]、[[ECHO-OSDI26]]、[[Strata-OSDI26]]、[[DirectKV-OSDI26]]、[[Prism-OSDI26]]、[[BatchGen-OSDI26]]、[[Hwang-PipelineServing-OSDI26]]、[[Zhang-SimpleScheduler-OSDI26]]、[[MPK-OSDI26]]、[[MoonBright-OSDI26]]、[[StriaTrace-OSDI26]]、[[UEP-OSDI26]]
+- **NSDI 2026 直接交互**：[[Agentix-NSDI26]]、[[Libra-NSDI26]]、[[JITServe-NSDI26]]、[[HydraServe-NSDI26]]、[[FastServe-NSDI26]]、[[Symphony-NSDI26]]、[[DroidSpeak-NSDI26]]、[[PlanetServe-NSDI26]]、[[FlexLLM-NSDI26]]
 - **核心技术概念**：[[LLM-Serving]]、[[KV-Cache]]、[[Prefix-Caching]]、[[Chunked-Prefill]]、[[Disaggregated-Serving]]、[[GPU-Memory-Management]]、[[CUDA-Graph]]、[[Quantization]]、[[MoE]]、[[Long-Context-Inference]]、[[Memory-Tiering]]
 - **新兴交叉领域**：[[AI-Agent-Systems]]、[[RAG]]、[[Serverless-Computing]]、[[Confidential-Computing]]、[[Snapshot-Restore]]、[[LLM-RL-Training]]、[[RDMA]]、[[Speculative-Execution]]、[[Energy-Efficient-Computing]]、[[Kernel-Scheduling]]

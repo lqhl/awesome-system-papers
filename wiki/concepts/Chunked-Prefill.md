@@ -16,6 +16,8 @@ OSDI 2026 又把它推到两个新位置：一是**并行流水线的气泡控�
 
 MLSys 2026 把问题再往上游推了一步：既然切分轴本身就是一个建模选择，那么在 MoE 模型上沿 token 轴切就会把专家权重反复搬（[[LayeredPrefill-MLSys26]]），而 PD 分离之后预填内部仍有「长 vs 短」的同类争抢（[[LAPS-MLSys26]]）。两条工作分别从**换轴**与**换批次角色**回应，与前述块大小调控正交可叠加（§5）。
 
+NSDI 2026 的三篇工作把 chunk 从「引擎内的批组参数」推成**整个系统的预算单位与切分自由度**：[[Libra-NSDI26]] 把切点放到任意 token 位置，于是 chunk 大小与阶段边界由同一套 slover 反解；[[JITServe-NSDI26]] 让 chunk 的**组成**（而不是大小）由长度同质分组决定；[[FastServe-NSDI26]] 则是 chunked prefill 普及前的那一代答案——靠 skip-join 队列让长 prefill 排到低优先级，并明确承认抢占粒度只到一个输出 token、prefill 不可中断。
+
 ---
 
 ## 问题空间与范式演进
@@ -27,6 +29,7 @@ MLSys 2026 把问题再往上游推了一步：既然切分轴本身就是一个
 3. **多模态请求的极端异构与资源效率两难**：多模态大语言模型（MLLM）混合了短文本（约 10–$10^4$ tokens，TTFT 0.01–0.1 秒）、图像（$10^3$–$10^4$ tokens，通常低于 1 秒）与视频/超长文本（$10^4$–$10^5$ tokens 及以上，1–10 秒）。在中等规模共享 GPU 池（如 4× H100）中，FCFS 调度让重型请求垄断算力与显存导致严重队头阻塞；而物理拆分视觉编码与 LLM 节点的分离式部署又导致 60%–70% 甚至高达 60%–80% 的聚合 GPU 算力闲置（[[RPS-Serve-ATC26]] §2.2–§2.3, §4.2）。
 4. **并行维度与全局指标带来的新约束**：实例被 PP 切开后，chunk 调整要等一个 microbatch 走完全部 stage（$D_p$ 轮）才生效，反馈被流水深度延迟并被他 stage 污染（[[Hwang-PipelineServing-OSDI26]] §4.1.2）；而全局路由器若把「已排队 prefill token」当作负载信号（[[Zhang-SimpleScheduler-OSDI26]] §5.1），chunk 越大、暴露的 P-token 越多，请求越可能被推向别处——实例内分块与跨实例路由首次出现显式耦合。
 5. **MoE 上「沿 token 轴切」本身有结构性代价**：一个 chunk 只走提示的一部分 token，却要走完全部 transformer 层，于是每多一个 chunk 就要把命中的专家权重从 HBM 再搬一次。[[LayeredPrefill-MLSys26]] 给出上界：访存流量最多增加 **39%**；微基准里 chunk 512 时 MoE kernel 占预填运行时间一半以上、预填总时长超过 500 ms，而 chunk 到 4096–8192 时 MoE 加载降到 100 GB 以下、预填回落到约 200 ms。更麻烦的是它与 TBT 约束互相绞紧：chunk 512 时每 token 能耗 60 mJ、可承载 1.3 req/s；chunk 2048 能耗降到 32 mJ、可承载 2.6 req/s，但 p99 TBT 从 48 ms 涨到 129 ms 并越过 SLO——作者称之为**稀疏性侵蚀**：大 chunk 让每迭代批超过 256 而几乎激活全部专家，TBT 又限制 chunk 使落到每个专家的 token 远低于 ridge point（100–300 Op/B），MoE 层始终停在访存受限区。
+6. **chunk 的「组成」比「大小」更能决定 TBT**：即使大小固定，同批内输入长度差异也会拖慢每 token 生成（层内各样本负载不均，Flash Decoding 也消不掉），所以「按优先级挑请求」与「按长度同质分组」是必须联合求解的两维问题。[[JITServe-NSDI26]] 的解法是先按 cutoff 保留 priority 不低于 0.95×第 B 高 的候选池，再用大小 B 的滑窗在按输入长度排序后的队列上取总 priority 最大的组，并把调度更新限制在 **50 解码步**（约 300 ms）的帧边界上。它给本页补了一个此前缺席的维度：**chunk 边界不只是时间/带宽单位，也是“批内同质性”单位**。
 
 ---
 
@@ -69,6 +72,9 @@ MLSys 2026 把问题再往上游推了一步：既然切分轴本身就是一个
 - **批次内 token 的分配权（[[RaidServe-MLSys26]]）**：传统 chunked prefill 每个 batch 只允许一个请求的 chunk，长上下文下若输入超过 prefill token 预算（vLLM 2K、SGLang 8K）就退化成「只有一张卡在算 DP attention、其余空转」。RaidServe 改为多请求 chunk 同批，用全局 prefill token 预算 $N$ 约束、token 逐个分给当前负载最低的 rank，成本模型取 $O(N^2 + NL + N)$。
 - **wave 量化与 token 切分（[[TokenWeave-MLSys26]]）**：低延迟服务把每轮 token 数压得很小（vLLM 0.8.5 默认 chunk 2048），于是 tile 级计算-通信重叠反而因 wave 量化而亏本（300 个 CTA 在 132 SM 上均分成两批会从 3 wave 变 4 wave）。TokenWeave 改成 wave-aware 的两路 token 切分 + 融合 RMSNorm 的 AllReduce 核，单迭代最高 **1.28×**、端到端 **1.19×**，并在 1K token 以下自动退回只开融合核。
 - **轮转让 prefill 多拼一批（[[SuperInfer-MLSys26]]）**：常规卸载下长请求长时间霸占显存，新请求失去 chunked prefill 的并发机会；RotaSched 的快速轮转让 prefill 请求获得更多拼批机会，高请求率下吞吐最多 **29.2%**。这说明 chunk 队列不只是一个引擎内部结构，也是与驱逐/换出策略耦合的公共资源。
+- **切点即 chunk 边界（[[Libra-NSDI26]]）**：本页前面各系统把「切多少」当参数、把「切在哪」当常量（实例边界或 prompt 边界）；Libra 把两者统一——切点可落在任意 token 位置，于是 chunk 大小、阶段归属与实例分配是**同一个解**。它对 SLO 的处理顺序也不同：先无条件放入全部 decode（延迟关键），再根据 profile 表反查「还能塞多少 prefill token」（LCU 点）。代价是 chunk 频率上升带来更多跨实例搬运（正文举了 **3×**），但 append-only 语义使这些 chunk 可边算边推送（非重叠传输降低 **94%**）。
+- **chunk 大小要跟着负载分布走（[[ServeGen-NSDI26]]）**：输入长度分布 4 个月内最多漂移 **1.63×**、输出 **1.46×** 且两者独立，因此任何离线调好的 chunk 下界都会过期；反过来它也说明本页许多「离线调参」的结论有自己的时效期。
+- **不让路而是换队列（[[FastServe-NSDI26]]）**：在不允许切 prefill 的前提下，正确做法不是拉大 chunk 而是**把请求直接投到 quantum 够大的队列**（skip-join），否则长 prefill 会把 quantum 一口吃穿、反复触发抢占与重算；它与 chunked prefill 的正面比较只做了图 18 一个（最多 **1.5×**），而那 1.5× 就是「prefill 不可中断」这一假言的代价。
 - **档位即 chunk size（[[PipelinedSharding-MLSys26]]）**：端侧规划器把「每迭代新处理 token 数」离散成 `{1, 4, 16, 32, 64, 512, 1K, ..., 16K}` 的档位，每档预生成三套 CPU/GPU 放置方案并查表；对处于 context 阶段的请求，档位大小顺带充当 chunk size，因此这套机制天然兼容混合批次。
 
 ### 5. 换切分轴、换批次角色、换目标函数
@@ -93,7 +99,7 @@ ATC 与 OSDI 的工作都在「沿 token 轴切多少」的框架内做优化；
 | **投机性与回滚语义** | 消费已产出确定增量，无 Prefill 回滚 | **有投机**：尾部变化直接替换，头部推翻触发 `InvalidateErrorKVCache()` | **无内容投机**：请求 token 确定，显存紧张时触发重计算抢占 | 无回滚；层边界天然对齐 MoE 专家加载单元与 KV 扫描单元 |
 | **主要收益指标** | 端到端耗时降 **40.6%–62.4%**（MAS Deep Research） | 吞吐最高 **2.44×**，重排对数降 **32.5%–52.6%** | 相比 vLLM 延迟降 **5%–30%**，相比分离基线 TTFT 最高降 **9.3×** | SLO 达成率领先 **14%–45%**；每 token 能耗降 **20%–22%**；专家权重流量降 **12%** / **39%** |
 | **主要代价 / 风险** | 敏感度估计依赖局部线性假设与边界裁剪 | 论文未量化实际回滚率与高 QPS 下重算开销 | 被穿插/抢占的 `Rocks` 在均值与尾部承受更高 TPOT | 依赖 decoder-only 各层代价相近的同构假设；高 P:D 或高 CL 时 SLO 将违约 |
-| **跨层约束对照（流水线 / I/O / 全局指标 / 角色）** | [[Hwang-PipelineServing-OSDI26]]：PP 内动态/预测式 chunk + microbatch 再平衡，TP 达成率 1.9% vs PP_static 92.5% | [[Strata-OSDI26]]：`loading_bound` 组批 + delay hit + decode 气泡填充 | [[Zhang-SimpleScheduler-OSDI26]]：P-token 把排队 prefill token 暴露为全局指标 | [[LAPS-MLSys26\|LAPS]]：长/短预填双队列 + CUDA Graph 分桶（RPS 最高 +33%）；[[BEAM-MLSys26\|BEAM]]：chunk 与频率由能耗与双 SLO 联合反解 |
+| **跨层约束对照（流水线 / I/O / 全局指标 / 角色）** | [[Hwang-PipelineServing-OSDI26]]：PP 内动态/预测式 chunk + microbatch 再平衡，TP 达成率 1.9% vs PP_static 92.5% | [[Strata-OSDI26]]：`loading_bound` 组批 + delay hit + decode 气泡填充；[[Libra-NSDI26]]：切点即 chunk 边界，append-only 片段边算边推 | [[Zhang-SimpleScheduler-OSDI26]]：P-token 把排队 prefill token 暴露为全局指标；[[JITServe-NSDI26]]：长度同质分组 + 50 步帧边界 | [[LAPS-MLSys26\|LAPS]]：长/短预填双队列 + CUDA Graph 分桶（RPS 最高 +33%）；[[BEAM-MLSys26\|BEAM]]：chunk 与频率由能耗与双 SLO 联合反解 |
 
 ### 共识与演进脉络
 1. **从「保 Decode」走向「消屏障与压 TTFT」**：Sarathi-Serve 最初用 Chunked Prefill 解决长 Prefill 拖垮同批 Decode 延迟（TPOT）；而在 ATC 2026 这批系统中，Chunked Prefill 的首要价值扩展为**打破跨阶段等待屏障**（[[AgentMesh-ATC26]]、[[TwinCache-ATC26]]）与**在共享集群中为高优先级轻量请求切出低 TTFT 缝隙**（[[RPS-Serve-ATC26]]）。

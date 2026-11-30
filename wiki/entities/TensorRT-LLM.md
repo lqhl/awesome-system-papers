@@ -48,6 +48,8 @@ ATC 2026 对 TensorRT-LLM 的定位是单维度的：它是低比特算子的性
 
 这三根轴的关系是递进的：kernel 强不代表服务好（轴一、轴二），服务好也不代表“同一个模型”还在做同一件事（轴三）。TensorRT-LLM 在三根轴上的位置分别是：算子层长期领先、缓存粒度与执行模型层落后、数值行为层则是一个**不可忽略的离散变量**。
 
+NSDI 2026 没有给出新的算子级对照，但把轴二往前推了一步：[[Symphony-NSDI26]] 把 vLLM 与 TensorRT-LLM 并列归为“无状态丢弃重算（recompute）”的默认实现，并把这笔默认行为第一次量化成可算的账——在 ShareGPT 里会话超 3 轮后，一半以上的 prefill token 是白算的。对一个会话态负载而言，这不是 “缓存粒度慢一点”的问题，而是**默认执行模型就是对负载的错误假设**；相对地，[[Symphony-NSDI26]] 自己用的是 vLLM 作为宿主，TRT-LLM 之所以缺席，是因为它既没有可扩展的 block manager 接口，也没有“把 KV 交给外部管理”的入口。这与 [[Strata-OSDI26]] 对 TRT-LLM-HiCache 的观察同构：粗页（默认 32）与“不支持预热”共同把它排除在热缓存实验之外。
+
 两处保留：一是 Strata 自己也承认「SGLang 引擎在 8B/70B 上因 kernel 差异略逊于 vLLM/TRT-LLM，已把这部分扣除」，即 TRT-LLM 的算子优势被承认为真实存在，只是不足以抵偿缓存与调度层的差距；二是截至 MLSys 2026，**没有任何论文在 H100/B200 上与 TRT-LLM 做性能级或 NVFP4 级对照**，故 ATC 2026 的算子结论既未被推翻也未被复现，只是被绕过了。MLSys 2026 唯一的间接对照来自 [[MixLLM-MLSys26|MixLLM]]：它把 TRT-LLM W4A16 当速度参照，拿到 1.26× 左右，并开着自己的 8-bit 激活；这属于跨配置对比，不足以支撑算子层结论。
 
 ## 详细综合
@@ -71,5 +73,6 @@ ATC 2026 对 TensorRT-LLM 的定位是单维度的：它是低比特算子的性
 - **相关论文**：[[TensorBridge-ATC26]]、[[gKSM-ATC26]]
 - **OSDI 2026 相关论文**：[[Strata-OSDI26]]、[[BatchGen-OSDI26]]、[[ADAngel-OSDI26]]、[[MPK-OSDI26]]
 - **MLSys 2026 相关论文**：[[DriftBench-MLSys26]]、[[MixLLM-MLSys26]]、[[OPTIKIT-MLSys26]]、[[TokenWeave-MLSys26]]
+- **NSDI 2026 相关论文**：[[Symphony-NSDI26]]（将 vLLM/TRT-LLM 的“丢弃重算”默认行为成本化）
 - **相关概念**：[[Quantization]]、[[LLM-Serving]]、[[Serverless-Computing]]、[[GPU-Memory-Management]]
 - **相关实体与生态**：[[vLLM]]、[[SGLang]]、NVFP4、CUTLASS

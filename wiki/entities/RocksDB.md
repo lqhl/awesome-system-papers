@@ -9,11 +9,11 @@ updated: 2026-11-30
 
 # RocksDB
 
-**RocksDB** 是基于 LSM-Tree 架构的高性能嵌入式键值（Key-Value）存储引擎，广泛用于持久化内存与 NVMe SSD 场景下的高速点查、范围扫描及分布式存储元数据管理。由于其同时具备复杂的内存数据结构（如 Arena、MemTable 与 `HashSkipList`/Inline SkipList）、后台多线程 compaction 机制以及多层级物理存储映射，RocksDB 在 USENIX ATC 2026 多篇系统论文中被作为**核心优化对象**、**分布式存储重构参照**与**并发性能诊断/存储栈评估负载**。
+**RocksDB** 是基于 LSM-Tree 架构的高性能嵌入式键值（Key-Value）存储引擎，广泛用于持久化内存与 NVMe SSD 场景下的高速点查、范围扫描及分布式存储元数据管理。由于其同时具备复杂的内存数据结构（如 Arena、MemTable 与 `HashSkipList`/Inline SkipList）、后台多线程 compaction 机制以及多层级物理存储映射，RocksDB 在 USENIX ATC 2026 多篇系统论文中被作为**核心优化对象**、**分布式存储重构参照**与**并发性能诊断/存储栈评估负载**。到 NSDI 2026，它的重心又向东退了一步：一边被当作**可被拆开重组的存储层**（[[XLL-NSDI26]] 同时改 RocksDB 与 rust-rocksdb 共约 2,200 行，把值载荷移到跨层共享日志），一边继续充当**网卡卸载与迁移场景的负载**（[[Pyrocumulus-NSDI26]]、[[NVMeoF-SAN-NSDI26]]）。
 
 ---
 
-## 在 ATC 2026 研究中的主要角色
+## 作为被改造的引擎：四条内部战线
 
 1. **面向 NVMe FDP 的核心优化对象（[[FDP-Rocks-ATC26]]）**：
    RocksDB 原生已支持 NVMe Flexible Data Placement（NVMe-FDP），默认按 LSM-Tree 层级静态映射 placement handle（$L_0/L_1 \to$ MEDIUM，$L_2 \to$ LONG，$L_3$ 及更深层 $\to$ EXTREME）。[[FDP-Rocks-ATC26]] 指出这种静态层级代理在非年龄导向 compaction 选靶（如 `kMinOverlappingRatio`）、跨层被动卷入与归并热冷混杂下会严重失效，并在 RocksDB 内部实现了内存预构建 SSTable 与 XGBoost 寿命推理、正寿命余量最大堆纠偏选靶及双模式自适应反馈控制器。
@@ -26,7 +26,7 @@ updated: 2026-11-30
 
 ---
 
-## ATC 2026 相关论文对比与发现汇总
+## 四条战线的量化结果
 
 | 论文 | 涉及模块 / 实验场景 | 关键量化结果 | 核心发现 / 改进方向 |
 |---|---|---|---|
@@ -40,7 +40,7 @@ updated: 2026-11-30
 
 ---
 
-## 在 OSDI 2026 论文中的角色总览
+## 作为负载发生器与外围瓶颈的暴露面
 
 OSDI 2026 里 RocksDB 的重心发生了一次**外移**：ATC 2026 主要把它当作「被改造的引擎」（FDP 映射、Arena 布局、嵌入式后端），OSDI 2026 则更多把它当作**负载发生器**、**系统成分**与**引擎外部瓶颈的暴露面**（过载控制、内核页回收、文件系统脏页路径）。同一引擎被切成了两套不同的问题。
 
@@ -57,11 +57,20 @@ OSDI 2026 里 RocksDB 的重心发生了一次**外移**：ATC 2026 主要把它
 
 除上表外，RocksDB 还以更轻的方式出现：[[Ambulance-OSDI26]] 在 Sei 生产 BFT 部署中用它存 payload（§6）；[[DPA-Store-OSDI26]] 只借用 YCSB 的 Zipf 偏斜作为假设来源；[[Espresso-OSDI26]] 拿它做 NUMA 交叉验证（db_bench 下比 `Shrunk` 高 **24.8%**，图 19）；[[BALBOA-OSDI26]]、[[FARLock-OSDI26]]、[[WriteGuards-OSDI26]]、[[ValScope-OSDI26]] 则把它当作「解耦 KV / 引擎侧改动载体 / 另一条测试谱系」的坐标。
 
+NSDI 2026 里这三种用法同时出现，且多了一条新的：**被拆开重组成引用层**。
+
+| 论文 | RocksDB 的角色 | 配置 / 测试床 | 关键量化 | 揭示的张力 |
+|---|---|---|---|---|
+| [[XLL-NSDI26\|XLL]] | **内部被拆开**：KV-LSM 去掉 WAL、值载荷外移到跨层共享日志 | TiKV 5.4 + RocksDB（共 1,073 行改动）+ rust-rocksdb 1,104 行；CloudLab 5 节点、三副本、NVMe、`ext4` | 前台写放大相对 TiKV 降 **73%**；1 KB / 16 KB Load 吞吐约 **2.9× / 3.2×**；去掉 targeted read 会多读 **7×** 数据、多耗 **36×** CPU | `PutExternal` 必须与 group commit 对齐（按线程维护 offset 状态），GC 必须先 flush memtable；写放大的测量避开了 compaction |
+| [[Pyrocumulus-NSDI26\|Pyrocumulus]] | 迁移窗口内的共跑负载 | db_bench `readwhilewriting`，30 B key / 30 KB value | 迁移期间 p99.99 只升 **1.4%**（Host Controlled 升 **9.8%**） | 主机侧污染会直接从数据库尾延迟里显现——RocksDB 在这里是「主机资源争抢的放大器」 |
+| [[NVMeoF-SAN-NSDI26\|NVMe-oF SAN]] | 真实应用（BlobFS + RocksDB） | 2 存储节点 / 8 块 NVMe / 4 客户端共 8 实例；YCSB 1000 万 1 KB、Zipf 0.99 | 无交换 SAN 吞吐与交换式几乎相同，但平均 / 99.9 分位延迟低 **28.3% / 25.0%** | 存储栈的网络路径会直接改写“引擎性能”——同一引擎在不同 fabric 上得到不同结论 |
+
 ### 印证、演进与一次口径反转
 
 - **印证「引擎外部瓶颈」（演进）**：ATC 2026 的 [[SeaStore-ATC26]] 用「彻底移除嵌入式 LSM」解决多核 CPU 瓶颈；OSDI 2026 的 [[DeLFS-OSDI26]] 与 [[MAC-OSDI26]] 证明同一件事的两种外因——**文件系统锁**（1.78×）与**内核元数据遍历**（p99.99 −97%/−98%）可以在完全不碰引擎的前提下再造同量级瓶颈。三者合起来把「RocksDB 慢」重新定义为「RocksDB 所在路径慢」。
 - **从「单机数据结构」到「资源竞争主体」（演进）**：[[Svalinn-OSDI26]] 把 RocksDB 变成显式的 $R_{\text{mem}}$ 消费者：13–14 个并发就吃满 180 GB/s，同时把 CPU 周期浪费在 stall 上，使 CPU 利用率成为**假瓶颈**。这与 ATC 2026 [[HeapLENS-ATC26]] 的 Arena/缓存行工作恰成上下游：HeapLENS 让每次访存更值钱，Svalinn 让每次访存更少浪费。
-- **「RocksDB 负载」的口径分裂（冲突）**：[[SBB-OSDI26]] 自认关日志 + 全内存恰好消掉了 compaction 与 write stall；[[Ambulance-OSDI26]] 只把它当 payload 存储；[[DPA-Store-OSDI26]] 只用它的 YCSB 偏斜。OSDI 2026 里至少存在**四种互不可比的「RocksDB 负载」**。与 [[Scalpel-ATC26]] 的提交粒度回归合看，结论是：RocksDB 作为基准必须携带**版本 + 配置指纹**。
+- **「RocksDB 负载」的口径分裂（冲突）**：[[SBB-OSDI26]] 自认关日志 + 全内存恰好消掉了 compaction 与 write stall；[[Ambulance-OSDI26]] 只把它当 payload 存储；[[DPA-Store-OSDI26]] 只用它的 YCSB 偏斜。OSDI 2026 里至少存在**四种互不可比的「RocksDB 负载」**。与 [[Scalpel-ATC26]] 的提交粒度回归合看，结论是：RocksDB 作为基准必须携带**版本 + 配置指纹**。NSDI 2026 又添了两种配置：[[Pyrocumulus-NSDI26]] 用 `readwhilewriting` 测主机争抢，[[NVMeoF-SAN-NSDI26]] 用 Zipf 0.99 测 fabric 路径——两者都未关日志，与前四种同样不可比。
+- **从「被改造的引擎」退回「被引用的存储层」（演进）**：[[XLL-NSDI26]] 是 ATC 2026 内部战线的延伸，也是它的反面：它不再优化 compaction 或内存布局，而是让状态机层只存 16 字节 locator，值载荷由共识日志兼任——引擎从「数据的家」降级成「引用的索引」。代价是可行域极窄：它需要层次之间有固定时间流向（Raft 先写、状态机后引用）、需要编译器能生成字段 offset，且依赖 `ext4` 前缀一致性兜住部分写入。
 - **FDP 线索中断（空白）**：本届无一篇 FDP/ZNS 论文——[[Espresso-OSDI26]] 只把 OCSSD/ZNS 当可扩展性反例（16 核 DPU 挂到 **4 块**即饱和），[[DeLFS-OSDI26]] 明言未在 ZNS 上验证。因此 [[FDP-Rocks-ATC26]] 的「按层静态映射 vs 寿命跨度重叠」问题在 OSDI 2026 **既未被复现也未被推翻**。
 
 ---
@@ -81,4 +90,5 @@ OSDI 2026 里 RocksDB 的重心发生了一次**外移**：ATC 2026 主要把它
 
 - **核心论文**：[[FDP-Rocks-ATC26]]、[[SeaStore-ATC26]]、[[HeapLENS-ATC26]]、[[Scalpel-ATC26]]、[[AccFS-ATC26]]、[[BigData-Storage-ATC26]]
 - **OSDI 2026 相关论文**：[[Svalinn-OSDI26]]、[[MAC-OSDI26]]、[[Arctic-OSDI26]]、[[DeLFS-OSDI26]]、[[LogDrive-OSDI26]]、[[DeclarativeIO-OSDI26]]、[[Xkernel-OSDI26]]、[[SBB-OSDI26]]、[[Ambulance-OSDI26]]、[[DPA-Store-OSDI26]]、[[Espresso-OSDI26]]
+- **NSDI 2026 相关论文**：[[XLL-NSDI26]]、[[Pyrocumulus-NSDI26]]、[[NVMeoF-SAN-NSDI26]]
 - **核心概念与关联系统**：LSM-Tree、NVMe-FDP、Write-Amplification、Compaction-Policy、Data-Placement、Memory-Layout、Cache-Locality、[[Ceph]]、BlueStore、[[CXL]]、[[Redis]]

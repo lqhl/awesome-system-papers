@@ -1,10 +1,10 @@
 ---
 type: catalog
-title: 核心概念索引（55 篇）
+title: 核心概念索引（60 篇）
 updated: 2026-11-30
 ---
 
-# 核心概念索引（55 篇）
+# 核心概念索引（60 篇）
 
 跨论文提炼的系统机制与技术主题目录。返回首页见 [[index]]。
 
@@ -21,6 +21,7 @@ updated: 2026-11-30
 - [[Confidential-Computing]] — 机密计算与 TEE：机密性之外的可问责性、差分隐私效用与映射免加密
 - [[Congestion-Control]] — 网络拥塞控制：端侧算法、交换机信号与 ML 流量的低熵突发
 - [[Consensus-Protocols]] — 共识协议：故障检测范式（超时 vs 赛跑）、快路径可插拔性与定序正确性条件
+- [[Datacenter-Network-Design]] — 数据中心网络架构与运营：拓扑、卸载点、设计到配置的物化与运维孪生四层嵌套
 - [[Diffusion-LLM]] — 扩散语言模型：并行去噪的步数与双向注意力不可缓存，两条独立的一阶延迟项
 - [[Disaggregated-Memory]] — 分离式内存与内存池化：无一致性共享内存上的对象、缓存与同步三难
 - [[Disaggregated-Serving]] — 分离式推理 (PD Disaggregation)：阶段边界的三次重构与「双重分离税」
@@ -45,6 +46,7 @@ updated: 2026-11-30
 - [[Memory-Observability]] — 内存与资源可观测性：观测→动作闭环时延分层与语义获取层位
 - [[Memory-Safety]] — 内存安全与隔离：可验证分配器、TCB 收缩与副作用截获
 - [[Memory-Tiering]] — 分层内存管理：热度信号的双重失真与对象级布局/回收解耦
+- [[Microservice-Systems]] — 微服务与集群管理：冗余容量、控制面可扩展性、收益外推与运维程序可靠性
 - [[MoE]] — 混合专家模型：通信可移植性、容量层外移与训练侧异构
 - [[Model-Parallelism]] — 模型并行：并行度从编译期常量变为运行时变量，与表达层/调度层之争
 - [[Network-Telemetry]] — 网络遥测与测量：弃权作为一等公民，与数据落中心还是端侧
@@ -54,6 +56,7 @@ updated: 2026-11-30
 - [[Quantization]] — 模型与 KV Cache 量化：位划分参数化、量化进入容量账本，与瓶颈从 I/O 转向 compute
 - [[RAG]] — 检索增强生成：检索、重排与上下文拼装的系统级协同
 - [[RDMA]] — RDMA 远程直接内存访问：固定功能网卡的三重语义赤字与控制面归属五分方案
+- [[Real-Time-Media]] — 实时媒体传输与会话控制：同一 deadline 下的编码器、传输与边缘成本结构
 - [[Semantic-Caching]] — 语义缓存：以语义等价替代精确匹配的复用机制
 - [[Serverless-Computing]] — Serverless 计算与冷启动优化：从 VM 边界到进程与续延边界
 - [[Snapshot-Restore]] — 快照恢复与热迁移：快照粒度从 VM → 进程 → 续延的演进
@@ -61,5 +64,7 @@ updated: 2026-11-30
 - [[Speculative-Execution]] — 推测执行：按回滚代价分四层，净收益 = 命中×节省 − 失败×回滚 − 常驻税
 - [[Static-Program-Analysis]] — 静态程序分析：在动态语言与无类型环境中的复兴
 - [[Storage-Reliability]] — 存储可靠性：可靠性职责住在哪一层，与五个数量级的延迟判据
+- [[Traffic-Engineering]] — 流量工程与路由优化：目标函数可解性、执行位置、容量不确定性与域间引流
 - [[VM-Isolation-and-Introspection]] — VM 隔离与内省：隔离边界重划与观察者自身放在哪
+- [[Wireless-Networks]] — 无线与移动网络：标准与实现的自由度、最后一跳排队、频谱与多连接
 - [[eBPF]] — eBPF 内核扩展与可观测性：从一等调度对象到多租户虚拟化

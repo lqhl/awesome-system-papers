@@ -13,9 +13,11 @@ updated: 2026-11-30
 
 六篇工作的共性不在并行维度本身，而在**分片与其它结构之间的耦合**：分片粒度必须与结构对齐（量化块、低秩瓶颈、expert 数、层数），否则省下的算力会被多余的集合通信和 padding 吃掉。[[BOOST-MLSys26]] 给出了最干净的诊断——**3B 规模以上、用 2 卡以上时全秩 TP 反而比 vanilla 低秩 TP 快约 25%**，即低秩省下的 FLOPs 被额外通信与低算术强度全部回收。另外五篇各自在不同的耦合处动手：分片粒度（[[veScale-FSDP-MLSys26]]）、通信窗口（[[DreamDDP-MLSys26]]）、弹性扩容（[[FlexTrain-MLSys26]]）、异构流水线（[[Zorse-MLSys26]]）与非对称切分（[[HexiScale-MLSys26]]）。
 
+更晚一批（NSDI 2026）把同一骨架当作**运行期被反复重配的对象**：[[FAST-NSDI26]] 直接复用 Megatron 本来就要 all-gather 的 `num_global_tokens_per_expert` 当调度输入、接口对齐 `all_to_all_single`；[[PipeMorph-NSDI26]] 在 Megatron + ZeroBubble 上重排 1F1B 的 warm-up 前向配额；[[MuxTune-NSDI26]] 把多个 PEFT 任务塞进同一份 1F1B 模板；[[RollPacker-NSDI26]] 拿 Megatron v0.12.2 当训练器却按 rollout 轮次重选 (TP,PP,CP)；[[HeteCCL-NSDI26]] 把 TP 集合通信接到合成调度上（MSCCL 后端、纯 TP 的 GPT-3 1.3B–45B）。它们的共同点是把耦合面从「分片与结构」移到**并行度与运行期信号**之间。
+
 ---
 
-## 一、五个被改动的耦合面
+## 一、六个被改动的耦合面
 
 | 耦合面 | 症状 | 谁在回答 | 量化锚点 |
 |---|---|---|---|
@@ -24,6 +26,7 @@ updated: 2026-11-30
 | 同步频率 vs 通信暴露 | 全局同步点把通信推到无处可藏 | [[DreamDDP-MLSys26]] | 相对 ASC-WFBP **1.73–5.22×**，wall-clock 最高 **3.91×** |
 | 并行度 vs 精度一致性 | 改并行度即改浮点归约顺序 | [[FlexTrain-MLSys26]] | 只调 PP 时 JCT **1.55–1.73×**，且 loss 曲线与基线完全相同 |
 | 同构假设 vs 异构硬件 | 对称切分让最弱卡决定整条流水线 | [[Zorse-MLSys26]]、[[HexiScale-MLSys26]] | 最高 **3×** 吞吐；MFU 差距最小 **0.3%**、平均 3.5% |
+| 并行度与调度模板 vs 运行期信号 | 并行度与模板在编译期定下，但每轮的 KV 压力、任务组合与链路延迟都在变 | [[RollPacker-NSDI26]]、[[MuxTune-NSDI26]]、[[PipeMorph-NSDI26]] | 逐轮抬 TP 相对固定 TP=1 平均 **1.9×**；4 任务交错把利用率 82.5%→**97.8%**；有 straggler 时相对 ZB **1.76×** |
 
 ---
 
@@ -69,6 +72,15 @@ No-Op 还顺手解决了 MTP（多 token 预测）的负载失衡：MTP 模块�
 
 [[HexiScale-MLSys26]] 走得更远，直接放弃对称性：每条流水线独立初始化 TP 组与层数，每个 stage 选一个**到相邻 stage 通信延迟最小**的 leader GPU，前向时 leader 把激活发给下一 stage 的 leader、后者在本地 TP 组内广播——于是「高带宽机器内部做 TP、低带宽机器只做 PP」成为合法配置。非对称梯度同步取**最小的梯度尺寸**为基准、把更大的梯度再切块到同一尺寸，在 DP 组的子集上同步。整体布局用 k-way 多层图划分（顶点权重是算力、边权是带宽，heavy edge matching 把高带宽的卡并到一起）加 top-k 贪心排 stage 顺序。
 
+### 6. 并行组与调度模板：从编译期常量到运行期参数
+
+前五个耦合面改的是「怎么切」，这一面改的是「切完能不能变」。三条证据指向同一件事：
+- **骨架本身被做成可查询的接口**：[[FAST-NSDI26]] 不需要新的集合通信——Megatron 算接收计数与偏移时本来就要 all-gather `num_global_tokens_per_expert`，把这份全局计数直接当调度矩阵，于是“无需中心协调”落地；代价是它只能用于会物化流量矩阵的框架。
+- **模板被重排而不是重写**：[[PipeMorph-NSDI26]] 在 Megatron + ZeroBubble 上把「warm-up 前向配额」当成可调参数（5.3K 行），因为它证明气泡率由 slackness 而非调度族决定；[[MuxTune-NSDI26]] 则因为 PEFT 前后向耗时接近，用一套**静态**模板就够（14K 行基于 Megatron + hook + CUTLASS kernel）。
+- **并行组开始逐轮变**：[[RollPacker-NSDI26]] 的 rollout 侧 TP 按抢占计数翻倍/减半（约束在单机内）、训练侧仍用 Megatron 的固定 (TP,PP,CP)，于是“一份并行组活整个训练”在 RL 后训练里已经不成立。
+
+这与前面 [[veScale-FSDP-MLSys26]]、[[FlexTrain-MLSys26]] 的结论是同一趋势的两层：前者改的是**分片布局**，后者改的是**并行度本身**，而 NSDI 这一批把两者都推到了「按轮次重算」。
+
 ---
 
 ## 三、判据与边界
@@ -80,6 +92,7 @@ No-Op 还顺手解决了 MTP（多 token 预测）的负载失衡：MTP 模块�
 5. **异构的对照物必须对齐峰值算力**。[[HexiScale-MLSys26]] 把同构基线与异构实验的总峰值 FLOPS 对齐到几个百分点以内（1.36%、1.59%、4.67%），才敢报「MFU 差距最小 0.3%、平均 3.5%」；而它的对照是**以太网互联的同构基线**，同构 RDMA 基线明显更高——论文自己把差距归因于机器间约 0.7 GB/s 的互联。
 6. **规划器误差要落在可决策的区间内**。[[Zorse-MLSys26]] 的规划 3 分钟内完成、延迟与显存模型误差都低于 10%；[[veScale-FSDP-MLSys26]] 的布局规划 <0.3 秒；[[HexiScale-MLSys26]] 的解析代价模型把网络延迟项也加进去，理由是异构环境下 micro-batch 多、NCCL 调用次数上升。三者都在说同一件事：**规划开销必须远小于它省下的时间**。
 7. **下放的瓶颈会转移**。[[Zorse-MLSys26]] 的激活下放要求 **130 GB** host memory（其 AWS 8×A100 机器提供 1152 GB），每卡 PCIe 上行 16 GB/s 才使 CPU-GPU 传输不成为瓶颈；下放开销实测低于 3%。这条账在消费级节点上会立刻翻转。
+8. **「一份模板伺奉整个训练」的前提正在失效**。[[PipeMorph-NSDI26]] 的重调度只在迭代边界发生、切换要排空流水线，作者自认与最优解仍差约 **5%**；[[RollPacker-NSDI26]] 的 TP 阈值（>1.05× 翻倍、连续四步零抢占减半）没有任何敏感性分析，且 TP 被限在单机内；[[MuxTune-NSDI26]] 的模板是静态的（因为 PEFT 前后向耗时接近），一旦任务混合里出现全参微调就不再成立。三者都在拿模板换开销，**换的频率上限由「重构一次要多久」决定**，而这个量三篇都没测。
 
 ---
 
@@ -93,4 +106,5 @@ No-Op 还顺手解决了 MTP（多 token 预测）的负载失衡：MTP 模块�
 - [[PyTorch]]：[[veScale-FSDP-MLSys26]] 的 baseline 是 FSDP1/FSDP2 与 Megatron-FSDP，RaggedShard 作为 DTensor placement 复用 PyTorch 分布式栈。
 - [[TPU]]：[[Charon-MLSys26]] 的并行 pass 直接对齐 Megatron 的 TP/PP/DP 语义，[[FlexTrain-MLSys26]] 的实现是 9000+ 行、构建在 Megatron 之上。
 - [[LLM-RL-Training]]：[[DreamDDP-MLSys26]] 的收敛性证明与 [[FlexTrain-MLSys26]] 的精度一致性都属于「训练正确性」这一维。
+- **NSDI 2026 相关论文**：[[FAST-NSDI26]]（复用 token 计数与 `all_to_all_single`）、[[PipeMorph-NSDI26]]（Megatron + ZeroBubble 上的 slackness 重排）、[[MuxTune-NSDI26]]（hTask 塞进同一份 1F1B）、[[RollPacker-NSDI26]]（Megatron v0.12.2 作训练器）、[[HeteCCL-NSDI26]]（TP 集合通信换成合成调度）。
 - [[MLSys-2026]]：本页证据的出处索引。

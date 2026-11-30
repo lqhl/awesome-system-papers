@@ -13,7 +13,7 @@ updated: 2026-11-30
 
 在 **ATC 2026** 收录的多篇 Serverless LLM 推理与基础设施论文中，ServerlessLLM 既被广泛用作冷启动加载优化与权重局部性调度的**标准对比基线**，也作为揭示「权重加载之后/之外新瓶颈」的**参照系与互补对象**。
 
-再往后一批工作的 7 篇引用里，ServerlessLLM 的角色再次位移：它不再是「被比较的系统」，而是**被吸收的组件**（[[BatchGen-OSDI26|BatchGen]] 直接复用其内存映射检查点格式）与**被加速的对象**（[[Umap-OSDI26|Umap]] 把权重加载推到存储原语层），且唯一给出直接对比的[[Prism-OSDI26|Prism]] 判定它在四个基线中 **TTFT SLO 达成率最差**。MLSys 2026 的 [[FaaScale-MLSys26]] 把这个位移推到下一层：它不只说「加载更慢」，而是说**加载期间本来就可以开始服务**，于是 ServerlessLLM 那条「先加载再服务」的路由径成为可选项而非前提。
+再往后一批工作的 7 篇引用里，ServerlessLLM 的角色再次位移：它不再是「被比较的系统」，而是**被吸收的组件**（[[BatchGen-OSDI26|BatchGen]] 直接复用其内存映射检查点格式）与**被加速的对象**（[[Umap-OSDI26|Umap]] 把权重加载推到存储原语层），且唯一给出直接对比的[[Prism-OSDI26|Prism]] 判定它在四个基线中 **TTFT SLO 达成率最差**。MLSys 2026 的 [[FaaScale-MLSys26]] 把这个位移推到下一层：它不只说「加载更慢」，而是说**加载期间本来就可以开始服务**，于是 ServerlessLLM 那条「先加载再服务」的路由径成为可选项而非前提。NSDI 2026 的 [[HydraServe-NSDI26]] 则在同一层上给了一个相反方向的增量：不改「先加载再服务」，而是把**加载本身并行化**（按层分发到多个流水线 worker 拉取，再合并回单机）——它是对 ServerlessLLM 的**正向细分**而非否定。
 
 ---
 
@@ -26,6 +26,7 @@ updated: 2026-11-30
 | **[[Festina-ATC26]]** | 能耗与空间共置调度基线 | 指出仅追逐吞吐与延迟、锁定高频点且忽视多模型频率偏斜的共置策略会造成严重能耗浪费 | ServerlessLLM 归一化能耗最高达 Festina 的 **1.56×**；SLO 达成率落后最多 **27%** |
 | **[[HybridFaaS-ATC26]]** | 扩缩容谱系参照对象 | 归类为“多级存储加速冷启动 + 纯副本扩缩容”，指出纯 DP 副本在单卡共置多模型时的显存墙局限 | 以最小 TP + 均衡 PP + 突发 DP 替代纯副本换入换出 |
 | **[[CacheFS-ATC26]]** | 单机加载 vs. 集群缓存对比 | ServerlessLLM 侧重单机本地多级存储检查点加载，CacheFS 将模型权重缓存拓展至跨节点 P2P 内存协同 | 通过跨节点内存协同与主动 `preload` 降低大规模弹性扩容读耗时 |
+| **[[HydraServe-NSDI26]]** | **直接对比基线（NSDI 2026）** | ServerlessLLM 将全部服务器内存用于缓存、跑在 Kubernetes 上，且被预创建容器以消除容器开销 | 冷启动相对 serverless vLLM 降 **2.1–4.7×**、相对 ServerlessLLM 降 **1.7–3.1×**；即便只开单 worker 也不劣于带缓存的 ServerlessLLM |
 
 ---
 
@@ -87,6 +88,12 @@ PipeCast 的做法是 pipelined multicast inference：k → N 分发把节点切
 
 与本页主线的关系是一次**前提层的否定**：ServerlessLLM 的整条路径（本地多级存储、流水线加载、按权重局部性调度）都以「必须凑齐完整模型才能服务」为前提，而 FaaScale 把这个前提本身当作可选项。它与 Prism 那条结论互补——Prism 证明换入换出在 TTFT SLO 低至 **0.04–0.13 s** 的场景根本不可行，FaaScale 则证明连「等加载完」这一步都可以不等。
 
+### 7. 与 HydraServe 的分岔：把带宽聚合起来，而不是把等待藏起来
+
+[[HydraServe-NSDI26]] 和 FaaScale 在同一个前提上做出了相反的选择：两者都接受「先拿到模型才能服务」，但 FaaScale 把**传输窗口**变成流水线执行窗口，HydraServe 则把**传输本身加速**——它注意到 serverless 定价按 GPU 计，单 GPU 单价最低的档位只给 20 Gbps，于是把模型按层切开分发到多台服务器并行拉取，借流水线并行把等效带宽推到随服务器数线性增长；拉取完再通过 pipeline consolidation 把在飞请求连同 KV 合并回单机全量模型，避开 GPU 共卡对稳态 TPOT 的拖累。
+
+两条路的收益与代价形状不同，但都指向同一件事：**冷启动的瓶颈不在单个环节，而在“哪个资源类型最便宜”**。FaaScale 靠组播把网络扇出复用；HydraServe 靠多开 worker 把显存换成带宽，并明说“把网络升级那种只在冷启几十秒用到的容量”不划算。对 ServerlessLLM 的含义是：它赌的“就近本地多级存储”只是两种赌法之一，而 HydraServe 的对照实验显示，即便完全不依赖本地缓存，只靠并行拉取与阶段重叠也能超过带缓存的 ServerlessLLM。
+
 ---
 
 ## 关联概念与系统
@@ -96,3 +103,4 @@ PipeCast 的做法是 pipelined multicast inference：k → N 分发把节点切
 - **ATC 2026 相关论文**：[[gKSM-ATC26]]、[[IgniteServe-ATC26]]、[[Festina-ATC26]]、[[HybridFaaS-ATC26]]、[[CacheFS-ATC26]]
 - **MLSys 2026 相关论文**：[[FaaScale-MLSys26]]（pipelined multicast inference，把传输窗口当服务窗口）
 - **OSDI 2026 相关论文**：[[Prism-OSDI26]]、[[BatchGen-OSDI26]]、[[Umap-OSDI26]]、[[Nixie-OSDI26]]
+- **NSDI 2026 相关论文**：[[HydraServe-NSDI26]]（把模型拉取按层并行化，再把流水线合并回单机）
