@@ -2,11 +2,12 @@
 type: synthesis
 title: Diffusion-LLM 与块并行解码原生 Serving 运行时
 kind: research-proposal
+status: deprecated
 tags: [research-proposal, diffusion-language-model, llm-serving, kv-cache, continuous-batching, roofline, speculative-decoding]
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
-# Diffusion-LLM 与块并行解码原生 Serving 运行时
+# [Deprecated] Diffusion-LLM 与块并行解码原生 Serving 运行时
 
 > **定位**：对应 [[Small-Lab-AI-Infra-Research-2026]] **方向 2B**，瞄准 **MLSys / ATC / OSDI** 的轻量级系统运行时提案。不从零造轮子，而是基于 [[SGLang]] / [[vLLM]] 增量改造，用 **2 个极简核心原语**解决块并行解码（Block-Diffusion 与混合 AR-Diffusion）在多请求高并发 Serving 中的异步收敛气泡、双态 KV 显存失配与大 Batch 算力墙问题。
 

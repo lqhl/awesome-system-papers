@@ -2,11 +2,12 @@
 type: synthesis
 title: PCIe 无 NVLink 集群的压缩式 MoE 通信栈与并行策略分水岭
 kind: research-proposal
+status: deprecated
 tags: [research-proposal, moe, pcie, expert-parallelism, compression, collective-communication, llm-serving]
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
-# PCIe 无 NVLink 集群的压缩式 MoE 通信栈与并行策略分水岭
+# [Deprecated] PCIe 无 NVLink 集群的压缩式 MoE 通信栈与并行策略分水岭
 
 > **定位**：瞄准 **MLSys / ATC**（若分水岭刻画与端到端闭环足够扎实可冲 **OSDI**）的精干系统研究提案（对应 [[Small-Lab-AI-Infra-Research-2026]] 方向 3B）。不堆砌复杂调度框架，直面 PCIe 无 NVLink 多卡机跑大 [[MoE]] 的真实通信墙：**先诚实划清 PP / TP / EP 的硬件与负载分水岭，再在 EP 不可替代的生态位上，用 2 个干净机制（阶段自适应融合压缩 + PCIe 拓扑感知折叠）把 All-to-All 通信税打下来**。
 

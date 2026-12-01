@@ -2,11 +2,12 @@
 type: synthesis
 title: 跨代低比特异构 RL 的 Train–Inference Mismatch 诊断与极简对齐
 kind: research-proposal
+status: deprecated
 tags: [research-proposal, llm-rl-training, heterogeneous-gpu, infrastructure-drift, quantization, off-policy]
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
-# 跨代低比特异构 RL 的 Train–Inference Mismatch 诊断与极简对齐
+# [Deprecated] 跨代低比特异构 RL 的 Train–Inference Mismatch 诊断与极简对齐
 
 > **定位**：痛点驱动的极简系统研究提案（对应 [[Small-Lab-AI-Infra-Research-2026]] 方向 4A/1B 收敛版）。砍掉此前「跨代 Serving + 合规审计 + 动态量化回退 + Conformal 四组件大杂烩」的过度设计，**只打一个工业界真正火烧眉毛的真痛点**——跨代/低比特异构 RL 后训练中的 **Train–Inference Mismatch（Off-Policy Drift）直接把训练训崩**。
 
