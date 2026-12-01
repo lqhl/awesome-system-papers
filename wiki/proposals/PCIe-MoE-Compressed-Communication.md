@@ -1,13 +1,16 @@
 ---
 type: synthesis
-title: PCIe 无 NVLink 集群的压缩式 MoE 通信栈与并行策略分水岭
+title: "[Deprecated] PCIe 无 NVLink 集群的压缩式 MoE 通信栈与并行策略分水岭"
 kind: research-proposal
 status: deprecated
-tags: [research-proposal, moe, pcie, expert-parallelism, compression, collective-communication, llm-serving]
+tags: [research-proposal, deprecated, moe, pcie, expert-parallelism, compression, collective-communication, llm-serving]
 updated: 2026-12-01
 ---
 
 # [Deprecated] PCIe 无 NVLink 集群的压缩式 MoE 通信栈与并行策略分水岭
+
+> [!WARNING]
+> **状态：Deprecated（暂缓 / 归档备忘）**。经复盘评审，本提案虽依托实验室 PCIe Gen4 / Gen5 / NVLink 三代互联真机优势，但存在两点核心局限：① **熵编码 ROI 存疑**：在 PCIe Gen5 + FP8/NVFP4 硬件原生降位宽之后，再于 GPU 上手写融合 tANS 无损熵编码的工程复杂度极高而边际收益狭窄，且在 Decode 小 batch 延迟受限区无用武之地；② **创新天花板偏工程优化**：核心有效手段（Combine 降位宽 + 同 Socket 域内归约）更偏向常规通信栈打磨，同时面临高并发场景被 PP 挤压的生态位风险。**保留本文档仅作备忘**，若后续重启建议砍掉熵编码，转向「三代互联 MoE 并行分水岭 + MoE 感知 Hybrid EP/PP」。
 
 > **定位**：瞄准 **MLSys / ATC**（若分水岭刻画与端到端闭环足够扎实可冲 **OSDI**）的精干系统研究提案（对应 [[Small-Lab-AI-Infra-Research-2026]] 方向 3B）。不堆砌复杂调度框架，直面 PCIe 无 NVLink 多卡机跑大 [[MoE]] 的真实通信墙：**先诚实划清 PP / TP / EP 的硬件与负载分水岭，再在 EP 不可替代的生态位上，用 2 个干净机制（阶段自适应融合压缩 + PCIe 拓扑感知折叠）把 All-to-All 通信税打下来**。
 

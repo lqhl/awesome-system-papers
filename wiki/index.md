@@ -30,7 +30,7 @@ updated: 2026-11-30
 
 - **概念图谱**：[[Concepts-Index|全部 60 个核心概念与机制]]
 - **系统实体**：[[Entities-Index|全部 34 个系统、框架与 Benchmark]]
-- **研究路线与提案**：[[Small-Lab-AI-Infra-Research-2026|2026 顶会后的小 Lab AI Infra 选题分析]] · [[Harness-Free-Agent-KV-Lifecycle|无 Harness 依赖自适应 KV 生命周期管理方案]] · [[Cross-Gen-GPU-Drift-Guardrail|跨代低比特异构 RL 漂移诊断与极简对齐（4A）]] · [[Diffusion-LLM-Serving-Runtime|Diffusion-LLM 与块并行解码原生 Serving 运行时（2B）]] · [[PCIe-MoE-Compressed-Communication|PCIe 无 NVLink 压缩式 MoE 通信栈与并行分水岭（3B）]] · [[Transactional-Agent-State-Runtime|TAS（5A，Deprecated）]]
+- **研究路线与提案**：[[Small-Lab-AI-Infra-Research-2026|2026 顶会后的小 Lab AI Infra 选题分析]] · [[Harness-Free-Agent-KV-Lifecycle|无 Harness 依赖自适应 KV 生命周期管理方案]] · [[Cross-Gen-GPU-Drift-Guardrail|跨代低比特异构 RL 漂移第一性原理诊断与极简对齐（4A）]] · [[Diffusion-LLM-Serving-Runtime|Diffusion-LLM Serving 运行时（2B，Deprecated）]] · [[PCIe-MoE-Compressed-Communication|PCIe 压缩式 MoE 通信栈（3B，Deprecated）]] · [[Transactional-Agent-State-Runtime|TAS（5A，Deprecated）]]
 - **演化日志**：[[log|Ingest / Query / Lint 记录]]
 
 ## 核心技术主线

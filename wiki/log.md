@@ -1,12 +1,18 @@
 ---
 type: log
 title: Wiki 演化日志
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Wiki Log
 
 按时间倒序记录所有 `ingest`、`query`、`lint` 操作。
+
+## [2026-12-01] query | Review 提案矩阵：复活重写 4A，统一 2B/3B/5A Deprecated 格式与原因
+- 从 Small Lab 与创新性视角复盘 4 篇 Deprecated 提案并同步更新知识库与 Schema：
+  - **复活并重写 4A** [[Cross-Gen-GPU-Drift-Guardrail]]：升级为「四代跨架构 RL 漂移第一性原理分解 + 预算受限自动精度锚定（Auto-Anchor）」，将 `TIS/MIS + MoE Router Replay + Actor 重算 + 人工静态白名单` 全部列为 Phase 0 头号强基线，1 周真机定生死；
+  - **统一 3 篇 Deprecated 提案格式与原因**：[[Diffusion-LLM-Serving-Runtime]]（2B）、[[PCIe-MoE-Compressed-Communication]]（3B）、[[Transactional-Agent-State-Runtime]]（5A）统一 frontmatter `title: "[Deprecated] ..."`（确保 Quartz 侧边栏可见）、`tags` 含 `deprecated` 与 `> [!WARNING]` 暂缓原因及重启条件；
+  - 同步更新 [[index]]、[[Small-Lab-AI-Infra-Research-2026]]，并将相关经验简洁沉淀至 `AGENTS.md` 与 `wiki-lint` skill。
 
 ## [2026-11-30] query | 5A 标 deprecated，极简重写 4A 并新增 2B / 3B 提案
 - 按「真痛点、极简可验证、反过度设计」原则重构研究提案矩阵并完成一轮逻辑审查与修复：

@@ -1,13 +1,16 @@
 ---
 type: synthesis
-title: Diffusion-LLM 与块并行解码原生 Serving 运行时
+title: "[Deprecated] Diffusion-LLM 与块并行解码原生 Serving 运行时"
 kind: research-proposal
 status: deprecated
-tags: [research-proposal, diffusion-language-model, llm-serving, kv-cache, continuous-batching, roofline, speculative-decoding]
+tags: [research-proposal, deprecated, diffusion-language-model, llm-serving, kv-cache, continuous-batching, roofline, speculative-decoding]
 updated: 2026-12-01
 ---
 
 # [Deprecated] Diffusion-LLM 与块并行解码原生 Serving 运行时
+
+> [!WARNING]
+> **状态：Deprecated（暂缓 / 归档备忘）**。经复盘评审，本提案的双态页表与 Roofline 弹性块控设计虽较干净，但受制于三大现实硬伤：① **生态与 Timing 未到**：开源界尚缺乏在长程推理/代码任务上对齐主流 AR SOTA 的 Block-Diffusion / Hybrid 模型；② **物理 Compute Wall 严苛**：H20（`T_ridge = 37`）与 RTX 6000D（`T_ridge ≈ 106`）在极低并发即撞算力墙，中高并发下易被 `vLLM + EAGLE-3 / SparseSpec` 反超；③ **与投机解码运行时高度同构且撞车风险高**。**保留本文档仅作设计备忘**，待开源界出现主流级混合 AR-Diffusion 底座后再评估重启。
 
 > **定位**：对应 [[Small-Lab-AI-Infra-Research-2026]] **方向 2B**，瞄准 **MLSys / ATC / OSDI** 的轻量级系统运行时提案。不从零造轮子，而是基于 [[SGLang]] / [[vLLM]] 增量改造，用 **2 个极简核心原语**解决块并行解码（Block-Diffusion 与混合 AR-Diffusion）在多请求高并发 Serving 中的异步收敛气泡、双态 KV 显存失配与大 Batch 算力墙问题。
 

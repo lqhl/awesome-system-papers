@@ -22,6 +22,7 @@ papers/  ──Colab MinerU──▶  markdowns/  ──Agent (.agents/skills)�
 2. **探索结果回写 Wiki**：有价值的问答、跨论文对比和趋势分析，沉淀到 `wiki/syntheses/`，避免知识流失在对话历史中。
 3. **语义与结构并重的 Lint**：定期巡检断链、孤立页、跨论文观点冲突与过时结论。
 4. **不引入外部向量检索/复杂脚本**：依靠 `wiki/index.md` + Obsidian wikilink 图谱 + Agent 直接阅读完成导航与综合。
+5. **自我演化与保持简洁**：根据实践、复盘与踩坑经验，主动调整 `AGENTS.md` 与 `.agents/skills/`，但始终保持简洁高信噪比，用通用原则替代冗长特例，防止规则膨胀。
 
 ---
 
@@ -52,6 +53,7 @@ wiki/
 - **Markdown 表格中的 wikilink 别名必须转义 `|`** ：写成 `[[Page\|显示]]`。
 - **避免 `~` 表示约数**：成对 `~` 会被渲染成删除线，改用「约 10–20」。
 - **避免裸写货币符号 `$`**：同一行出现两个 `$` 会被 Quartz/KaTeX 解析为行内数学公式并破坏中文渲染，金额统一改用 `USD`（如 `USD 3/GB`）或「美元」。
+- **Deprecated 页面规范**：标注 `status: deprecated` 时，frontmatter `title`（加双引号）与 H1 同步加 `[Deprecated]` 前缀（Quartz 侧边栏读 frontmatter `title`）、`tags` 加入 `deprecated`、H1 下方用 `> [!WARNING]` 写明暂缓原因与重启条件，并同步更新 `index.md` 与父级路线图状态。
 
 ### 极简 Frontmatter
 
@@ -66,6 +68,7 @@ wiki/
 - 正文以中文为主；系统名、模型名、benchmark、指标、API 保留英文。
 - 论文页 H1 用中文译名，下方保留 `> **原题**：{full_title}`。
 - 提炼**核心问题、关键洞察、机制设计、核心证据、隐含假设与局限**，不逐段复读原文；细节定位到 `§3.2`、`图 4`、`表 2`，深查回 `markdowns/` 或原 PDF。
+- 研究提案（`proposals/`）须痛点驱动、正面纳入社区最强基线并设 Phase 0 真机 Go/No-Go 止损线，避免 Gap-driven 堆砌与未经 Profiling 证实的重型跨层设计。
 
 ### Log 格式（`wiki/log.md`）
 
